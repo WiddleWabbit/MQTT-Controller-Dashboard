@@ -1,18 +1,19 @@
 import type { ColourToken } from "./types";
 
 /**
- * Palette tokens painted like the light isometric city.
+ * Palette tokens.
  *
- * Almost every block is cool off-white. Orange, blue, and coral are the
- * few saturated notes: a pump, an open zone, and a controller selection.
+ * Each token is a different light colour, so a choice in the editor is
+ * visible on the block. Royal stays the saturated blue. An open zone
+ * still switches to royal, and a controller selection still switches to coral.
  */
 export const COLOURS: Record<ColourToken, string> = {
-  slate: "#f6f7f9",
+  slate: "#9aa3b2",
   royal: "#4f7cff",
-  green: "#f4f5f6",
-  blue: "#f5f6f8",
+  green: "#6fbf7a",
+  blue: "#6aaee6",
   amber: "#f5b06a",
-  soil: "#f7f5f3",
+  soil: "#d7b48a",
 };
 
 /** Water drawn inside a tank. */
@@ -21,5 +22,5 @@ export const FILL_COLOUR = "#9eb6e8";
 /** Recolour used when a controller selection points at an object. */
 export const HIGHLIGHT_COLOUR = "#ff8d8d";
 
-/** Ground plane. A cool light gray, just under the off-white blocks. */
+/** Ground plane. A cool light gray under the blocks. */
 export const GROUND_COLOUR = "#eef1f4";

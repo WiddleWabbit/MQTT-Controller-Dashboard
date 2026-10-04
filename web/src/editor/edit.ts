@@ -17,6 +17,13 @@ const NEXT_FACING: Record<Facing, Facing> = {
   270: 0,
 };
 
+const PREVIOUS_FACING: Record<Facing, Facing> = {
+  0: 270,
+  90: 0,
+  180: 90,
+  270: 180,
+};
+
 const DEFAULTS: Record<ObjectType, { name: string; size: GridPoint; colour: ColourToken }> = {
   decor: { name: "Decor", size: { x: 4, y: 1, z: 2 }, colour: "soil" },
   plant: { name: "Plant", size: { x: 1, y: 2, z: 1 }, colour: "green" },
@@ -111,6 +118,16 @@ export function resizeAxis(object: SceneObject, axis: "x" | "y" | "z", length: n
  */
 export function rotateQuarter(object: SceneObject): SceneObject {
   return { ...object, facing: NEXT_FACING[object.facing] };
+}
+
+/**
+ * Turn a block back one quarter about +Y.
+ *
+ * @param object - Block being edited.
+ * @returns A copy whose facing is the previous value in 0, 90, 180, 270.
+ */
+export function rotateQuarterBack(object: SceneObject): SceneObject {
+  return { ...object, facing: PREVIOUS_FACING[object.facing] };
 }
 
 /**

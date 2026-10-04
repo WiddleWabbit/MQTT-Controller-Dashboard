@@ -121,4 +121,29 @@ describe("buildYard", () => {
     });
     expect(highlighted).toBe("ff8d8d");
   });
+
+  it("paints an idle block with its own token", () => {
+    const scene = new THREE.Scene();
+    const green = blocks().find((block) => block.id === "zone-garden");
+    if (green === undefined) {
+      throw new Error("zone");
+    }
+    buildYard(scene, {
+      blocks: [{ ...green, id: "idle" }],
+      fillById: new Map(),
+      activeIds: new Set(),
+      highlightedIds: new Set(),
+    });
+    let painted = "";
+    scene.traverse((object) => {
+      if (object instanceof THREE.Mesh && object.userData.objectId === "idle") {
+        const material = object.material;
+        if (material instanceof THREE.MeshLambertMaterial) {
+          painted = material.color.getHexString();
+        }
+      }
+    });
+    expect(painted).toBe(COLOURS.green.slice(1));
+    expect(new Set(Object.values(COLOURS)).size).toBe(6);
+  });
 });

@@ -318,6 +318,23 @@ button {
   border-color: var(--ink);
 }
 
+.swatches {
+  display: flex;
+  gap: 6px;
+}
+
+.swatches button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.swatches button[aria-pressed="true"] {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
 @media (max-width: 700px) {
   .top {
     flex-direction: column;

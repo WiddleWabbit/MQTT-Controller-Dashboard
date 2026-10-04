@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
+import { COLOURS } from "../yard/colours";
 import { assignHardware, editModeAvailable } from "../yard/poses";
 import type { BindingItem, ColourToken, ObjectType, SceneObject, YardLayout } from "../yard/types";
-import { bindingKind, channelsFor, hardwareKey, resizeAxis, rotateQuarter } from "./edit";
+import { bindingKind, channelsFor, hardwareKey, rotateQuarter } from "./edit";
 import type { HardwareChoice } from "./edit";
+import { resizeFromAxisDrag } from "./handles";
 
 const PALETTE: { type: ObjectType; label: string }[] = [
   { type: "tank", label: "Tank" },
@@ -13,7 +15,7 @@ const PALETTE: { type: ObjectType; label: string }[] = [
   { type: "decor", label: "Decor" },
 ];
 
-const COLOURS: ColourToken[] = ["slate", "royal", "green", "blue", "amber", "soil"];
+const COLOUR_TOKENS: ColourToken[] = ["slate", "royal", "green", "blue", "amber", "soil"];
 
 /**
  * Render editor children only when edit mode is available.
@@ -123,22 +125,18 @@ function ObjectFields(props: {
       <SizeField object={object} axis="x" label="X" onChange={props.onChange} />
       <SizeField object={object} axis="y" label="Y" onChange={props.onChange} />
       <SizeField object={object} axis="z" label="Z" onChange={props.onChange} />
-      <label>
-        Colour
-        <select
-          aria-label="Colour"
-          value={object.colour}
-          onChange={(event) =>
-            props.onChange({ ...object, colour: event.target.value as ColourToken })
-          }
-        >
-          {COLOURS.map((token) => (
-            <option key={token} value={token}>
-              {token}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="swatches" role="group" aria-label="Colour">
+        {COLOUR_TOKENS.map((token) => (
+          <button
+            key={token}
+            type="button"
+            aria-label={token}
+            aria-pressed={object.colour === token}
+            style={{ background: COLOURS[token] }}
+            onClick={() => props.onChange({ ...object, colour: token })}
+          />
+        ))}
+      </div>
       <button type="button" onClick={() => props.onChange(rotateQuarter(object))}>
         Rotate 90°
       </button>
@@ -188,7 +186,8 @@ function SizeField(props: {
         max={64}
         value={props.object.size[props.axis]}
         onChange={(event) => {
-          props.onChange(resizeAxis(props.object, props.axis, Number(event.target.value)));
+          const next = Number(event.target.value);
+          props.onChange(resizeFromAxisDrag(props.object, props.axis, next - props.object.size[props.axis]));
         }}
       />
     </label>

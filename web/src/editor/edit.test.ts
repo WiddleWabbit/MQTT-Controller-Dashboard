@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { channelsFor, dragPosition, resizeAxis, rotateQuarter } from "./edit";
+import { channelsFor, dragPosition, resizeAxis, rotateQuarter, rotateQuarterBack } from "./edit";
 import type { HardwareChoice } from "./edit";
 import type { SceneObject } from "../yard/types";
 
@@ -47,6 +47,8 @@ describe("rotateQuarter", () => {
   it("turns facing by 90 degrees and wraps at 270", () => {
     expect(rotateQuarter(zone).facing).toBe(90);
     expect(rotateQuarter({ ...zone, facing: 270 }).facing).toBe(0);
+    expect(rotateQuarterBack(zone).facing).toBe(270);
+    expect(rotateQuarterBack({ ...zone, facing: 90 }).facing).toBe(0);
   });
 });
 

@@ -1,11 +1,46 @@
 import type { BindingItem, BoxDescriptor, CameraPose, Facing, YardLayout } from "./types";
 
+/**
+ * Quarter turn about +Y, in radians, for a stored facing.
+ *
+ * This is the only conversion from a facing value to a rotation.
+ * Facing 0 is 0. Facing 90 is a right-handed quarter turn.
+ *
+ * @param facing - 0, 90, 180, or 270.
+ * @returns Radians for `rotation.y`.
+ */
+export function facingRadians(facing: Facing): number {
+  return (facing * Math.PI) / 180;
+}
+
 const FRONT: Record<Facing, [number, number, number]> = {
   0: [0, 0, -1],
   90: [-1, 0, 0],
   180: [0, 0, 1],
   270: [1, 0, 0],
 };
+
+/**
+ * World direction of one local edge.
+ *
+ * Taken from the front normal, which is local −Z. Local +X is front × up.
+ * Local +Z points the other way. Local +Y is world up. Facing 90 sends
+ * local +X along world −Z.
+ *
+ * @param facing - 0, 90, 180, or 270.
+ * @param axis - Edge of the block.
+ * @returns A unit world direction.
+ */
+export function localAxis(facing: Facing, axis: "x" | "y" | "z"): [number, number, number] {
+  if (axis === "y") {
+    return [0, 1, 0];
+  }
+  const front = FRONT[facing];
+  if (axis === "z") {
+    return [-front[0], -front[1], -front[2]];
+  }
+  return [-front[2], 0, front[0]];
+}
 
 /**
  * Turn a layout document into boxes.

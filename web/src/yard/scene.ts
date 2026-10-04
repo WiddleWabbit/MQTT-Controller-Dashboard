@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { COLOURS, FILL_COLOUR, GROUND_COLOUR, HIGHLIGHT_COLOUR } from "./colours";
-import { groundSize } from "./poses";
+import { facingRadians, groundSize } from "./poses";
 import type { BoxDescriptor, CameraPose } from "./types";
 
 /** What the yard draws on top of the layout boxes. */
@@ -41,12 +41,22 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
   };
   const fillMaterial = new THREE.MeshLambertMaterial({ color: FILL_COLOUR });
   const highlightMaterial = new THREE.MeshLambertMaterial({ color: HIGHLIGHT_COLOUR });
-  const pumpOn = new THREE.MeshLambertMaterial({
-    color: COLOURS.amber,
-    emissive: COLOURS.amber,
-    emissiveIntensity: 0.2,
-  });
-  pumpOn.name = "pump-on";
+  const pumpByToken = new Map<string, THREE.MeshLambertMaterial>();
+  const pumpMaterial = (token: string): THREE.MeshLambertMaterial => {
+    const existing = pumpByToken.get(token);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const color = COLOURS[token as keyof typeof COLOURS] ?? COLOURS.amber;
+    const created = new THREE.MeshLambertMaterial({
+      color,
+      emissive: color,
+      emissiveIntensity: 0.2,
+    });
+    created.name = "pump-on";
+    pumpByToken.set(token, created);
+    return created;
+  };
 
   const ground = groundSize(model.blocks);
   const groundMesh = new THREE.Mesh(
@@ -91,8 +101,11 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
       block.position[1] + sy / 2,
       block.position[2] + sz / 2,
     );
-    group.rotation.y = (block.facing * Math.PI) / 180;
-    const body = new THREE.Mesh(geometry, materialFor(block, model, tokenMaterial, highlightMaterial, pumpOn));
+    group.rotation.y = facingRadians(block.facing);
+    const body = new THREE.Mesh(
+      geometry,
+      materialFor(block, model, tokenMaterial, highlightMaterial, pumpMaterial),
+    );
     body.name = "body";
     body.scale.set(sx, sy, sz);
     body.castShadow = true;
@@ -169,7 +182,7 @@ function materialFor(
   model: YardModel,
   tokenMaterial: (token: string) => THREE.MeshLambertMaterial,
   highlight: THREE.MeshLambertMaterial,
-  pumpOn: THREE.MeshLambertMaterial,
+  pumpMaterial: (token: string) => THREE.MeshLambertMaterial,
 ): THREE.MeshLambertMaterial {
   if (model.highlightedIds.has(block.id)) {
     return highlight;
@@ -178,7 +191,7 @@ function materialFor(
     return tokenMaterial("royal");
   }
   if (block.type === "pump" && model.activeIds.has(block.id)) {
-    return pumpOn;
+    return pumpMaterial(block.colour);
   }
   return tokenMaterial(block.colour);
 }
@@ -187,7 +200,7 @@ function disposeContents(scene: THREE.Scene): void {
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
   scene.traverse((object) => {
-    if (!(object instanceof THREE.Mesh)) {
+    if (!(object instanceof THREE.Mesh || object instanceof THREE.Line)) {
       return;
     }
     geometries.add(object.geometry);

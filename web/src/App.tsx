@@ -273,6 +273,7 @@ export function App() {
           selectedId={selectedId}
           onSelect={setSelectedId}
           onMoveObject={canEdit && editing ? moveObject : undefined}
+          onChangeObject={canEdit && editing ? changeObject : undefined}
         />
       ) : (
         <section className="yard">

@@ -1,12 +1,15 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import * as THREE from "three";
+import { rotateQuarter, rotateQuarterBack } from "../editor/edit";
+import { buildGizmo, handleName } from "../editor/gizmo";
+import { axisPlaneNormal, dragAlongAxis, rayPlanePoint, resizeFromAxisDrag } from "../editor/handles";
 import { dragPosition } from "../editor/edit";
 import type { ReportedChannel } from "../live/types";
 import { activeObjectIds } from "./activity";
 import { GROUND_COLOUR } from "./colours";
 import { blocksFromLayout, highlightedObjectIds, homePose } from "./poses";
 import { applyPose, buildYard, pulsePumps } from "./scene";
-import type { BindingItem, CameraPose, GridPoint, YardLayout } from "./types";
+import type { BindingItem, CameraPose, GridPoint, SceneObject, YardLayout } from "./types";
 
 /** One tank fill carried on the live snapshot. */
 export interface TankLevelView {
@@ -27,7 +30,8 @@ export interface TankLevelView {
  * @param props.editing - When true, a pointer drag moves the grabbed block on the ground.
  * @param props.selectedId - Selection owned by the page. Omit it to keep selection local.
  * @param props.onSelect - Called when a block or the ground is clicked.
- * @param props.onMoveObject - Called with the snapped minimum corner while dragging.
+ * @param props.onMoveObject - Called with the snapped minimum corner while the move handle is dragged.
+ * @param props.onChangeObject - Called when a size arrow or a rotate button edits the block.
  * @returns The full-page canvas.
  */
 export function YardView(props: {
@@ -39,6 +43,7 @@ export function YardView(props: {
   selectedId?: string | null;
   onSelect?: (id: string | null) => void;
   onMoveObject?: (id: string, position: GridPoint) => void;
+  onChangeObject?: (object: SceneObject) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [internalSelected, setInternalSelected] = useState<string | null>(null);
@@ -108,6 +113,12 @@ export function YardView(props: {
           lockedPose.current = homePose(blocks);
         }
         applyPose(camera, lockedPose.current ?? homePose(blocks), width, height);
+        if (model.current.editing === true && model.current.selected !== null) {
+          const selectedBlock = blocks.find((item) => item.id === model.current.selected);
+          if (selectedBlock !== undefined) {
+            scene.add(buildGizmo(selectedBlock));
+          }
+        }
         drawing.render(scene, camera);
       };
       view.current = { rebuild };
@@ -126,7 +137,7 @@ export function YardView(props: {
       const raycaster = new THREE.Raycaster();
       const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
       const pointer = new THREE.Vector2();
-      let drag: { id: string; start: GridPoint; startHit: { x: number; z: number } } | null = null;
+      let drag: MoveDrag | SizeDrag | null = null;
       const aim = (event: PointerEvent): boolean => {
         const rect = canvas.getBoundingClientRect();
         if (rect.width === 0 || rect.height === 0) {
@@ -156,33 +167,109 @@ export function YardView(props: {
         if (!aim(event)) {
           return;
         }
-        const hits = raycaster.intersectObjects(scene.children, true);
-        const found = hits.find((hit) => typeof hit.object.userData.objectId === "string");
-        const id = found === undefined ? null : String(found.object.userData.objectId);
-        choose(id);
         drag = null;
-        if (model.current.editing !== true || id === null || model.current.onMoveObject === undefined) {
+        const hits = raycaster.intersectObjects(scene.children, true);
+        const grabbed = hits.find((hit) => handleName(hit.object) !== null);
+        const handle = grabbed === undefined ? null : handleName(grabbed.object);
+        if (handle !== null && model.current.editing === true && model.current.selected !== null) {
+          const object = model.current.layout.objects.find((item) => item.id === model.current.selected);
+          if (object === undefined) {
+            return;
+          }
+          if (handle === "rotate-cw" || handle === "rotate-ccw") {
+            model.current.onChangeObject?.(
+              handle === "rotate-cw" ? rotateQuarter(object) : rotateQuarterBack(object),
+            );
+            return;
+          }
+          if (handle === "move") {
+            const hit = groundHit();
+            if (hit === null || model.current.onMoveObject === undefined) {
+              return;
+            }
+            drag = { mode: "move", id: object.id, start: object.position, startHit: hit };
+            canvas.setPointerCapture(event.pointerId);
+            return;
+          }
+          const axis = sizeAxis(handle);
+          if (axis === null || model.current.onChangeObject === undefined) {
+            return;
+          }
+          const gizmo = scene.getObjectByName("gizmo");
+          if (gizmo === undefined) {
+            return;
+          }
+          gizmo.updateWorldMatrix(true, true);
+          const column = axis === "x" ? 0 : axis === "y" ? 1 : 2;
+          const direction = new THREE.Vector3().setFromMatrixColumn(gizmo.matrixWorld, column);
+          const view = new THREE.Vector3();
+          camera.getWorldDirection(view);
+          const normal = axisPlaneNormal(
+            [direction.x, direction.y, direction.z],
+            [view.x, view.y, view.z],
+          );
+          if (grabbed === undefined) {
+            return;
+          }
+          const origin: [number, number, number] = [
+            grabbed.point.x,
+            grabbed.point.y,
+            grabbed.point.z,
+          ];
+          drag = {
+            mode: "size",
+            axis,
+            start: {
+              ...object,
+              position: { ...object.position },
+              size: { ...object.size },
+            },
+            origin,
+            axisDir: [direction.x, direction.y, direction.z],
+            planeNormal: normal,
+          };
+          canvas.setPointerCapture(event.pointerId);
           return;
         }
-        const hit = groundHit();
-        const object = model.current.layout.objects.find((item) => item.id === id);
-        if (hit === null || object === undefined) {
+        const found = hits.find((hit) => typeof hit.object.userData.objectId === "string");
+        if (found !== undefined) {
+          choose(String(found.object.userData.objectId));
           return;
         }
-        drag = { id, start: object.position, startHit: hit };
-        canvas.setPointerCapture(event.pointerId);
+        if (hits.some((hit) => hit.object.name === "bounds")) {
+          return;
+        }
+        choose(null);
       };
       const onPointerMove = (event: PointerEvent) => {
         const current = drag;
-        const move = model.current.onMoveObject;
-        if (current === null || move === undefined || !aim(event)) {
+        if (current === null || !aim(event)) {
           return;
         }
-        const hit = groundHit();
+        if (current.mode === "move") {
+          const move = model.current.onMoveObject;
+          const hit = groundHit();
+          if (move === undefined || hit === null) {
+            return;
+          }
+          move(current.id, dragPosition(current.start, current.startHit, hit));
+          return;
+        }
+        const change = model.current.onChangeObject;
+        if (change === undefined) {
+          return;
+        }
+        const hit = rayPlanePoint(
+          [raycaster.ray.origin.x, raycaster.ray.origin.y, raycaster.ray.origin.z],
+          [raycaster.ray.direction.x, raycaster.ray.direction.y, raycaster.ray.direction.z],
+          current.origin,
+          current.planeNormal,
+        );
         if (hit === null) {
           return;
         }
-        move(current.id, dragPosition(current.start, current.startHit, hit));
+        const delta = dragAlongAxis(current.origin, hit, current.axisDir);
+        change(resizeFromAxisDrag(current.start, current.axis, delta));
       };
       const onPointerUp = () => {
         drag = null;
@@ -221,4 +308,39 @@ export function YardView(props: {
       <div ref={hostRef} className="yard-view" />
     </section>
   );
+}
+
+interface MoveDrag {
+  mode: "move";
+  id: string;
+  start: GridPoint;
+  startHit: { x: number; z: number };
+}
+
+interface SizeDrag {
+  mode: "size";
+  axis: "x" | "y" | "z";
+  start: SceneObject;
+  origin: [number, number, number];
+  axisDir: [number, number, number];
+  planeNormal: [number, number, number];
+}
+
+/**
+ * Size-handle name to the edge it pulls.
+ *
+ * @param handle - `userData.handle` from the gizmo.
+ * @returns The edge, or null when the handle moves or rotates.
+ */
+function sizeAxis(handle: string): "x" | "y" | "z" | null {
+  if (handle === "size-x") {
+    return "x";
+  }
+  if (handle === "size-y") {
+    return "y";
+  }
+  if (handle === "size-z") {
+    return "z";
+  }
+  return null;
 }
