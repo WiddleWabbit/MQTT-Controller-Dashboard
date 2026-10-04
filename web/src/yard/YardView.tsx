@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { rotateQuarter, rotateQuarterBack } from "../editor/edit";
+import { rotateQuarter } from "../editor/edit";
 import { buildGizmo, handleName } from "../editor/gizmo";
 import { axisPlaneNormal, dragAlongAxis, rayPlanePoint, resizeFromAxisDrag } from "../editor/handles";
 import { dragPosition } from "../editor/edit";
@@ -177,10 +177,8 @@ export function YardView(props: {
           if (object === undefined) {
             return;
           }
-          if (handle === "rotate-cw" || handle === "rotate-ccw") {
-            model.current.onChangeObject?.(
-              handle === "rotate-cw" ? rotateQuarter(object) : rotateQuarterBack(object),
-            );
+          if (handle === "rotate") {
+            model.current.onChangeObject?.(rotateQuarter(object));
             return;
           }
           if (handle === "move") {

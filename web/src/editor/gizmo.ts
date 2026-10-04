@@ -11,9 +11,9 @@ const HANDLE_OPACITY = 0.82;
  * Translucent handles and a dark outline for the selected block.
  *
  * One arrow grows each local edge. A four-way handle sits above the block
- * on the camera side, so a turn does not hide it on the far face. Two
- * curved buttons sit higher and further apart. The arrows point along the
- * block's own axes, including after it has been rotated.
+ * on the camera side, so a turn does not hide it on the far face. One
+ * curved button sits off the side and turns the block by a quarter. The
+ * arrows point along the block's own axes, including after it has been rotated.
  *
  * @param block - Selected block, in layout units.
  * @returns A group whose children carry `userData.handle`.
@@ -68,12 +68,9 @@ export function buildGizmo(block: BoxDescriptor): THREE.Group {
   move.userData.handle = "move";
   group.add(move);
 
-  const cw = rotateButton("rotate-cw", handleMaterial, hitMaterial);
-  cw.position.set(1.85, sy / 2 + 2.15, 0);
-  const ccw = rotateButton("rotate-ccw", handleMaterial, hitMaterial);
-  ccw.position.set(-1.85, sy / 2 + 2.15, 0);
-  ccw.rotation.y = Math.PI;
-  group.add(cw, ccw);
+  const rotate = rotateButton("rotate", handleMaterial, hitMaterial);
+  rotate.position.set(sx / 2 + 0.95, sy / 2 + 0.35, 0);
+  group.add(rotate);
   return group;
 }
 

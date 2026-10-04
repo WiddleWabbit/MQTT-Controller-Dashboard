@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { COLOURS } from "../yard/colours";
 import { assignHardware, editModeAvailable } from "../yard/poses";
 import type { BindingItem, ColourToken, ObjectType, SceneObject, YardLayout } from "../yard/types";
@@ -60,6 +60,12 @@ export function Editor(props: {
   onCancel: () => void;
 }) {
   const selected = props.draft.objects.find((object) => object.id === props.selectedId) ?? null;
+  const [addType, setAddType] = useState<ObjectType>(selected?.type ?? "zone");
+  useEffect(() => {
+    if (selected !== null) {
+      setAddType(selected.type);
+    }
+  }, [selected?.id, selected?.type]);
   return (
     <aside className="editor" aria-label="Edit yard">
       <div className="row">
@@ -71,12 +77,20 @@ export function Editor(props: {
         </button>
       </div>
       {props.notice !== "" ? <p className="notice">{props.notice}</p> : null}
-      <div className="palette">
-        {PALETTE.map((item) => (
-          <button key={item.type} type="button" onClick={() => props.onAdd(item.type)}>
-            {item.label}
-          </button>
-        ))}
+      <div className="add-block">
+        <label>
+          Type
+          <select aria-label="Type" value={addType} onChange={(event) => setAddType(event.target.value as ObjectType)}>
+            {PALETTE.map((item) => (
+              <option key={item.type} value={item.type}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" onClick={() => props.onAdd(addType)}>
+          Add block
+        </button>
       </div>
       {selected === null ? (
         <p className="meta">Select a block, or add one.</p>

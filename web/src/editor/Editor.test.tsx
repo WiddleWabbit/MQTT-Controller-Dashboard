@@ -48,7 +48,7 @@ describe("EditorFrame", () => {
 });
 
 describe("Editor", () => {
-  it("offers the six types and only sensor channels for a tank", () => {
+  it("offers one type box and an add button, and only sensor channels for a tank", () => {
     const html = renderToStaticMarkup(
       <Editor
         draft={layout}
@@ -64,6 +64,8 @@ describe("Editor", () => {
         onCancel={() => undefined}
       />,
     );
+    expect(html).toContain('aria-label="Type"');
+    expect(html).toContain("Add block");
     for (const label of ["Tank", "Zone", "Pump", "Controller", "Plant", "Decor"]) {
       expect(html).toContain(label);
     }

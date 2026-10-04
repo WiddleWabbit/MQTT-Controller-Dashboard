@@ -306,10 +306,14 @@ button {
   flex-direction: row;
 }
 
-.editor .palette {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
+.editor .add-block {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.editor .add-block label {
+  flex: 1;
 }
 
 .editor .save {

@@ -23,11 +23,12 @@ function arrowDirection(gizmo: THREE.Object3D, name: string): THREE.Vector3 {
 }
 
 describe("buildGizmo", () => {
-  it("puts one handle on each axis, a move handle, and two rotate buttons", () => {
+  it("puts one handle on each axis, a move handle, and one rotate button", () => {
     const gizmo = buildGizmo(block);
-    for (const name of ["bounds", "size-x", "size-y", "size-z", "move", "rotate-cw", "rotate-ccw"]) {
+    for (const name of ["bounds", "size-x", "size-y", "size-z", "move", "rotate"]) {
       expect(gizmo.getObjectByName(name)).toBeDefined();
     }
+    expect(gizmo.getObjectByName("rotate-ccw")).toBeUndefined();
     gizmo.traverse((object) => {
       if (object instanceof THREE.Mesh) {
         expect(object.castShadow).toBe(false);
@@ -72,11 +73,9 @@ describe("buildGizmo", () => {
       expect(material.color.getHex()).not.toBe(0xffffff);
     });
 
-    const cw = offsetFromCenter(gizmo, "rotate-cw");
-    const ccw = offsetFromCenter(gizmo, "rotate-ccw");
-    expect(cw.distanceTo(ccw)).toBeGreaterThan(3);
-    expect(cw.y).toBeGreaterThan(block.size[1] / 2 + 1.5);
-    expect(ccw.y).toBeGreaterThan(block.size[1] / 2 + 1.5);
+    const rotate = offsetFromCenter(gizmo, "rotate");
+    expect(rotate.x).toBeGreaterThan(block.size[0] / 2);
+    expect(rotate.y).toBeGreaterThan(block.size[1] / 2);
 
     for (const name of ["move-x", "move-z"]) {
       expect(Math.abs(arrowDirection(gizmo, name).y)).toBeLessThan(0.15);
