@@ -50,6 +50,7 @@ describe("buildYard", () => {
       fillById: new Map([["tank-main", 0.5]]),
       activeIds: new Set(["zone-garden", "pump-house"]),
       highlightedIds: new Set(),
+      selectedId: null,
     });
     expect(scene.getObjectByName("ground")).toBeDefined();
     expect(scene.getObjectByName("block:tank-main")).toBeDefined();
@@ -91,6 +92,7 @@ describe("buildYard", () => {
       fillById: new Map([["tank-main", 0]]),
       activeIds: new Set(["pump-house"]),
       highlightedIds: new Set(["zone-garden"]),
+      selectedId: null,
     });
     const tank = scene.getObjectByName("block:tank-main");
     expect(tank?.children.some((child) => child.name === "fill")).toBe(false);
@@ -133,6 +135,7 @@ describe("buildYard", () => {
       fillById: new Map(),
       activeIds: new Set(),
       highlightedIds: new Set(),
+      selectedId: null,
     });
     let painted = "";
     scene.traverse((object) => {
@@ -145,5 +148,44 @@ describe("buildYard", () => {
     });
     expect(painted).toBe(COLOURS.green.slice(1));
     expect(new Set(Object.values(COLOURS)).size).toBe(6);
+  });
+
+  it("draws only the selected block at half opacity", () => {
+    const scene = new THREE.Scene();
+    const green = blocks().find((block) => block.id === "zone-garden");
+    if (green === undefined) {
+      throw new Error("zone");
+    }
+    buildYard(scene, {
+      blocks: [
+        { ...green, id: "picked" },
+        { ...green, id: "other", position: [10, 0, 0] },
+      ],
+      fillById: new Map(),
+      activeIds: new Set(),
+      highlightedIds: new Set(),
+      selectedId: "picked",
+    });
+    const materials = new Map<string, THREE.MeshLambertMaterial>();
+    scene.traverse((object) => {
+      if (object instanceof THREE.Mesh && object.name === "body") {
+        const material = object.material;
+        if (material instanceof THREE.MeshLambertMaterial && typeof object.userData.objectId === "string") {
+          materials.set(object.userData.objectId, material);
+        }
+      }
+    });
+    const picked = materials.get("picked");
+    const other = materials.get("other");
+    if (picked === undefined || other === undefined) {
+      throw new Error("bodies");
+    }
+    expect(picked.transparent).toBe(true);
+    expect(picked.opacity).toBeCloseTo(0.5);
+    expect(picked.depthWrite).toBe(false);
+    expect(picked.color.getHexString()).toBe(COLOURS.green.slice(1));
+    expect(other.opacity).toBe(1);
+    expect(other.transparent).toBe(false);
+    expect(other).not.toBe(picked);
   });
 });

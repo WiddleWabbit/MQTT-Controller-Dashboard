@@ -103,6 +103,7 @@ export function YardView(props: {
           highlightedIds: new Set(
             highlightedObjectIds(current.selected, current.layout.objects, current.bindings),
           ),
+          selectedId: current.editing === true ? current.selected : null,
         });
         const width = host.clientWidth || canvas.clientWidth || 1;
         const height = host.clientHeight || canvas.clientHeight || 1;

@@ -12,6 +12,8 @@ export interface YardModel {
   activeIds: ReadonlySet<string>;
   /** Objects linked to the selected controller. */
   highlightedIds: ReadonlySet<string>;
+  /** Block drawn at half opacity. Null leaves every block solid. */
+  selectedId: string | null;
 }
 
 /**
@@ -104,7 +106,10 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
     group.rotation.y = facingRadians(block.facing);
     const body = new THREE.Mesh(
       geometry,
-      materialFor(block, model, tokenMaterial, highlightMaterial, pumpMaterial),
+      shownMaterial(
+        materialFor(block, model, tokenMaterial, highlightMaterial, pumpMaterial),
+        block.id === model.selectedId,
+      ),
     );
     body.name = "body";
     body.scale.set(sx, sy, sz);
@@ -117,7 +122,7 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
       if (fraction > 0) {
         const inset = 0.08;
         const height = sy * (1 - inset * 2) * Math.min(fraction, 1);
-        const fill = new THREE.Mesh(geometry, fillMaterial);
+        const fill = new THREE.Mesh(geometry, shownMaterial(fillMaterial, block.id === model.selectedId));
         fill.name = "fill";
         fill.scale.set(sx * (1 - inset), height, sz * (1 - inset));
         fill.position.y = -sy / 2 + sy * inset + height / 2;
@@ -194,6 +199,28 @@ function materialFor(
     return pumpMaterial(block.colour);
   }
   return tokenMaterial(block.colour);
+}
+
+/**
+ * Draw the selected block at half opacity.
+ *
+ * The clone keeps the source colour. Other blocks that share the source
+ * stay solid, and the block does not write depth, so handles behind it
+ * remain visible.
+ *
+ * @param source - Opaque material chosen for this block.
+ * @param selected - Whether this block is the editor selection.
+ * @returns The source, or a half-transparent clone.
+ */
+function shownMaterial(source: THREE.MeshLambertMaterial, selected: boolean): THREE.MeshLambertMaterial {
+  if (!selected) {
+    return source;
+  }
+  const faded = source.clone();
+  faded.transparent = true;
+  faded.opacity = 0.5;
+  faded.depthWrite = false;
+  return faded;
 }
 
 function disposeContents(scene: THREE.Scene): void {

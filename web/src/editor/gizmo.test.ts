@@ -54,4 +54,49 @@ describe("buildGizmo", () => {
     expect(turnedX.z).toBeLessThan(-0.9);
     expect(Math.abs(turnedX.x)).toBeLessThan(0.1);
   });
+
+  it("paints the handles in a translucent colour and keeps them in view", () => {
+    const gizmo = buildGizmo(block);
+    gizmo.updateMatrixWorld(true);
+    gizmo.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) {
+        return;
+      }
+      const material = object.material;
+      if (!(material instanceof THREE.MeshBasicMaterial) || material.opacity === 0) {
+        return;
+      }
+      expect(material.transparent).toBe(true);
+      expect(material.opacity).toBeGreaterThan(0.6);
+      expect(material.opacity).toBeLessThan(1);
+      expect(material.color.getHex()).not.toBe(0xffffff);
+    });
+
+    const cw = offsetFromCenter(gizmo, "rotate-cw");
+    const ccw = offsetFromCenter(gizmo, "rotate-ccw");
+    expect(cw.distanceTo(ccw)).toBeGreaterThan(3);
+    expect(cw.y).toBeGreaterThan(block.size[1] / 2 + 1.5);
+    expect(ccw.y).toBeGreaterThan(block.size[1] / 2 + 1.5);
+
+    for (const name of ["move-x", "move-z"]) {
+      expect(Math.abs(arrowDirection(gizmo, name).y)).toBeLessThan(0.15);
+    }
+    const facingAway = buildGizmo({ ...block, facing: 180 });
+    for (const built of [gizmo, facingAway]) {
+      const move = offsetFromCenter(built, "move");
+      expect(move.y).toBeGreaterThan(block.size[1] / 2);
+      expect(move.x).toBeGreaterThan(0.4);
+      expect(move.z).toBeGreaterThan(0.4);
+    }
+  });
 });
+
+function offsetFromCenter(gizmo: THREE.Object3D, name: string): THREE.Vector3 {
+  gizmo.updateMatrixWorld(true);
+  const handle = gizmo.getObjectByName(name);
+  if (handle === undefined) {
+    throw new Error(name);
+  }
+  const origin = new THREE.Vector3().setFromMatrixPosition(gizmo.matrixWorld);
+  return new THREE.Vector3().setFromMatrixPosition(handle.matrixWorld).sub(origin);
+}
