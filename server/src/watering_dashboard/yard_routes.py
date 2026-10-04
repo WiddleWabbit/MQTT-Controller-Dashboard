@@ -17,6 +17,7 @@ from watering_dashboard.auth import Accounts
 from watering_dashboard.domain.bindings import (
     BindingError,
     binding_document,
+    binding_matches_object,
     bindings_from_items,
     pump_kind_conflicts,
     release_orphan_channels,
@@ -175,9 +176,10 @@ def install_yard_routes(
         Returns:
             204 when the document is stored. 409 ``revision_conflict``
             carries the document still stored. 400 when the document is
-            illegal. 401 when logged out. A removed zone or pump drops
-            its binding and stores that channel off in the same
-            transaction. This route does not look at schedules.
+            illegal. 401 when logged out. A removed zone or pump, or a
+            block changed to a type that cannot keep its binding, drops
+            that row and stores the channel off in the same transaction.
+            This route does not look at schedules.
         """
         if not _authorized(request):
             return JSONResponse({"error": "unauthorized"}, status_code=401)
@@ -195,10 +197,22 @@ def install_yard_routes(
         kept_ids = {item.id for item in saved.objects}
         removed = [item.id for item in current.objects if item.id not in kept_ids]
         _binding_revision, previous = repository.load_bindings()
-        kept = [item for item in previous if item.object_id in kept_ids]
+        saved_by_id = {item.id: item for item in saved.objects}
+        kept = []
+        retyped = []
+        for item in previous:
+            obj = saved_by_id.get(item.object_id)
+            if obj is None:
+                continue
+            if binding_matches_object(obj, item):
+                kept.append(item)
+            else:
+                retyped.append(item.object_id)
         released = release_orphan_channels(previous, kept, desired)
         solenoids, pumps = _changed_rows(desired, released)
-        if not repository.replace_layout(current.revision, saved, removed, solenoids, pumps):
+        if not repository.replace_layout(
+            current.revision, saved, [*removed, *retyped], solenoids, pumps
+        ):
             return _layout_conflict(repository.load_layout())
         desired.adopt(released)
         app.state.refresh_yard()

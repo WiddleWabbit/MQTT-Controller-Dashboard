@@ -72,4 +72,62 @@ describe("Editor", () => {
     expect(html).toContain("well sensor");
     expect(html).not.toContain("bed solenoid");
   });
+
+  it("has a block type dropdown separate from the add box", () => {
+    const decor: SceneObject = {
+      ...tank,
+      id: "path",
+      type: "decor",
+      name: "Path",
+      colour: "soil",
+    };
+    const html = renderToStaticMarkup(
+      <Editor
+        draft={{ revision: 1, objects: [decor] }}
+        selectedId="path"
+        choices={choices}
+        bindings={[]}
+        notice=""
+        onAdd={() => undefined}
+        onChange={() => undefined}
+        onDelete={() => undefined}
+        onBind={() => undefined}
+        onSave={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    expect(html).toContain('aria-label="Type"');
+    const block = html.slice(html.indexOf('aria-label="Block type"'));
+    expect(block).toContain('value="decor" selected=""');
+    expect(block).toContain("Tank");
+  });
+
+  it("hides a link the selected type cannot keep", () => {
+    const zone: SceneObject = {
+      ...tank,
+      id: "bed",
+      type: "zone",
+      name: "Bed",
+      colour: "green",
+    };
+    const html = renderToStaticMarkup(
+      <Editor
+        draft={{ revision: 1, objects: [zone] }}
+        selectedId="bed"
+        choices={choices}
+        bindings={[
+          { object_id: "bed", prefix: "watering", slot: 1, channel: 2, kind: "sensor" },
+        ]}
+        notice=""
+        onAdd={() => undefined}
+        onChange={() => undefined}
+        onDelete={() => undefined}
+        onBind={() => undefined}
+        onSave={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    expect(html).toContain("bed solenoid");
+    expect(html).not.toContain("watering sensor 1.2");
+  });
 });

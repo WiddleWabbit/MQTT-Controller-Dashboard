@@ -241,6 +241,24 @@ def bindings_from_items(items: object) -> list[Binding]:
     return parsed
 
 
+def binding_matches_object(obj: SceneObject, binding: Binding) -> bool:
+    """Return whether one stored row still fits this object's type.
+
+    Args:
+        obj: Yard object after the layout edit.
+        binding: Row stored for that object id.
+
+    Returns:
+        True when the kind and indexes fit. False for decor, plant, or a
+        row that belongs to a different type.
+    """
+    try:
+        _check_shape(obj, binding)
+    except BindingError:
+        return False
+    return True
+
+
 def _binding(raw: dict) -> Binding:
     """Parse one binding row.
 

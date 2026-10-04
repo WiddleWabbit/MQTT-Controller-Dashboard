@@ -95,7 +95,7 @@ deploy/mosquitto.acl.example
 config.example.toml
 ```
 
-Those Python and React paths are the target layout. The yard slice adds `domain/yard.py`, `domain/bindings.py`, `domain/calibration.py`, the version 2 tables, and `web/src/yard/`. The editor slice adds `web/src/editor/` and `PUT /api/layout`. Schedule and history are not created yet.
+Those Python and React paths are the target layout. The yard slice adds `domain/yard.py`, `domain/bindings.py`, `domain/calibration.py`, the version 2 tables, and `web/src/yard/`. The editor slice adds `web/src/editor/` and `PUT /api/layout`. The walk-up slice adds the front-face flight and the tank, zone, pump, and controller pages in `web/src/yard/`. Schedule and history are not created yet.
 
 ## Runtime
 

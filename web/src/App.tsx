@@ -6,7 +6,10 @@ import { applySnapshot } from "./live/applySnapshot";
 import type { CommandSender } from "./StatusPage";
 import { StatusPage } from "./StatusPage";
 import type { WatchSnapshot } from "./live/types";
+import { ObjectPage } from "./yard/ObjectPage";
 import { editModeAvailable } from "./yard/poses";
+import type { WalkType } from "./yard/walk";
+import { isWalkType, orderedOfType, stepObject } from "./yard/walk";
 import { YardView } from "./yard/YardView";
 import type { BindingItem, BindingSet, GridPoint, ObjectType, SceneObject, YardLayout } from "./yard/types";
 
@@ -16,7 +19,8 @@ import type { BindingItem, BindingSet, GridPoint, ObjectType, SceneObject, YardL
  * @returns The yard and the hardware page.
  */
 export function App() {
-  const [page, setPage] = useState<"yard" | "hardware">("yard");
+  const [page, setPage] = useState<"yard" | "hardware" | WalkType>("yard");
+  const [focusId, setFocusId] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<WatchSnapshot | null>(null);
   const [layout, setLayout] = useState<YardLayout | null>(null);
   const [bindings, setBindings] = useState<BindingSet | null>(null);
@@ -170,15 +174,12 @@ export function App() {
     });
   };
 
-  const saveLayout = () => {
-    if (draft === null) {
-      return;
-    }
+  const commitLayout = (document: YardLayout, closeEditor: boolean) => {
     void fetch("/api/layout", {
       method: "PUT",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(draft),
+      body: JSON.stringify(document),
     }).then(async (response) => {
       if (response.status === 204) {
         const fresh = await fetch("/api/bootstrap", { credentials: "same-origin" });
@@ -186,8 +187,10 @@ export function App() {
         setLayout(body.layout);
         setBindings(body.bindings);
         setSnapshot(body.live);
-        setDraft(null);
-        setEditing(false);
+        if (closeEditor) {
+          setDraft(null);
+          setEditing(false);
+        }
         setNotice("");
         return;
       }
@@ -195,20 +198,31 @@ export function App() {
         const body = (await response.json()) as { layout?: YardLayout };
         if (body.layout !== undefined) {
           setLayout(body.layout);
-          setDraft(body.layout);
+          if (closeEditor) {
+            setDraft(body.layout);
+          }
         }
         setNotice("The yard was changed in another window. Showing the saved yard.");
         return;
       }
       if (response.status === 401) {
         setAuthenticated(false);
-        setEditing(false);
-        setDraft(null);
+        if (closeEditor) {
+          setEditing(false);
+          setDraft(null);
+        }
         setNotice("Log in to edit the yard.");
         return;
       }
       setNotice("That yard was not accepted.");
     });
+  };
+
+  const saveLayout = () => {
+    if (draft === null) {
+      return;
+    }
+    commitLayout(draft, true);
   };
 
   const moveObject = (id: string, position: GridPoint) => {
@@ -247,6 +261,24 @@ export function App() {
     });
   };
 
+  const saveObject = (next: SceneObject) => {
+    if (editing && draft !== null) {
+      changeObject(next);
+      setNotice("Updated in this edit. Save the yard to keep it.");
+      return;
+    }
+    if (layout === null) {
+      return;
+    }
+    commitLayout(
+      {
+        revision: layout.revision,
+        objects: layout.objects.map((object) => (object.id === next.id ? next : object)),
+      },
+      false,
+    );
+  };
+
   const deleteObject = (id: string) => {
     setDraft((current) => {
       if (current === null) {
@@ -261,6 +293,40 @@ export function App() {
   const shownLayout = editing && draft !== null ? draft : layout;
   const canEdit = editModeAvailable(width, authenticated);
 
+  const openType = (type: WalkType) => {
+    const source = shownLayout?.objects ?? [];
+    const first = orderedOfType(source, type)[0];
+    setPage(type);
+    setFocusId(first?.id ?? null);
+    if (!(canEdit && editing)) {
+      setSelectedId(first?.id ?? null);
+    }
+  };
+
+  const focused = shownLayout?.objects.find((object) => object.id === focusId) ?? null;
+  const focusedBinding = bindings?.items.find((item) => item.object_id === focusId);
+  const focusedCutoff = (snapshot?.cutoff_unprotected ?? []).some(
+    (row) => row.prefix === focusedBinding?.prefix && row.slot === focusedBinding?.slot,
+  );
+
+  const stepFocus = (direction: 1 | -1) => {
+    if (shownLayout === null || focusId === null) {
+      return;
+    }
+    const current = shownLayout.objects.find((object) => object.id === focusId);
+    if (current === undefined || !isWalkType(current.type)) {
+      return;
+    }
+    const next = stepObject(orderedOfType(shownLayout.objects, current.type), focusId, direction);
+    if (next === null) {
+      return;
+    }
+    setFocusId(next);
+    if (!(canEdit && editing)) {
+      setSelectedId(next);
+    }
+  };
+
   return (
     <div className="shell">
       {yardReady && shownLayout !== null ? (
@@ -270,8 +336,19 @@ export function App() {
           reported={snapshot.reported}
           levels={snapshot.levels ?? []}
           editing={canEdit && editing}
+          focusId={canEdit && editing ? null : focusId}
           selectedId={selectedId}
-          onSelect={setSelectedId}
+          onSelect={(id) => {
+            setSelectedId(id);
+            if (canEdit && editing || id === null || shownLayout === null) {
+              return;
+            }
+            const object = shownLayout.objects.find((item) => item.id === id);
+            if (object !== undefined && isWalkType(object.type)) {
+              setPage(object.type);
+              setFocusId(id);
+            }
+          }}
           onMoveObject={canEdit && editing ? moveObject : undefined}
           onChangeObject={canEdit && editing ? changeObject : undefined}
         />
@@ -283,9 +360,36 @@ export function App() {
       <aside className="sidebar">
         <p className="brand">Watering</p>
         <nav className="nav">
-          <button type="button" aria-current={page === "yard" ? "page" : undefined} onClick={() => setPage("yard")}>
+          <button
+            type="button"
+            aria-current={page === "yard" ? "page" : undefined}
+            onClick={() => {
+              setPage("yard");
+              setFocusId(null);
+              if (!(canEdit && editing)) {
+                setSelectedId(null);
+              }
+            }}
+          >
             Yard
           </button>
+          {(
+            [
+              ["tank", "Tanks"],
+              ["zone", "Zones"],
+              ["pump", "Pumps"],
+              ["controller", "Controllers"],
+            ] as const
+          ).map(([type, label]) => (
+            <button
+              key={type}
+              type="button"
+              aria-current={page === type ? "page" : undefined}
+              onClick={() => openType(type)}
+            >
+              {label}
+            </button>
+          ))}
           <button
             type="button"
             aria-current={page === "hardware" ? "page" : undefined}
@@ -306,6 +410,7 @@ export function App() {
                 setDraft(layout);
                 setSelectedId(null);
                 setPage("yard");
+                setFocusId(null);
                 setEditing(true);
               }}
             >
@@ -359,6 +464,23 @@ export function App() {
           }}
         />
       </aside>
+      {isWalkType(page) && shownLayout !== null ? (
+        <div className="sheet">
+          <ObjectPage
+            type={page}
+            object={focused}
+            binding={focusedBinding}
+            reported={snapshot?.reported ?? []}
+            desired={snapshot?.desired ?? []}
+            levels={snapshot?.levels ?? []}
+            cutoff={focusedCutoff}
+            authenticated={authenticated}
+            onCommand={onCommand}
+            onStep={(direction) => stepFocus(direction)}
+            onSave={authenticated ? saveObject : undefined}
+          />
+        </div>
+      ) : null}
       {page === "hardware" ? (
         <div className="sheet">
           <StatusPage
@@ -393,10 +515,18 @@ export function App() {
             onChange={changeObject}
             onDelete={deleteObject}
             onBind={(items) => {
-              const savedIds = new Set((layout?.objects ?? []).map((object) => object.id));
-              if (items.some((item) => !savedIds.has(item.object_id))) {
-                setNotice("Save the yard before linking a new block.");
-                return;
+              const savedType = new Map((layout?.objects ?? []).map((object) => [object.id, object.type]));
+              const draftType = new Map(draft.objects.map((object) => [object.id, object.type]));
+              for (const item of items) {
+                const saved = savedType.get(item.object_id);
+                if (saved === undefined) {
+                  setNotice("Save the yard before linking a new block.");
+                  return;
+                }
+                if (saved !== draftType.get(item.object_id)) {
+                  setNotice("Save the type change before linking this block.");
+                  return;
+                }
               }
               saveBindings(items);
             }}

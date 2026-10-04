@@ -240,6 +240,33 @@ button {
   margin: 0;
 }
 
+.object-page {
+  padding: 18px 16px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.object-page .stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.object-page .inspector,
+.object-page form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.object-page form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .yard {
   position: fixed;
   inset: 0;

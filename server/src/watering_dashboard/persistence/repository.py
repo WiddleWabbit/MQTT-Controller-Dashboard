@@ -703,12 +703,14 @@ class Repository:
         solenoids: Sequence[SolenoidDesiredRow],
         pumps: Sequence[PumpDesiredRow],
     ) -> bool:
-        """Store a yard and drop bindings for objects it removed.
+        """Store a yard and drop the binding rows it names.
 
         Args:
             expected_revision: Layout revision the client loaded.
             layout: Snapped document. Its revision is the next integer.
-            drop_object_ids: Object ids present before and absent now.
+            drop_object_ids: Object ids whose binding rows to delete.
+                The layout route passes removed ids and ids whose new
+                type cannot keep the stored row.
             solenoids: Solenoid rows to upsert when a binding is dropped.
             pumps: Pump rows to upsert when a binding is dropped.
 

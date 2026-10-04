@@ -7,9 +7,10 @@ import { dragPosition } from "../editor/edit";
 import type { ReportedChannel } from "../live/types";
 import { activeObjectIds } from "./activity";
 import { GROUND_COLOUR } from "./colours";
-import { blocksFromLayout, highlightedObjectIds, homePose } from "./poses";
+import { blocksFromLayout, frontPose, highlightedObjectIds, homePose, lerpPose } from "./poses";
 import { applyPose, buildYard, pulsePumps } from "./scene";
 import type { BindingItem, CameraPose, GridPoint, SceneObject, YardLayout } from "./types";
+import { flightProgress } from "./walk";
 
 /** One tank fill carried on the live snapshot. */
 export interface TankLevelView {
@@ -28,6 +29,7 @@ export interface TankLevelView {
  * @param props.reported - Channel rows from the live snapshot.
  * @param props.levels - Tank fills already computed by the server.
  * @param props.editing - When true, a pointer drag moves the grabbed block on the ground.
+ * @param props.focusId - Block whose front face the camera flies to. Null is the home pose.
  * @param props.selectedId - Selection owned by the page. Omit it to keep selection local.
  * @param props.onSelect - Called when a block or the ground is clicked.
  * @param props.onMoveObject - Called with the snapped minimum corner while the move handle is dragged.
@@ -40,6 +42,7 @@ export function YardView(props: {
   reported: ReportedChannel[];
   levels: TankLevelView[];
   editing?: boolean;
+  focusId?: string | null;
   selectedId?: string | null;
   onSelect?: (id: string | null) => void;
   onMoveObject?: (id: string, position: GridPoint) => void;
@@ -105,22 +108,74 @@ export function YardView(props: {
           ),
           selectedId: current.editing === true ? current.selected : null,
         });
-        const width = host.clientWidth || canvas.clientWidth || 1;
-        const height = host.clientHeight || canvas.clientHeight || 1;
-        drawing.setSize(width, height, false);
-        if (model.current.editing !== true) {
-          lockedPose.current = null;
-        } else if (lockedPose.current === null) {
-          lockedPose.current = homePose(blocks);
-        }
-        applyPose(camera, lockedPose.current ?? homePose(blocks), width, height);
         if (model.current.editing === true && model.current.selected !== null) {
           const selectedBlock = blocks.find((item) => item.id === model.current.selected);
           if (selectedBlock !== undefined) {
             scene.add(buildGizmo(selectedBlock));
           }
         }
+        frameCamera();
         drawing.render(scene, camera);
+      };
+      let flight: { from: CameraPose; to: CameraPose; start: number } | null = null;
+      let shown: CameraPose | null = null;
+      let sized = "";
+      const destination = (): CameraPose => {
+        const current = model.current;
+        const boxes = blocksFromLayout(current.layout);
+        if (current.editing === true) {
+          if (lockedPose.current === null) {
+            lockedPose.current = homePose(boxes);
+          }
+          return lockedPose.current;
+        }
+        lockedPose.current = null;
+        const focus = current.focusId ?? null;
+        if (focus !== null) {
+          const block = boxes.find((item) => item.id === focus);
+          if (block !== undefined) {
+            return frontPose(block);
+          }
+        }
+        return homePose(boxes);
+      };
+      const frameCamera = () => {
+        const width = host.clientWidth || canvas.clientWidth || 1;
+        const height = host.clientHeight || canvas.clientHeight || 1;
+        const sizeKey = `${width}x${height}`;
+        if (sizeKey !== sized) {
+          sized = sizeKey;
+          drawing.setSize(width, height, false);
+        }
+        const now = clock.getElapsedTime();
+        const dest = destination();
+        if (model.current.editing === true || shown === null) {
+          flight = null;
+          shown = dest;
+          applyPose(camera, dest, width, height);
+          return;
+        }
+        if (flight === null) {
+          if (!poseSame(shown, dest)) {
+            flight = { from: shown, to: dest, start: now };
+          }
+        } else if (!poseSame(flight.to, dest)) {
+          const currentPose = lerpPose(flight.from, flight.to, flightProgress((now - flight.start) * 1000));
+          flight = { from: currentPose, to: dest, start: now };
+        }
+        if (flight === null) {
+          shown = dest;
+          applyPose(camera, dest, width, height);
+          return;
+        }
+        const progress = flightProgress((now - flight.start) * 1000);
+        const pose = lerpPose(flight.from, flight.to, progress);
+        shown = pose;
+        applyPose(camera, pose, width, height);
+        if (progress >= 1) {
+          flight = null;
+          shown = dest;
+        }
       };
       view.current = { rebuild };
       rebuild();
@@ -132,6 +187,7 @@ export function YardView(props: {
         }
         frame = window.requestAnimationFrame(loop);
         pulsePumps(scene, clock.getElapsedTime());
+        frameCamera();
         drawing.render(scene, camera);
       };
       loop();
@@ -331,6 +387,14 @@ interface SizeDrag {
  * @param handle - `userData.handle` from the gizmo.
  * @returns The edge, or null when the handle moves or rotates.
  */
+function poseSame(left: CameraPose, right: CameraPose): boolean {
+  return tupleSame(left.position, right.position) && tupleSame(left.target, right.target) && tupleSame(left.frame, right.frame);
+}
+
+function tupleSame(left: readonly number[], right: readonly number[]): boolean {
+  return left.length === right.length && left.every((value, index) => Math.abs(value - right[index]) < 1e-6);
+}
+
 function sizeAxis(handle: string): "x" | "y" | "z" | null {
   if (handle === "size-x") {
     return "x";

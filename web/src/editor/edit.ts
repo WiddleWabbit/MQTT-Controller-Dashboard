@@ -131,6 +131,31 @@ export function rotateQuarterBack(object: SceneObject): SceneObject {
 }
 
 /**
+ * Change what a block is without moving it.
+ *
+ * Name, colour, place, size, and facing stay. A block that is no longer
+ * a tank loses its calibration fields, because the layout rejects those
+ * keys on any other type. Choosing the type it already has returns the
+ * same block.
+ *
+ * @param object - Block being edited.
+ * @param type - Type chosen in the inspector.
+ * @returns The block with that type.
+ */
+export function changeObjectType(object: SceneObject, type: ObjectType): SceneObject {
+  if (object.type === type) {
+    return object;
+  }
+  const next: SceneObject = { ...object, type };
+  if (type !== "tank") {
+    delete next.capacity_litres;
+    delete next.raw_empty;
+    delete next.raw_full;
+  }
+  return next;
+}
+
+/**
  * Binding kind an object type can use.
  *
  * @param type - Yard object type.

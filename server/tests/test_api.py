@@ -739,6 +739,116 @@ def test_deleting_an_unbound_object_leaves_the_binding_revision() -> None:
         assert client.get("/api/layout").json()["revision"] == 2
 
 
+def test_retyping_decor_to_a_tank_keeps_the_block() -> None:
+    """Changing decor to a tank stores that type and the same place."""
+    app = _client_app()
+    with TestClient(app) as client:
+        _setup(client)
+        layout = client.get("/api/layout").json()
+        for item in layout["objects"]:
+            if item["id"] == "decor-path":
+                item["type"] = "tank"
+        assert client.put("/api/layout", json=layout).status_code == 204
+        stored = client.get("/api/layout").json()
+        path = next(item for item in stored["objects"] if item["id"] == "decor-path")
+        assert path["type"] == "tank"
+        assert path["name"] == "Path"
+        assert path["position"] == {"x": -2, "y": 0, "z": 4}
+        assert path["size"] == {"x": 8, "y": 1, "z": 2}
+        assert path["facing"] == 0
+        assert path["colour"] == "soil"
+        assert path["capacity_litres"] is None
+        assert path["raw_empty"] is None
+        assert path["raw_full"] is None
+        assert client.get("/api/bindings").json() == {"revision": 1, "items": []}
+
+
+def test_retyping_a_tank_to_decor_rejects_leftover_calibration() -> None:
+    """A tank can become decor only after its calibration fields are gone."""
+    app = _client_app()
+    with TestClient(app) as client:
+        _setup(client)
+        layout = client.get("/api/layout").json()
+        leftover = json.loads(json.dumps(layout))
+        for item in leftover["objects"]:
+            if item["id"] == "tank-main":
+                item["type"] = "decor"
+        assert client.put("/api/layout", json=leftover).status_code == 400
+        assert client.get("/api/layout").json()["revision"] == 1
+        for item in layout["objects"]:
+            if item["id"] == "tank-main":
+                item["type"] = "decor"
+                del item["capacity_litres"]
+                del item["raw_empty"]
+                del item["raw_full"]
+        assert client.put("/api/layout", json=layout).status_code == 204
+        stored = client.get("/api/layout").json()
+        tank = next(item for item in stored["objects"] if item["id"] == "tank-main")
+        assert tank["type"] == "decor"
+        assert tank["name"] == "Main tank"
+        assert "capacity_litres" not in tank
+        assert "raw_empty" not in tank
+        assert "raw_full" not in tank
+
+
+def test_retyping_a_bound_zone_drops_the_solenoid() -> None:
+    """A zone that becomes a tank loses its solenoid and that channel goes off."""
+    app = _client_app()
+    with TestClient(app) as client:
+        _setup(client)
+        _feed(app, client, "watering/slot/1", "Online Solenoid addr=0x10", _T0)
+        _feed(app, client, "watering/slot/1/solenoids", "2 1 2", _T0)
+        assert client.post("/api/zones/watering:1:1/command", json={"state": "on"}).status_code == 204
+        assert client.put(
+            "/api/bindings",
+            json={
+                "revision": 1,
+                "items": [
+                    _zone_binding(),
+                    {
+                        "object_id": "controller-board",
+                        "prefix": "watering",
+                        "slot": None,
+                        "channel": None,
+                        "kind": "controller",
+                    },
+                ],
+            },
+        ).status_code == 204
+        app.state.publisher.outbounds.clear()
+        layout = client.get("/api/layout").json()
+        for item in layout["objects"]:
+            if item["id"] == "zone-garden":
+                item["type"] = "tank"
+        assert client.put("/api/layout", json=layout).status_code == 204
+        assert [(item.topic, item.payload) for item in app.state.publisher.outbounds] == [
+            ("watering/solenoids", "1 off off")
+        ]
+        desired = {
+            row["channel"]: row
+            for row in client.get("/api/live").json()["desired"]
+            if row["kind"] == "solenoid"
+        }
+        assert desired[1]["on"] is False
+        assert desired[1]["manual_hold"] is False
+        bindings = client.get("/api/bindings").json()
+        assert bindings["revision"] == 3
+        assert bindings["items"] == [
+            {
+                "object_id": "controller-board",
+                "prefix": "watering",
+                "slot": None,
+                "channel": None,
+                "kind": "controller",
+            }
+        ]
+        stored = client.get("/api/layout").json()
+        garden = next(item for item in stored["objects"] if item["id"] == "zone-garden")
+        assert garden["type"] == "tank"
+        assert garden["name"] == "Garden"
+        assert garden["position"]["x"] == -2
+
+
 def _zone_binding() -> dict:
     """A binding from the seeded garden zone to solenoid 1.
 

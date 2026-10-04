@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { channelsFor, dragPosition, resizeAxis, rotateQuarter, rotateQuarterBack } from "./edit";
+import {
+  changeObjectType,
+  channelsFor,
+  dragPosition,
+  resizeAxis,
+  rotateQuarter,
+  rotateQuarterBack,
+} from "./edit";
 import type { HardwareChoice } from "./edit";
 import type { SceneObject } from "../yard/types";
 
@@ -49,6 +56,53 @@ describe("rotateQuarter", () => {
     expect(rotateQuarter({ ...zone, facing: 270 }).facing).toBe(0);
     expect(rotateQuarterBack(zone).facing).toBe(270);
     expect(rotateQuarterBack({ ...zone, facing: 90 }).facing).toBe(0);
+  });
+});
+
+describe("changeObjectType", () => {
+  it("keeps the block and drops calibration when it stops being a tank", () => {
+    const decor = changeObjectType(
+      {
+        ...zone,
+        id: "path",
+        type: "decor",
+        name: "Path",
+        colour: "soil",
+        position: { x: -2, y: 0, z: 4 },
+        size: { x: 8, y: 1, z: 2 },
+      },
+      "tank",
+    );
+    expect(decor).toEqual({
+      id: "path",
+      type: "tank",
+      name: "Path",
+      colour: "soil",
+      position: { x: -2, y: 0, z: 4 },
+      size: { x: 8, y: 1, z: 2 },
+      facing: 0,
+    });
+    expect(decor).not.toHaveProperty("capacity_litres");
+
+    const tank = changeObjectType(
+      {
+        ...zone,
+        type: "tank",
+        capacity_litres: 1000,
+        raw_empty: 4000,
+        raw_full: 20000,
+      },
+      "decor",
+    );
+    expect(tank.type).toBe("decor");
+    expect(tank.name).toBe("Garden");
+    expect(tank.position).toEqual(zone.position);
+    expect(tank.size).toEqual(zone.size);
+    expect(tank.facing).toBe(0);
+    expect(tank).not.toHaveProperty("capacity_litres");
+    expect(tank).not.toHaveProperty("raw_empty");
+    expect(tank).not.toHaveProperty("raw_full");
+    expect(changeObjectType(zone, "zone")).toBe(zone);
   });
 });
 

@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { COLOURS } from "../yard/colours";
 import { assignHardware, editModeAvailable } from "../yard/poses";
 import type { BindingItem, ColourToken, ObjectType, SceneObject, YardLayout } from "../yard/types";
-import { bindingKind, channelsFor, hardwareKey, rotateQuarter } from "./edit";
+import { bindingKind, changeObjectType, channelsFor, hardwareKey, rotateQuarter } from "./edit";
 import type { HardwareChoice } from "./edit";
 import { resizeFromAxisDrag } from "./handles";
 
@@ -112,7 +112,7 @@ export function Editor(props: {
  * Fields for the selected block.
  *
  * @param props - The block and the handlers for its fields.
- * @returns Name, size, facing, colour, link, and delete.
+ * @returns Type, name, size, facing, colour, link, and delete.
  */
 function ObjectFields(props: {
   object: SceneObject;
@@ -124,10 +124,27 @@ function ObjectFields(props: {
 }) {
   const { object } = props;
   const kind = bindingKind(object.type);
-  const current = props.bindings.find((item) => item.object_id === object.id);
+  const stored = props.bindings.find((item) => item.object_id === object.id);
+  const current = stored !== undefined && stored.kind === kind ? stored : undefined;
   const options = linkOptions(object, props.choices, current);
   return (
     <div className="inspector">
+      <label>
+        Block type
+        <select
+          aria-label="Block type"
+          value={object.type}
+          onChange={(event) =>
+            props.onChange(changeObjectType(object, event.target.value as ObjectType))
+          }
+        >
+          {PALETTE.map((item) => (
+            <option key={item.type} value={item.type}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+      </label>
       <label>
         Name
         <input
