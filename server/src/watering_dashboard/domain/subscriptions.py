@@ -1,0 +1,66 @@
+"""Status subscriptions for a read-only watcher.
+
+Command topics are not included. The broker filter is ``P/slot/#`` for each
+registered prefix, which covers slot lines and channel topics and does not
+cover ``P/pump``, ``P/solenoids``, or ``P/sensor/read``.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+
+_PREFIX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+
+
+def valid_prefix(prefix: str) -> bool:
+    """Return whether a controller prefix is safe to subscribe and publish.
+
+    Args:
+        prefix: Candidate first topic segment.
+
+    Returns:
+        True when the prefix matches the registration pattern. Slashes,
+        spaces, ``+``, and ``#`` are rejected.
+    """
+    return _PREFIX.fullmatch(prefix) is not None
+
+
+def matching_prefix(prefixes: Sequence[str], topic: str) -> str | None:
+    """Find the registered prefix a topic belongs to.
+
+    Args:
+        prefixes: Controller topic prefixes.
+        topic: Full MQTT topic.
+
+    Returns:
+        The longest matching prefix, or None.
+    """
+    matches = [prefix for prefix in prefixes if topic.startswith(prefix + "/")]
+    if not matches:
+        return None
+    return max(matches, key=len)
+
+
+def subscription_topics(prefixes: Sequence[str]) -> list[str]:
+    """Build the MQTT filters a watcher subscribes to.
+
+    Args:
+        prefixes: Controller topic prefixes from config.
+
+    Returns:
+        ``"<prefix>/slot/#"`` for each prefix, in order. The list never
+        contains the broker-wide filter ``#``.
+
+    Raises:
+        ValueError: A prefix is empty, contains a wildcard, or contains a slash.
+    """
+    topics: list[str] = []
+    for prefix in prefixes:
+        if _PREFIX.fullmatch(prefix) is None:
+            raise ValueError(f"illegal controller prefix: {prefix!r}")
+        topic = f"{prefix}/slot/#"
+        if topic == "#":
+            raise ValueError("refusing broker-wide subscription")
+        topics.append(topic)
+    return topics

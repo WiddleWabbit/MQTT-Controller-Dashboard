@@ -1,0 +1,158 @@
+"""Codec fixtures copied from the firmware docs."""
+
+import pytest
+
+from watering_dashboard.domain.codec import (
+    format_pump_command,
+    format_sensor_read,
+    format_solenoid_mask,
+    parse_device_topic,
+    parse_pump_payload,
+    parse_sensor_payload,
+    parse_slot_line,
+    parse_solenoid_inventory,
+    parse_solenoid_payload,
+)
+
+
+def test_parse_slot_empty_debouncing_enumerating() -> None:
+    """The three idle slot words parse to those states."""
+    assert parse_slot_line("Empty").state == "empty"
+    assert parse_slot_line("Debouncing").state == "debouncing"
+    assert parse_slot_line("Enumerating").state == "enumerating"
+
+
+def test_parse_slot_online_sensor_solenoid_pump_identity_echo() -> None:
+    """Online lines keep the module word and the address."""
+    sensor = parse_slot_line("Online Sensor addr=0x10")
+    solenoid = parse_slot_line("Online Solenoid addr=0x10")
+    pump = parse_slot_line("Online Pump addr=0x11")
+    echo = parse_slot_line("Online IdentityEcho addr=0x13")
+    assert (sensor.state, sensor.kind, sensor.address) == ("online", "Sensor", 0x10)
+    assert solenoid.kind == "Solenoid"
+    assert pump.kind == "Pump"
+    assert (echo.kind, echo.address) == ("IdentityEcho", 0x13)
+
+
+def test_parse_slot_online_unknown_kind() -> None:
+    """An unfamiliar module word is still online and does not raise."""
+    parsed = parse_slot_line("Online FutureWidget addr=0x11")
+    assert parsed.state == "online"
+    assert parsed.kind == "FutureWidget"
+    assert parsed.address == 0x11
+
+
+def test_parse_slot_unsupported_and_fault() -> None:
+    """Unsupported and fault lines keep the type id or the reason."""
+    unsupported = parse_slot_line("Unsupported type=0x02AA addr=0x12")
+    fault = parse_slot_line("Fault Nack")
+    bare = parse_slot_line("Fault")
+    assert unsupported.state == "unsupported"
+    assert unsupported.type_id == 0x02AA
+    assert unsupported.address == 0x12
+    assert (fault.state, fault.reason) == ("fault", "Nack")
+    assert bare.reason == ""
+
+
+def test_parse_slot_malformed() -> None:
+    """Unrecognised slot text is unknown and does not raise."""
+    for payload in ("Online", "ON", "", "Sometimes", "empty"):
+        assert parse_slot_line(payload).state == "unknown"
+
+
+def test_parse_sensor_negative_and_bounds() -> None:
+    """Sensor text matches the firmware examples and rejects a bad integer."""
+    connected = parse_sensor_payload("connected 2500")
+    negative = parse_sensor_payload("connected -4")
+    assert connected is not None and connected.value == 2500
+    assert negative is not None and negative.value == -4
+    assert parse_sensor_payload("disconnected") is not None
+    assert parse_sensor_payload("unavailable") is not None
+    assert parse_sensor_payload(" connected 2500\n") is not None
+    assert parse_sensor_payload("connected 2147483648") is None
+    assert parse_sensor_payload("connected -2147483649") is None
+    assert parse_sensor_payload("connected 1.5") is None
+    assert parse_sensor_payload("connected") is None
+    floor = parse_sensor_payload("connected -2147483648")
+    ceiling = parse_sensor_payload("connected 2147483647")
+    assert floor is not None and floor.value == -2147483648
+    assert ceiling is not None and ceiling.value == 2147483647
+
+
+def test_parse_solenoid_and_pump_payloads() -> None:
+    """Channel words are lowercase. A pump fault is not a solenoid state."""
+    for word in ("on", "off", "disconnected", "unavailable"):
+        assert parse_solenoid_payload(word) == word
+    assert parse_solenoid_payload("ON") is None
+    assert parse_solenoid_payload("fault") is None
+    for word in ("on", "off", "fault", "unavailable"):
+        assert parse_pump_payload(word) == word
+    assert parse_pump_payload("ON") is None
+    assert parse_pump_payload("disconnected") is None
+
+
+def test_format_solenoid_mask() -> None:
+    """The mask is the slot plus one on/off word per output."""
+    assert format_solenoid_mask(1, [True, True, False, False]) == "1 on on off off"
+    with pytest.raises(ValueError):
+        format_solenoid_mask(0, [True])
+    with pytest.raises(ValueError):
+        format_solenoid_mask(5, [False])
+    with pytest.raises(ValueError):
+        format_solenoid_mask(1, [False] * 17)
+
+
+def test_format_pump_and_sensor_read() -> None:
+    """Pump and immediate-read payloads are two tokens."""
+    assert format_pump_command(2, "on") == "2 on"
+    assert format_pump_command(2, "reset") == "2 reset"
+    assert format_sensor_read(1, 2) == "1 2"
+    with pytest.raises(ValueError):
+        format_sensor_read(1, 17)
+    with pytest.raises(ValueError):
+        format_pump_command(2, "ON")
+
+
+def test_parse_device_topic_ignores_other_prefix_and_wildcards() -> None:
+    """Status topics under the prefix parse. Commands and wildcards do not."""
+    assert parse_device_topic("shed", "watering/slot/1") is None
+    assert parse_device_topic("watering", "watering/slot/+") is None
+    assert parse_device_topic("watering", "watering/#") is None
+    assert parse_device_topic("watering", "#") is None
+    assert parse_device_topic("watering", "watering/solenoids") is None
+    assert parse_device_topic("watering", "watering/pump") is None
+    assert parse_device_topic("watering", "watering/sensor/read") is None
+    slot = parse_device_topic("watering", "watering/slot/1")
+    sensor = parse_device_topic("watering", "watering/slot/1/sensor/2")
+    solenoid = parse_device_topic("watering", "watering/slot/4/solenoid/16")
+    pump = parse_device_topic("watering", "watering/slot/2/pump")
+    assert slot is not None and slot.kind == "slot" and slot.slot == 1
+    assert sensor is not None and (sensor.kind, sensor.channel) == ("sensor", 2)
+    assert solenoid is not None and solenoid.channel == 16
+    assert pump is not None and pump.kind == "pump" and pump.channel is None
+    assert parse_device_topic("watering", "watering/slot/0") is None
+    assert parse_device_topic("watering", "watering/slot/5/pump") is None
+    assert parse_device_topic("watering", "watering/slot/1/sensor/17") is None
+    inventory = parse_device_topic("watering", "watering/slot/1/solenoids")
+    assert inventory is not None and inventory.kind == "inventory" and inventory.channel is None
+    assert parse_device_topic("watering", "watering/slot/1/solenoids/1") is None
+    assert parse_device_topic("watering", "watering/solenoids/connected") is None
+
+
+def test_parse_solenoid_inventory() -> None:
+    """The first number is the count. Later numbers are wired outputs."""
+    parsed = parse_solenoid_inventory("4 1 2 4")
+    assert parsed is not None
+    assert parsed.count == 4
+    assert parsed.connected == frozenset({1, 2, 4})
+    count_only = parse_solenoid_inventory("  4 ")
+    assert count_only is not None and count_only.connected == frozenset()
+    zero = parse_solenoid_inventory("0")
+    assert zero is not None and zero.count == 0
+    assert parse_solenoid_inventory("4 1 2 5") is None
+    assert parse_solenoid_inventory("4 1 1") is None
+    assert parse_solenoid_inventory("4 0") is None
+    assert parse_solenoid_inventory("17") is None
+    assert parse_solenoid_inventory("4 x") is None
+    assert parse_solenoid_inventory("") is None
+    assert parse_solenoid_inventory("unavailable") is None

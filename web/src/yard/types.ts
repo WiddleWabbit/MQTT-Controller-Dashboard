@@ -1,0 +1,75 @@
+/** Quarter turn about +Y. Facing 0 looks toward -Z. */
+export type Facing = 0 | 90 | 180 | 270;
+
+/** Closed colour palette. Arbitrary hex is not a layout value. */
+export type ColourToken = "slate" | "royal" | "green" | "blue" | "amber" | "soil";
+
+/** Object kinds the yard can draw. */
+export type ObjectType = "decor" | "plant" | "tank" | "pump" | "zone" | "controller";
+
+/** One integer grid point. */
+export interface GridPoint {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** One box stored in the layout document. */
+export interface SceneObject {
+  id: string;
+  type: ObjectType;
+  name: string;
+  position: GridPoint;
+  size: GridPoint;
+  facing: Facing;
+  colour: ColourToken;
+  capacity_litres?: number | null;
+  raw_empty?: number | null;
+  raw_full?: number | null;
+}
+
+/** The yard document. */
+export interface YardLayout {
+  revision: number;
+  objects: SceneObject[];
+}
+
+/** One link from an object to hardware. */
+export interface BindingItem {
+  object_id: string;
+  prefix: string;
+  slot: number | null;
+  channel: number | null;
+  kind: "sensor" | "solenoid" | "pump" | "controller";
+}
+
+/** The whole binding set and its one revision. */
+export interface BindingSet {
+  revision: number;
+  items: BindingItem[];
+}
+
+/** One box the isometric view can draw without loading an asset. */
+export interface BoxDescriptor {
+  id: string;
+  type: ObjectType;
+  name: string;
+  position: [number, number, number];
+  size: [number, number, number];
+  facing: Facing;
+  colour: ColourToken;
+}
+
+/**
+ * Orthographic camera pose.
+ *
+ * `zoom` frames the longer projected axis in a square frustum of half-extent 1.
+ * `frame` is the projected half-width and half-height in world units.
+ */
+export interface CameraPose {
+  position: [number, number, number];
+  target: [number, number, number];
+  up: [number, number, number];
+  zoom: number;
+  frame: [number, number];
+}

@@ -1,0 +1,215 @@
+import * as THREE from "three";
+import { COLOURS, FILL_COLOUR, GROUND_COLOUR, HIGHLIGHT_COLOUR } from "./colours";
+import { groundSize } from "./poses";
+import type { BoxDescriptor, CameraPose } from "./types";
+
+/** What the yard draws on top of the layout boxes. */
+export interface YardModel {
+  blocks: BoxDescriptor[];
+  /** Fill fraction per tank id. Missing and zero draw no water. */
+  fillById: ReadonlyMap<string, number>;
+  /** Zones and pumps whose latest report is on. */
+  activeIds: ReadonlySet<string>;
+  /** Objects linked to the selected controller. */
+  highlightedIds: ReadonlySet<string>;
+}
+
+/**
+ * Replace the scene with the ground, two lights, and one group per block.
+ *
+ * Meshes share one box. Each colour token has one Lambert material, plus
+ * the fill, the highlight, and the pulsing pump. The sun casts a soft
+ * shadow onto the ground.
+ *
+ * @param scene - Scene to rebuild. Previous children are removed.
+ * @param model - Boxes and the live flags that change their colour.
+ */
+export function buildYard(scene: THREE.Scene, model: YardModel): void {
+  disposeContents(scene);
+  const geometry = new THREE.BoxGeometry(1, 1, 1);
+  const byToken = new Map<string, THREE.MeshLambertMaterial>();
+  const tokenMaterial = (token: string): THREE.MeshLambertMaterial => {
+    const existing = byToken.get(token);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const created = new THREE.MeshLambertMaterial({
+      color: COLOURS[token as keyof typeof COLOURS] ?? COLOURS.slate,
+    });
+    byToken.set(token, created);
+    return created;
+  };
+  const fillMaterial = new THREE.MeshLambertMaterial({ color: FILL_COLOUR });
+  const highlightMaterial = new THREE.MeshLambertMaterial({ color: HIGHLIGHT_COLOUR });
+  const pumpOn = new THREE.MeshLambertMaterial({
+    color: COLOURS.amber,
+    emissive: COLOURS.amber,
+    emissiveIntensity: 0.2,
+  });
+  pumpOn.name = "pump-on";
+
+  const ground = groundSize(model.blocks);
+  const groundMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(ground.width, ground.depth),
+    new THREE.MeshLambertMaterial({ color: GROUND_COLOUR }),
+  );
+  groundMesh.rotation.x = -Math.PI / 2;
+  groundMesh.position.set(ground.centerX, 0, ground.centerZ);
+  groundMesh.name = "ground";
+  groundMesh.castShadow = false;
+  groundMesh.receiveShadow = true;
+  scene.add(groundMesh);
+
+  // Lambert multiplies irradiance by 1/π. The ambient term is a fraction of π
+  // so shadowed faces stay a light gray. The sun restores the lit faces and
+  // throws the contact shadow.
+  const ambient = new THREE.AmbientLight("#f3f6fa", Math.PI * 0.62);
+  const sun = new THREE.DirectionalLight("#ffffff", Math.PI * 0.85);
+  sun.position.set(ground.centerX - 16, 28, ground.centerZ + 10);
+  sun.target.position.set(ground.centerX, 0, ground.centerZ);
+  sun.castShadow = true;
+  const shadowSpan = Math.max(ground.width, ground.depth);
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.radius = 3;
+  sun.shadow.bias = -0.0008;
+  sun.shadow.normalBias = 0.04;
+  sun.shadow.camera.near = 1;
+  sun.shadow.camera.far = 80;
+  sun.shadow.camera.left = -shadowSpan;
+  sun.shadow.camera.right = shadowSpan;
+  sun.shadow.camera.top = shadowSpan;
+  sun.shadow.camera.bottom = -shadowSpan;
+  scene.add(ambient, sun, sun.target);
+
+  for (const block of model.blocks) {
+    const [sx, sy, sz] = block.size;
+    const group = new THREE.Group();
+    group.name = `block:${block.id}`;
+    group.userData.objectId = block.id;
+    group.position.set(
+      block.position[0] + sx / 2,
+      block.position[1] + sy / 2,
+      block.position[2] + sz / 2,
+    );
+    group.rotation.y = (block.facing * Math.PI) / 180;
+    const body = new THREE.Mesh(geometry, materialFor(block, model, tokenMaterial, highlightMaterial, pumpOn));
+    body.name = "body";
+    body.scale.set(sx, sy, sz);
+    body.castShadow = true;
+    body.receiveShadow = true;
+    body.userData.objectId = block.id;
+    group.add(body);
+    if (block.type === "tank") {
+      const fraction = model.fillById.get(block.id) ?? 0;
+      if (fraction > 0) {
+        const inset = 0.08;
+        const height = sy * (1 - inset * 2) * Math.min(fraction, 1);
+        const fill = new THREE.Mesh(geometry, fillMaterial);
+        fill.name = "fill";
+        fill.scale.set(sx * (1 - inset), height, sz * (1 - inset));
+        fill.position.y = -sy / 2 + sy * inset + height / 2;
+        fill.castShadow = false;
+        fill.receiveShadow = false;
+        group.add(fill);
+      }
+    }
+    scene.add(group);
+  }
+}
+
+/**
+ * Pulse every pump that is on. The material is the one already on the mesh.
+ *
+ * @param scene - Scene built by `buildYard`.
+ * @param seconds - Frame clock in seconds.
+ */
+export function pulsePumps(scene: THREE.Scene, seconds: number): void {
+  scene.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) {
+      return;
+    }
+    const material = object.material;
+    if (material instanceof THREE.MeshLambertMaterial && material.name === "pump-on") {
+      material.emissiveIntensity = 0.15 + 0.45 * (0.5 + 0.5 * Math.sin(seconds * 4));
+    }
+  });
+}
+
+/**
+ * Copy a pose onto an orthographic camera, fitting both projected axes.
+ *
+ * @param camera - Camera to move.
+ * @param pose - Home or front pose.
+ * @param width - Canvas width in pixels.
+ * @param height - Canvas height in pixels.
+ */
+export function applyPose(
+  camera: THREE.OrthographicCamera,
+  pose: CameraPose,
+  width: number,
+  height: number,
+): void {
+  const aspect = width / Math.max(height, 1);
+  const [halfW, halfH] = pose.frame;
+  const halfHeight = Math.max(halfH, halfW / Math.max(aspect, 0.01));
+  camera.left = -halfHeight * aspect;
+  camera.right = halfHeight * aspect;
+  camera.top = halfHeight;
+  camera.bottom = -halfHeight;
+  camera.zoom = 1;
+  camera.near = 0.1;
+  camera.far = 4000;
+  camera.position.set(pose.position[0], pose.position[1], pose.position[2]);
+  camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
+  camera.updateProjectionMatrix();
+}
+
+function materialFor(
+  block: BoxDescriptor,
+  model: YardModel,
+  tokenMaterial: (token: string) => THREE.MeshLambertMaterial,
+  highlight: THREE.MeshLambertMaterial,
+  pumpOn: THREE.MeshLambertMaterial,
+): THREE.MeshLambertMaterial {
+  if (model.highlightedIds.has(block.id)) {
+    return highlight;
+  }
+  if (block.type === "zone" && model.activeIds.has(block.id)) {
+    return tokenMaterial("royal");
+  }
+  if (block.type === "pump" && model.activeIds.has(block.id)) {
+    return pumpOn;
+  }
+  return tokenMaterial(block.colour);
+}
+
+function disposeContents(scene: THREE.Scene): void {
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+  scene.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) {
+      return;
+    }
+    geometries.add(object.geometry);
+    const material = object.material;
+    if (Array.isArray(material)) {
+      for (const item of material) {
+        materials.add(item);
+      }
+    } else {
+      materials.add(material);
+    }
+  });
+  for (const geometry of geometries) {
+    geometry.dispose();
+  }
+  for (const material of materials) {
+    material.dispose();
+  }
+  while (scene.children.length > 0) {
+    const child = scene.children[0];
+    if (child !== undefined) {
+      scene.remove(child);
+    }
+  }
+}

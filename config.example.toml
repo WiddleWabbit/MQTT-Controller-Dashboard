@@ -1,0 +1,14 @@
+[server]
+bind = "0.0.0.0"
+port = 8080
+cookie_secure = false
+
+[mqtt]
+host = "127.0.0.1"
+port = 1883
+username = "dashboard"
+password = "replace-me"
+prefixes = ["watering"]
+
+[storage]
+sqlite_path = "/var/lib/watering-dashboard/dashboard.sqlite"

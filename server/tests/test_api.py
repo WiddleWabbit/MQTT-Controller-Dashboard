@@ -1,0 +1,754 @@
+"""Read API and WebSocket for the watcher."""
+
+import json
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from watering_dashboard.api import origin_allowed
+from watering_dashboard.app import create_app
+from watering_dashboard.config import AppConfig, load_config
+from watering_dashboard.mqtt_adapter.subscribe import subscribe_status
+
+_T0 = datetime(2026, 9, 26, 12, 0, tzinfo=timezone.utc)
+
+
+class _Clock:
+    """Manual clock for stale checks."""
+
+    def __init__(self) -> None:
+        """Start at the fixture instant."""
+        self.instant = _T0
+
+    def now(self) -> datetime:
+        """Return the pinned instant.
+
+        Returns:
+            The current test time.
+        """
+        return self.instant
+
+
+class _FakeMqtt:
+    """Records subscribe calls and has no publish method the watcher uses."""
+
+    def __init__(self) -> None:
+        """Start with an empty subscription list."""
+        self.subscriptions: list[tuple[str, int]] = []
+        self.publishes: list[object] = []
+
+    async def subscribe(self, topic: str, qos: int = 0) -> None:
+        """Record one filter.
+
+        Args:
+            topic: MQTT filter.
+            qos: Subscription QoS.
+        """
+        self.subscriptions.append((topic, qos))
+
+    async def publish(self, *args: object) -> None:
+        """Record a publish the watcher must not make.
+
+        Args:
+            args: Ignored publish arguments.
+        """
+        self.publishes.append(args)
+
+
+def _config(sqlite_path: str = "") -> AppConfig:
+    """Return a config that subscribes to the stock firmware prefix.
+
+    Args:
+        sqlite_path: Database file. Empty uses a private memory database.
+
+    Returns:
+        Settings with no real broker connection.
+    """
+    return AppConfig(
+        bind="127.0.0.1",
+        port=8080,
+        cookie_secure=False,
+        mqtt_host="127.0.0.1",
+        mqtt_port=1883,
+        mqtt_username="dashboard",
+        mqtt_password="replace-me",
+        prefixes=("watering",),
+        sqlite_path=sqlite_path,
+    )
+
+
+class _FastHasher:
+    """Stand-in hasher so API tests do not run argon2."""
+
+    def hash(self, password: str) -> str:
+        """Store the password with a prefix.
+
+        Args:
+            password: Operator password.
+
+        Returns:
+            A reversible stand-in hash.
+        """
+        return f"fast:{password}"
+
+    def verify(self, stored: str, password: str) -> bool:
+        """Compare a stand-in hash.
+
+        Args:
+            stored: Value from ``hash``.
+            password: Presented password.
+
+        Returns:
+            True when the password matches.
+        """
+        return stored == f"fast:{password}"
+
+
+def _client_app(sqlite_path: str = ""):
+    """Build an app whose passwords do not use argon2.
+
+    Args:
+        sqlite_path: Database file. Empty uses memory.
+
+    Returns:
+        The application.
+    """
+    return create_app(
+        _config(sqlite_path),
+        start_mqtt=False,
+        hasher=_FastHasher(),
+        login_delay=_no_delay,
+    )
+
+
+async def _no_delay(seconds: float) -> None:
+    """Record that a login wait was requested and return immediately.
+
+    Args:
+        seconds: The delay the production path would sleep.
+    """
+    _no_delay.calls.append(seconds)  # type: ignore[attr-defined]
+
+
+_no_delay.calls = []  # type: ignore[attr-defined]
+
+
+def test_example_config_loads_the_stock_prefix() -> None:
+    """The committed example names the watering prefix and a placeholder password."""
+    path = Path(__file__).resolve().parents[2] / "config.example.toml"
+    loaded = load_config(path)
+    assert loaded.prefixes == ("watering",)
+    assert loaded.mqtt_password == "replace-me"
+    assert loaded.cookie_secure is False
+
+
+def test_health_and_live_before_any_message() -> None:
+    """A stopped broker is visible, and the four slots are unseen."""
+    clock = _Clock()
+    app = create_app(_config(), clock_now=clock.now, start_mqtt=False)
+    with TestClient(app) as client:
+        assert client.get("/api/health").json() == {"ok": True, "mqtt_connected": False}
+        live = client.get("/api/live").json()
+        assert live["mqtt_connected"] is False
+        assert live["prefixes"] == ["watering"]
+        assert len(live["slots"]) == 4
+        assert live["reported"] == []
+        assert client.post("/api/pumps/p1/command", json={"state": "on"}).status_code == 401
+
+
+def test_injected_message_is_on_the_live_snapshot() -> None:
+    """Ingest updates the document the page reads."""
+    clock = _Clock()
+    app = create_app(_config(), clock_now=clock.now, start_mqtt=False)
+    with TestClient(app) as client:
+        app.state.ingest("watering/slot/1/pump", "off", _T0)
+        reported = client.get("/api/live").json()["reported"]
+        assert reported[0]["payload"] == "off"
+        assert reported[0]["stale"] is False
+        clock.instant = _T0 + timedelta(seconds=180)
+        assert client.get("/api/live").json()["reported"][0]["stale"] is True
+
+
+def test_injected_message_is_on_the_websocket_snapshot() -> None:
+    """A socket receives the cache after an injected status message."""
+    app = create_app(_config(), start_mqtt=False)
+    with TestClient(app) as client:
+        with client.websocket_connect("/api/ws") as socket:
+            first = socket.receive_json()
+            assert first["type"] == "snapshot"
+            assert first["reported"] == []
+            socket.send_json({"state": "on"})
+            app.state.ingest("watering/slot/1/solenoid/1", "on", _T0)
+            updated = socket.receive_json()
+            assert updated["reported"][0]["payload"] == "on"
+            assert updated["reported"][0]["kind"] == "solenoid"
+
+
+def test_websocket_rejects_foreign_origin() -> None:
+    """A page from another host is refused with 403 and no snapshot."""
+    from starlette.testclient import WebSocketDenialResponse
+
+    app = create_app(_config(), start_mqtt=False)
+    with TestClient(app) as client:
+        with pytest.raises(WebSocketDenialResponse) as refusal:
+            with client.websocket_connect(
+                "/api/ws",
+                headers={"origin": "https://evil.example"},
+            ) as socket:
+                socket.receive_json()
+        assert refusal.value.status_code == 403
+
+
+def test_websocket_accepts_missing_and_matching_origin() -> None:
+    """No Origin, and an Origin whose host equals Host, both receive a snapshot."""
+    app = create_app(_config(), start_mqtt=False)
+    with TestClient(app) as client:
+        with client.websocket_connect("/api/ws") as socket:
+            assert socket.receive_json()["type"] == "snapshot"
+        with client.websocket_connect(
+            "/api/ws",
+            headers={"origin": "http://testserver"},
+        ) as socket:
+            assert socket.receive_json()["mqtt_connected"] is False
+
+
+def test_uvicorn_has_a_websocket_implementation() -> None:
+    """``/api/ws`` must upgrade. Without a library, uvicorn serves HTTP 404."""
+    from uvicorn.protocols.websockets.auto import AutoWebSocketsProtocol
+
+    assert AutoWebSocketsProtocol is not None
+
+
+def test_origin_allowed_compares_host() -> None:
+    """The helper matches the rule the socket uses."""
+    assert origin_allowed(None, "pi.local:8080") is True
+    assert origin_allowed("", "pi.local:8080") is True
+    assert origin_allowed("http://pi.local:8080", "pi.local:8080") is True
+    assert origin_allowed("https://evil.example", "pi.local:8080") is False
+
+
+def test_subscribe_status_never_publishes_and_never_uses_hash() -> None:
+    """The subscribe helper only opens P/slot/# filters."""
+    import asyncio
+
+    async def _run() -> None:
+        fake = _FakeMqtt()
+        topics = await subscribe_status(fake, ["watering"])
+        assert topics == ["watering/slot/#"]
+        assert fake.subscriptions == [("watering/slot/#", 0)]
+        assert fake.publishes == []
+        assert "#" not in topics
+
+    asyncio.run(_run())
+
+
+def _token(capsys: pytest.CaptureFixture[str]) -> str:
+    """Read the most recent setup token printed to stdout.
+
+    Args:
+        capsys: Pytest capture fixture.
+
+    Returns:
+        The token text.
+    """
+    captured = capsys.readouterr().out
+    found = [
+        line.removeprefix("setup token: ")
+        for line in captured.splitlines()
+        if line.startswith("setup token: ")
+    ]
+    assert found, captured
+    return found[-1]
+
+
+def _feed(app: object, client: TestClient, topic: str, payload: str, at: datetime) -> None:
+    """Ingest one message and wait until the server has applied it.
+
+    Args:
+        app: Application with ``ingest``.
+        client: Open test client.
+        topic: Full MQTT topic.
+        payload: Raw payload.
+        at: Receive time.
+    """
+    app.state.ingest(topic, payload, at)  # type: ignore[attr-defined]
+    client.get("/api/health")
+
+
+def _host(client: TestClient, host: str) -> None:
+    """Set the address Starlette reports for the next requests.
+
+    Args:
+        client: Open test client.
+        host: Client host, for example ``127.0.0.1``.
+    """
+    client._transport.client = (host, 50000)  # type: ignore[attr-defined]
+
+
+def _on_app_thread(app: object, function: object) -> None:
+    """Run a database call on the server thread.
+
+    Args:
+        app: Application whose lifespan stored ``loop``.
+        function: Callable with no arguments.
+    """
+    import asyncio
+
+    future = asyncio.run_coroutine_threadsafe(
+        _await_call(function),
+        app.state.loop,  # type: ignore[attr-defined]
+    )
+    future.result()
+
+
+async def _await_call(function: object) -> None:
+    """Call a synchronous function from the app loop.
+
+    Args:
+        function: Callable with no arguments.
+    """
+    function()  # type: ignore[operator]
+
+
+def _setup(client: TestClient) -> None:
+    """Create the operator from loopback.
+
+    Args:
+        client: Open test client.
+    """
+    _host(client, "127.0.0.1")
+    response = client.post("/api/setup", json={"password": "correct-horse"})
+    assert response.status_code == 201, response.text
+
+
+def test_setup_once_then_conflict() -> None:
+    """The second setup is rejected and does not replace the password."""
+    app = _client_app()
+    with TestClient(app) as client:
+        _setup(client)
+        again = client.post("/api/setup", json={"password": "another-password"})
+        assert again.status_code == 409
+        assert again.json()["error"] == "setup_exists"
+        assert "set-cookie" not in again.headers
+
+
+def test_login_cookie_flags_http_only_samesite_lax() -> None:
+    """The session cookie is host-only, httpOnly, and Lax for thirty days."""
+    app = _client_app()
+    with TestClient(app) as client:
+        _host(client, "127.0.0.1")
+        response = client.post("/api/setup", json={"password": "correct-horse"})
+        cookie = response.headers["set-cookie"].lower()
+        assert cookie.startswith("wd_session=")
+        assert "httponly" in cookie
+        assert "samesite=lax" in cookie
+        assert "max-age=2592000" in cookie
+        assert "path=/" in cookie
+        assert "domain=" not in cookie
+        assert "; secure" not in cookie
+        assert client.get("/api/session").json() == {"authenticated": True}
+
+
+def test_setup_from_non_loopback_requires_token(capsys: pytest.CaptureFixture[str]) -> None:
+    """A guest address needs the printed token. Deleting the row mints another."""
+    app = _client_app()
+    with TestClient(app) as client:
+        token = _token(capsys)
+        _host(client, "192.0.2.8")
+        missing = client.post("/api/setup", json={"password": "correct-horse"})
+        wrong = client.post(
+            "/api/setup",
+            json={"password": "correct-horse", "setup_token": "not-the-token"},
+        )
+        assert missing.status_code == 401
+        assert wrong.status_code == 401
+        assert "set-cookie" not in missing.headers
+        _host(client, "127.0.0.1")
+        assert client.post("/api/setup", json={"password": "correct-horse"}).status_code == 201
+        _on_app_thread(app, app.state.accounts.forget_operator)
+        minted = _token(capsys)
+        assert minted != token
+        _host(client, "192.0.2.8")
+        rejected = client.post(
+            "/api/setup",
+            json={"password": "correct-horse", "setup_token": token},
+        )
+        assert rejected.status_code == 401
+        accepted = client.post(
+            "/api/setup",
+            json={"password": "correct-horse", "setup_token": minted},
+        )
+        assert accepted.status_code == 201
+
+
+def test_login_waits_after_five_failures() -> None:
+    """The sixth bad password waits two seconds. There is no lockout."""
+    waits: list[float] = []
+
+    async def delay(seconds: float) -> None:
+        waits.append(seconds)
+
+    app = create_app(_config(), start_mqtt=False, hasher=_FastHasher(), login_delay=delay)
+    with TestClient(app) as client:
+        _setup(client)
+        client.cookies.clear()
+        for _ in range(5):
+            assert client.post("/api/login", json={"password": "wrong-password"}).status_code == 401
+        assert waits == []
+        assert client.post("/api/login", json={"password": "wrong-password"}).status_code == 401
+        assert waits == [2]
+        assert client.post("/api/login", json={"password": "correct-horse"}).status_code == 204
+
+
+def test_unauthenticated_command_rejected() -> None:
+    """Zone and pump commands without a session do not publish."""
+    app = _client_app()
+    with TestClient(app) as client:
+        assert client.post("/api/zones/watering:1:1/command", json={"state": "on"}).status_code == 401
+        assert client.post("/api/pumps/watering:1/command", json={"state": "on"}).status_code == 401
+        assert client.post("/api/pumps/watering:1/command", json={"state": "reset"}).status_code == 401
+        assert app.state.publisher.outbounds == []
+
+
+def test_authenticated_command_persisted_and_handed_to_publisher() -> None:
+    """A confirmed zone on is stored and published, and it does not touch the pump."""
+    app = _client_app()
+    with TestClient(app) as client:
+        _setup(client)
+        _feed(app, client, "watering/slot/1", "Online Solenoid addr=0x10", _T0)
+        _feed(app, client, "watering/slot/2", "Online Pump addr=0x11", _T0)
+        for offset in (1, 2, 3):
+            _feed(
+                app,
+                client,
+                "watering/slot/1/solenoid/1",
+                "off",
+                _T0 + timedelta(seconds=offset),
+            )
+        response = client.post("/api/zones/watering:1:1/command", json={"state": "on"})
+        assert response.status_code == 204
+        assert [(item.topic, item.payload) for item in app.state.publisher.outbounds] == [
+            ("watering/solenoids", "1 on")
+        ]
+        desired = client.get("/api/live").json()["desired"]
+        assert desired[0]["on"] is True
+        assert desired[0]["manual_hold"] is True
+        sent = list(app.state.publisher.outbounds)
+    assert app.state.publisher.outbounds == sent
+
+
+def test_inventory_reply_publishes_a_full_mask() -> None:
+    """One inventory message confirms the count. An unwired output stays off."""
+    app = _client_app()
+    with TestClient(app) as client:
+        _setup(client)
+        _feed(app, client, "watering/slot/1", "Online Solenoid addr=0x10", _T0)
+        _feed(app, client, "watering/slot/1/solenoids", "4 1 2 4", _T0)
+        turned_on = client.post("/api/zones/watering:1:1/command", json={"state": "on"})
+        assert turned_on.status_code == 204
+        unwired = client.post("/api/zones/watering:1:3/command", json={"state": "on"})
+        assert unwired.status_code == 204
+        assert [item.payload for item in app.state.publisher.outbounds] == [
+            "1 on off off off",
+            "1 on off off off",
+        ]
+        live = client.get("/api/live").json()
+        assert live["cutoff_unprotected"] == []
+        assert all(channel["kind"] != "inventory" for channel in live["reported"])
+
+
+def test_zone_command_before_count_is_pending() -> None:
+    """The bit is stored and nothing is published while the count is open."""
+    app = _client_app()
+    with TestClient(app) as client:
+        _setup(client)
+        _feed(app, client, "watering/slot/1", "Online Solenoid addr=0x10", _T0)
+        _feed(app, client, "watering/slot/1/solenoid/1", "off", _T0)
+        response = client.post("/api/zones/watering:1:1/command", json={"state": "on"})
+        assert response.status_code == 202
+        assert response.json() == {"pending_hardware": True}
+        assert app.state.publisher.outbounds == []
+        live = client.get("/api/live").json()
+        assert live["desired"][0]["on"] is True
+        assert {"prefix": "watering", "slot": 1} in live["cutoff_unprotected"]
+
+
+def test_fault_rejects_on_and_reset_publishes_off_then_reset() -> None:
+    """On during a fault publishes nothing. Reset publishes off, then reset."""
+    app = _client_app()
+    with TestClient(app) as client:
+        _setup(client)
+        _feed(app, client, "watering/slot/1", "Online Pump addr=0x10", _T0)
+        _feed(app, client, "watering/slot/1/pump", "fault", _T0)
+        rejected = client.post("/api/pumps/watering:1/command", json={"state": "on"})
+        assert rejected.status_code == 409
+        assert rejected.json() == {"error": "pump_fault"}
+        assert app.state.publisher.outbounds == []
+        reset = client.post("/api/pumps/watering:1/command", json={"state": "reset"})
+        assert reset.status_code == 204
+        assert [item.payload for item in app.state.publisher.outbounds] == ["1 off", "1 reset"]
+        _feed(app, client, "watering/slot/1/pump", "off", _T0 + timedelta(seconds=1))
+        idle = client.post("/api/pumps/watering:1/command", json={"state": "reset"})
+        assert idle.status_code == 409
+
+
+def test_logged_in_page_can_register_a_prefix() -> None:
+    """A new prefix is stored and subscribed. A guest cannot add one."""
+    app = _client_app()
+    with TestClient(app) as client:
+        assert client.post("/api/controllers", json={"prefix": "shed"}).status_code == 401
+        _setup(client)
+        assert client.post("/api/controllers", json={"prefix": "shed"}).status_code == 204
+        assert client.post("/api/controllers", json={"prefix": "shed"}).status_code == 409
+        assert client.post("/api/controllers", json={"prefix": "bad/prefix"}).status_code == 400
+        names = [item["prefix"] for item in client.get("/api/controllers").json()["controllers"]]
+        assert names == ["watering", "shed"]
+        assert app.state.publisher.subscriptions == ["shed"]
+
+
+def test_sqlite_reopen_keeps_desired(tmp_path: Path) -> None:
+    """Desired bits are still there after the process opens the file again."""
+    database = str(tmp_path / "dashboard.sqlite")
+    app = _client_app(database)
+    with TestClient(app) as client:
+        _setup(client)
+        _feed(app, client, "watering/slot/1", "Online Pump addr=0x10", _T0)
+        _feed(app, client, "watering/slot/1/pump", "off", _T0)
+        assert client.post("/api/pumps/watering:1/command", json={"state": "on"}).status_code == 204
+    reopened = _client_app(database)
+    with TestClient(reopened) as client:
+        desired = client.get("/api/live").json()["desired"]
+        assert desired[0]["kind"] == "pump"
+        assert desired[0]["on"] is True
+        assert desired[0]["manual_hold"] is True
+
+
+def test_bootstrap_returns_the_seeded_yard_and_live_snapshot() -> None:
+    """The first paint is the layout, the bindings, the site, and the live rows."""
+    app = _client_app()
+    with TestClient(app) as client:
+        body = client.get("/api/bootstrap").json()
+        assert body["layout"]["revision"] == 1
+        assert {item["type"] for item in body["layout"]["objects"]} == {
+            "tank",
+            "zone",
+            "pump",
+            "controller",
+            "plant",
+            "decor",
+        }
+        assert body["bindings"] == {"revision": 1, "items": []}
+        assert body["site"] == {"timezone": "UTC", "latitude": None, "longitude": None}
+        assert body["live"]["prefixes"] == ["watering"]
+        assert body["live"]["levels"][0]["object_id"] == "tank-main"
+        assert body["live"]["levels"][0]["fill_fraction"] == 0
+        assert client.get("/api/layout").json()["revision"] == 1
+        assert client.get("/api/bindings").json()["revision"] == 1
+
+
+def test_binding_revision_is_one_integer() -> None:
+    """A stale binding revision writes nothing. A current one replaces the set."""
+    app = _client_app()
+    with TestClient(app) as client:
+        rejected = client.put(
+            "/api/bindings",
+            json={"revision": 1, "items": [_zone_binding()]},
+        )
+        assert rejected.status_code == 401
+        _setup(client)
+        stale = client.put("/api/bindings", json={"revision": 0, "items": []})
+        assert stale.status_code == 409
+        assert stale.json()["error"] == "binding_revision_conflict"
+        assert stale.json()["bindings"]["revision"] == 1
+        saved = client.put(
+            "/api/bindings",
+            json={"revision": 1, "items": [_zone_binding()]},
+        )
+        assert saved.status_code == 204
+        current = client.get("/api/bindings").json()
+        assert current["revision"] == 2
+        assert current["items"] == [_zone_binding()]
+        again = client.put("/api/bindings", json={"revision": 1, "items": []})
+        assert again.status_code == 409
+        assert client.get("/api/bindings").json()["items"] == [_zone_binding()]
+        _feed(app, client, "watering/slot/1", "Online Pump addr=0x10", _T0)
+        conflict = client.put(
+            "/api/bindings",
+            json={"revision": 2, "items": [_zone_binding()]},
+        )
+        assert conflict.status_code == 400
+        assert conflict.json()["error"] == "contradictory_kind"
+
+
+def test_rebind_turns_the_abandoned_solenoid_off() -> None:
+    """Moving a zone off a channel stores that channel off and publishes it."""
+    app = _client_app()
+    with TestClient(app) as client:
+        _setup(client)
+        _feed(app, client, "watering/slot/1", "Online Solenoid addr=0x10", _T0)
+        _feed(app, client, "watering/slot/1/solenoids", "2 1 2", _T0)
+        assert client.post("/api/zones/watering:1:1/command", json={"state": "on"}).status_code == 204
+        assert client.put(
+            "/api/bindings",
+            json={"revision": 1, "items": [_zone_binding()]},
+        ).status_code == 204
+        app.state.publisher.outbounds.clear()
+        moved = _zone_binding()
+        moved["channel"] = 2
+        assert client.put(
+            "/api/bindings",
+            json={"revision": 2, "items": [moved]},
+        ).status_code == 204
+        assert [(item.topic, item.payload) for item in app.state.publisher.outbounds] == [
+            ("watering/solenoids", "1 off off")
+        ]
+        desired = {
+            row["channel"]: row
+            for row in client.get("/api/live").json()["desired"]
+            if row["kind"] == "solenoid"
+        }
+        assert desired[1]["on"] is False
+        assert desired[1]["manual_hold"] is False
+
+
+def test_bound_prefix_cannot_be_deleted() -> None:
+    """A controller block that still names a prefix blocks deletion."""
+    app = _client_app()
+    with TestClient(app) as client:
+        _setup(client)
+        assert client.put(
+            "/api/bindings",
+            json={
+                "revision": 1,
+                "items": [
+                    {
+                        "object_id": "controller-board",
+                        "prefix": "watering",
+                        "slot": None,
+                        "channel": None,
+                        "kind": "controller",
+                    }
+                ],
+            },
+        ).status_code == 204
+        denied = client.delete("/api/controllers/watering")
+        assert denied.status_code == 409
+        assert denied.json()["error"] == "binding"
+        names = [item["prefix"] for item in client.get("/api/controllers").json()["controllers"]]
+        assert names == ["watering"]
+
+
+def test_layout_put_uses_the_revision_and_snaps() -> None:
+    """A guest cannot save. A stale revision writes nothing. A current one snaps."""
+    app = _client_app()
+    with TestClient(app) as client:
+        current = client.get("/api/layout").json()
+        guest = client.put("/api/layout", json=current)
+        assert guest.status_code == 401
+        assert guest.json()["error"] == "unauthorized"
+        assert app.state.publisher.outbounds == []
+        _setup(client)
+        stale = json.loads(json.dumps(current))
+        stale["revision"] = 0
+        conflict = client.put("/api/layout", json=stale)
+        assert conflict.status_code == 409
+        assert conflict.json()["error"] == "revision_conflict"
+        assert conflict.json()["layout"]["revision"] == 1
+        assert client.get("/api/layout").json()["revision"] == 1
+        moved = json.loads(json.dumps(current))
+        for item in moved["objects"]:
+            if item["id"] == "zone-garden":
+                item["position"]["x"] = 2.5
+        assert client.put("/api/layout", json=moved).status_code == 204
+        stored = client.get("/api/layout").json()
+        assert stored["revision"] == 2
+        garden = next(item for item in stored["objects"] if item["id"] == "zone-garden")
+        assert garden["position"]["x"] == 2
+        again = client.put("/api/layout", json=moved)
+        assert again.status_code == 409
+        assert client.get("/api/layout").json()["revision"] == 2
+        rejected = client.put("/api/layout", json={"revision": 2, "objects": [{"id": "nope"}]})
+        assert rejected.status_code == 400
+        assert rejected.json()["error"] == "bad_body"
+
+
+def test_deleting_a_zone_turns_the_abandoned_solenoid_off() -> None:
+    """Removing a bound zone stores that channel off and publishes the mask."""
+    app = _client_app()
+    with TestClient(app) as client:
+        _setup(client)
+        _feed(app, client, "watering/slot/1", "Online Solenoid addr=0x10", _T0)
+        _feed(app, client, "watering/slot/1/solenoids", "2 1 2", _T0)
+        assert client.post("/api/zones/watering:1:1/command", json={"state": "on"}).status_code == 204
+        assert client.put(
+            "/api/bindings",
+            json={
+                "revision": 1,
+                "items": [
+                    _zone_binding(),
+                    {
+                        "object_id": "controller-board",
+                        "prefix": "watering",
+                        "slot": None,
+                        "channel": None,
+                        "kind": "controller",
+                    },
+                ],
+            },
+        ).status_code == 204
+        app.state.publisher.outbounds.clear()
+        layout = client.get("/api/layout").json()
+        layout["objects"] = [item for item in layout["objects"] if item["id"] != "zone-garden"]
+        assert client.put("/api/layout", json=layout).status_code == 204
+        assert [(item.topic, item.payload) for item in app.state.publisher.outbounds] == [
+            ("watering/solenoids", "1 off off")
+        ]
+        desired = {
+            row["channel"]: row
+            for row in client.get("/api/live").json()["desired"]
+            if row["kind"] == "solenoid"
+        }
+        assert desired[1]["on"] is False
+        assert desired[1]["manual_hold"] is False
+        bindings = client.get("/api/bindings").json()
+        assert bindings["revision"] == 3
+        assert bindings["items"] == [
+            {
+                "object_id": "controller-board",
+                "prefix": "watering",
+                "slot": None,
+                "channel": None,
+                "kind": "controller",
+            }
+        ]
+        stored = client.get("/api/layout").json()
+        assert stored["revision"] == 2
+        assert all(item["id"] != "zone-garden" for item in stored["objects"])
+
+
+def test_deleting_an_unbound_object_leaves_the_binding_revision() -> None:
+    """A decor delete stores the layout and does not touch the binding set."""
+    app = _client_app()
+    with TestClient(app) as client:
+        _setup(client)
+        layout = client.get("/api/layout").json()
+        layout["objects"] = [item for item in layout["objects"] if item["id"] != "plant-shrub"]
+        assert client.put("/api/layout", json=layout).status_code == 204
+        assert client.get("/api/bindings").json() == {"revision": 1, "items": []}
+        assert client.get("/api/layout").json()["revision"] == 2
+
+
+def _zone_binding() -> dict:
+    """A binding from the seeded garden zone to solenoid 1.
+
+    Returns:
+        One binding item.
+    """
+    return {
+        "object_id": "zone-garden",
+        "prefix": "watering",
+        "slot": 1,
+        "channel": 1,
+        "kind": "solenoid",
+    }

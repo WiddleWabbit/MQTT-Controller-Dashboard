@@ -1,0 +1,493 @@
+"""Yard layout: boxes, facing, and the optimistic revision.
+
+The document is the operator's scene. It does not store bindings or
+schedules. Callers pass the current and proposed documents. This module
+does not open a database.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+_TYPES = frozenset({"decor", "plant", "tank", "pump", "zone", "controller"})
+_COLOURS = frozenset({"slate", "royal", "green", "blue", "amber", "soil"})
+_FACINGS = frozenset({0, 90, 180, 270})
+_MAX_OBJECTS = 200
+_MAX_NAME = 80
+_MAX_ID = 64
+
+
+class RevisionConflict(Exception):
+    """The proposed revision is not the revision stored now.
+
+    Args:
+        current: The document that is still stored.
+    """
+
+    def __init__(self, current: YardLayout) -> None:
+        """Remember the document the client should reload.
+
+        Args:
+            current: The stored layout.
+        """
+        super().__init__("revision_conflict")
+        self.current = current
+
+
+@dataclass(frozen=True)
+class Vec3:
+    """One integer point.
+
+    Args:
+        x: Grid unit.
+        y: Grid unit. Up is positive.
+        z: Grid unit.
+    """
+
+    x: int
+    y: int
+    z: int
+
+
+@dataclass(frozen=True)
+class SceneObject:
+    """One box in the yard.
+
+    Args:
+        id: Stable id, 1..64 characters, unique in the document.
+        type: ``decor``, ``plant``, ``tank``, ``pump``, ``zone``, or
+            ``controller``.
+        name: Operator label, 1..80 characters.
+        position: Minimum corner, in grid units.
+        size: Edge lengths, each 1..64.
+        facing: Quarter turn about +Y. 0, 90, 180, or 270.
+        colour: Closed palette token.
+        capacity_litres: Tank capacity. None when unset. Tanks only.
+        raw_empty: Raw count that means empty. Tanks only.
+        raw_full: Raw count that means full. Tanks only. May be below
+            ``raw_empty``.
+    """
+
+    id: str
+    type: str
+    name: str
+    position: Vec3
+    size: Vec3
+    facing: int
+    colour: str
+    capacity_litres: float | None = None
+    raw_empty: int | None = None
+    raw_full: int | None = None
+
+
+@dataclass(frozen=True)
+class YardLayout:
+    """One stored yard document.
+
+    Args:
+        revision: Optimistic concurrency integer.
+        objects: Boxes in document order.
+    """
+
+    revision: int
+    objects: tuple[SceneObject, ...]
+
+
+@dataclass(frozen=True)
+class LayoutDeleteConflict:
+    """A schedule that still names an object a layout edit would drop.
+
+    Args:
+        object_id: Object present in the stored layout and absent from
+            the proposed one.
+        schedule_ids: Schedules that store that id.
+    """
+
+    object_id: str
+    schedule_ids: tuple[str, ...]
+
+
+def layout_from_document(document: Mapping[str, object]) -> YardLayout:
+    """Snap and validate a layout document.
+
+    Args:
+        document: ``revision`` and ``objects``. Position and size components
+            are rounded to integers. Facing is not rounded.
+
+    Returns:
+        The snapped layout. ``revision`` is unchanged.
+
+    Raises:
+        ValueError: The revision, a type, a facing, a size, a colour, an
+            id, a name, or the object count is illegal.
+    """
+    revision = document.get("revision")
+    if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
+        raise ValueError("bad revision")
+    raw_objects = document.get("objects")
+    if not isinstance(raw_objects, list):
+        raise ValueError("bad objects")
+    if len(raw_objects) > _MAX_OBJECTS:
+        raise ValueError("too many objects")
+    objects: list[SceneObject] = []
+    seen: set[str] = set()
+    for raw in raw_objects:
+        if not isinstance(raw, Mapping):
+            raise ValueError("bad object")
+        obj = _object(raw)
+        if obj.id in seen:
+            raise ValueError("duplicate id")
+        seen.add(obj.id)
+        objects.append(obj)
+    return YardLayout(revision=revision, objects=tuple(objects))
+
+
+def layout_document(layout: YardLayout) -> dict:
+    """Serialise a layout for JSON.
+
+    Args:
+        layout: Snapped layout.
+
+    Returns:
+        ``revision`` and ``objects``. Tank calibration fields are present
+        on tanks and absent on other types.
+    """
+    return {
+        "revision": layout.revision,
+        "objects": [_object_document(item) for item in layout.objects],
+    }
+
+
+def save_layout(current: YardLayout, proposed: YardLayout) -> YardLayout:
+    """Accept a yard edit under optimistic concurrency.
+
+    Does not look at schedules. Call ``layout_delete_conflicts`` before
+    this when the proposed document drops object ids.
+
+    Args:
+        current: Stored document.
+        proposed: Client document, including the revision it loaded.
+
+    Returns:
+        The snapped document with revision incremented by one.
+
+    Raises:
+        RevisionConflict: Revisions differ. Carries the current document.
+        ValueError: Type, facing, size, colour, id, or object count is illegal.
+    """
+    if proposed.revision != current.revision:
+        raise RevisionConflict(current)
+    checked = layout_from_document(layout_document(proposed))
+    return YardLayout(revision=current.revision + 1, objects=checked.objects)
+
+
+def layout_delete_conflicts(
+    removed_ids: Sequence[str],
+    schedule_refs: Mapping[str, Sequence[str]],
+) -> list[LayoutDeleteConflict]:
+    """Report schedules that still name an object the layout would drop.
+
+    Args:
+        removed_ids: Object ids present in the stored layout and absent
+            from the proposed one.
+        schedule_refs: Object id to the schedule ids that store it.
+            Empty when nothing is scheduled.
+
+    Returns:
+        One conflict per removed id that is still referenced. Empty when
+        the delete may proceed. Does not write.
+    """
+    conflicts: list[LayoutDeleteConflict] = []
+    for object_id in removed_ids:
+        refs = tuple(schedule_refs.get(object_id, ()))
+        if refs:
+            conflicts.append(LayoutDeleteConflict(object_id, refs))
+    return conflicts
+
+
+def starter_layout() -> YardLayout:
+    """Return the household scene a new database shows.
+
+    Returns:
+        Revision 1 with one tank, zone, pump, controller, plant, and path.
+        Nothing is bound. The operator links channels from the status page.
+    """
+    return layout_from_document(
+        {
+            "revision": 1,
+            "objects": [
+                {
+                    "id": "tank-main",
+                    "type": "tank",
+                    "name": "Main tank",
+                    "position": {"x": -8, "y": 0, "z": -6},
+                    "size": {"x": 4, "y": 3, "z": 4},
+                    "facing": 0,
+                    "colour": "blue",
+                    "capacity_litres": 1000,
+                    "raw_empty": 4000,
+                    "raw_full": 20000,
+                },
+                {
+                    "id": "zone-garden",
+                    "type": "zone",
+                    "name": "Garden",
+                    "position": {"x": -2, "y": 0, "z": -2},
+                    "size": {"x": 8, "y": 1, "z": 6},
+                    "facing": 0,
+                    "colour": "green",
+                },
+                {
+                    "id": "pump-house",
+                    "type": "pump",
+                    "name": "Pump",
+                    "position": {"x": -8, "y": 0, "z": 2},
+                    "size": {"x": 2, "y": 2, "z": 2},
+                    "facing": 0,
+                    "colour": "amber",
+                },
+                {
+                    "id": "controller-board",
+                    "type": "controller",
+                    "name": "Controller",
+                    "position": {"x": 8, "y": 0, "z": -6},
+                    "size": {"x": 2, "y": 1, "z": 3},
+                    "facing": 0,
+                    "colour": "slate",
+                },
+                {
+                    "id": "plant-shrub",
+                    "type": "plant",
+                    "name": "Shrub",
+                    "position": {"x": 6, "y": 0, "z": 2},
+                    "size": {"x": 1, "y": 2, "z": 1},
+                    "facing": 0,
+                    "colour": "green",
+                },
+                {
+                    "id": "decor-path",
+                    "type": "decor",
+                    "name": "Path",
+                    "position": {"x": -2, "y": 0, "z": 4},
+                    "size": {"x": 8, "y": 1, "z": 2},
+                    "facing": 0,
+                    "colour": "soil",
+                },
+            ],
+        }
+    )
+
+
+def _object(raw: Mapping[str, object]) -> SceneObject:
+    """Validate one object and snap its grid fields.
+
+    Args:
+        raw: One object mapping.
+
+    Returns:
+        The snapped object.
+
+    Raises:
+        ValueError: A field is missing or illegal.
+    """
+    object_id = _text(raw.get("id"), _MAX_ID, "bad id")
+    kind = raw.get("type")
+    if kind not in _TYPES:
+        raise ValueError("bad type")
+    name = _text(raw.get("name"), _MAX_NAME, "bad name")
+    position = _vec(raw.get("position"), limited=False)
+    size = _vec(raw.get("size"), limited=True)
+    facing = _facing(raw.get("facing"))
+    colour = raw.get("colour")
+    if colour not in _COLOURS:
+        raise ValueError("bad colour")
+    capacity, raw_empty, raw_full = _calibration(kind, raw)
+    return SceneObject(
+        id=object_id,
+        type=str(kind),
+        name=name,
+        position=position,
+        size=size,
+        facing=facing,
+        colour=str(colour),
+        capacity_litres=capacity,
+        raw_empty=raw_empty,
+        raw_full=raw_full,
+    )
+
+
+def _object_document(item: SceneObject) -> dict:
+    """Serialise one object.
+
+    Args:
+        item: Snapped object.
+
+    Returns:
+        JSON-ready mapping.
+    """
+    document = {
+        "id": item.id,
+        "type": item.type,
+        "name": item.name,
+        "position": {"x": item.position.x, "y": item.position.y, "z": item.position.z},
+        "size": {"x": item.size.x, "y": item.size.y, "z": item.size.z},
+        "facing": item.facing,
+        "colour": item.colour,
+    }
+    if item.type == "tank":
+        document["capacity_litres"] = item.capacity_litres
+        document["raw_empty"] = item.raw_empty
+        document["raw_full"] = item.raw_full
+    return document
+
+
+def _text(value: object, limit: int, message: str) -> str:
+    """Return a short non-empty string.
+
+    Args:
+        value: Candidate.
+        limit: Maximum length.
+        message: Error text.
+
+    Returns:
+        The string.
+
+    Raises:
+        ValueError: The value is not a string of the allowed length.
+    """
+    if not isinstance(value, str) or not 1 <= len(value) <= limit:
+        raise ValueError(message)
+    return value
+
+
+def _vec(value: object, limited: bool) -> Vec3:
+    """Snap one vector.
+
+    Args:
+        value: Mapping with ``x``, ``y``, and ``z``.
+        limited: When true, each snapped component must be 1..64.
+
+    Returns:
+        Integer components.
+
+    Raises:
+        ValueError: A component is missing, not finite, or out of range.
+    """
+    if not isinstance(value, Mapping):
+        raise ValueError("bad vector")
+    snapped = Vec3(_snap(value.get("x")), _snap(value.get("y")), _snap(value.get("z")))
+    if limited and any(component < 1 or component > 64 for component in (snapped.x, snapped.y, snapped.z)):
+        raise ValueError("bad size")
+    return snapped
+
+
+def _snap(value: object) -> int:
+    """Round one grid component to an integer.
+
+    Args:
+        value: A finite number. Booleans are rejected.
+
+    Returns:
+        The rounded integer.
+
+    Raises:
+        ValueError: The value is not a finite number.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("bad number")
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("bad number")
+    return int(round(value))
+
+
+def _facing(value: object) -> int:
+    """Accept a quarter turn.
+
+    Args:
+        value: 0, 90, 180, or 270. Other numbers are rejected.
+
+    Returns:
+        The facing.
+
+    Raises:
+        ValueError: The value is not one of those four.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("bad facing")
+    if isinstance(value, float) and not value.is_integer():
+        raise ValueError("bad facing")
+    facing = int(value)
+    if facing not in _FACINGS:
+        raise ValueError("bad facing")
+    return facing
+
+
+def _calibration(
+    kind: object,
+    raw: Mapping[str, object],
+) -> tuple[float | None, int | None, int | None]:
+    """Read tank calibration, or reject it on other types.
+
+    Args:
+        kind: Object type.
+        raw: Object mapping.
+
+    Returns:
+        Capacity, raw empty, and raw full. Missing tank fields are None.
+
+    Raises:
+        ValueError: A non-tank carries calibration, or a tank field is illegal.
+    """
+    present = [name for name in ("capacity_litres", "raw_empty", "raw_full") if name in raw]
+    if kind != "tank":
+        if present:
+            raise ValueError("calibration on a non-tank")
+        return None, None, None
+    capacity = _capacity(raw.get("capacity_litres")) if "capacity_litres" in raw else None
+    raw_empty = _raw_point(raw.get("raw_empty")) if "raw_empty" in raw else None
+    raw_full = _raw_point(raw.get("raw_full")) if "raw_full" in raw else None
+    return capacity, raw_empty, raw_full
+
+
+def _capacity(value: object) -> float | None:
+    """Accept a positive capacity or null.
+
+    Args:
+        value: Number, or None.
+
+    Returns:
+        The capacity.
+
+    Raises:
+        ValueError: The value is not a positive finite number or null.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("bad capacity")
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("bad capacity")
+    if value <= 0:
+        raise ValueError("bad capacity")
+    return float(value)
+
+
+def _raw_point(value: object) -> int | None:
+    """Accept an integer raw count or null.
+
+    Args:
+        value: Integer, or None.
+
+    Returns:
+        The raw count.
+
+    Raises:
+        ValueError: The value is not an integer or null.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("bad raw point")
+    return value

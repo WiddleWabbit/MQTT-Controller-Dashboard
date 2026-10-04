@@ -1,0 +1,442 @@
+"""Desired pump and solenoid bits.
+
+Schedules are not applied here. With no schedule engine, a channel is on
+only while a manual hold says so, and a pump fault or a post-reset latch
+forces that pump off. Callers pass the time in.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+from watering_dashboard.domain.subscriptions import valid_prefix
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+@dataclass(frozen=True)
+class ChannelId:
+    """One solenoid output or one pump slot.
+
+    Args:
+        prefix: Controller topic prefix.
+        slot: Motherboard slot, 1..4.
+        kind: ``solenoid`` or ``pump``.
+        channel: Solenoid index, 1..16. None for a pump.
+    """
+
+    prefix: str
+    slot: int
+    kind: str
+    channel: int | None = None
+
+
+@dataclass(frozen=True)
+class ManualHold:
+    """A manual on or off that sticks until a schedule edge clears it.
+
+    Args:
+        on: The held bit. False is a manual off.
+    """
+
+    on: bool
+
+
+@dataclass
+class _SolenoidRow:
+    """Stored desired bit for one solenoid output."""
+
+    on: bool
+    manual_hold: bool
+    updated_at: datetime
+
+
+@dataclass
+class _PumpRow:
+    """Stored desired bit for one pump slot."""
+
+    on: bool
+    manual_hold: bool
+    suppress_auto_on: bool
+    updated_at: datetime
+
+
+class DesiredState:
+    """Manual holds for solenoids and pumps.
+
+    The schedule slice is what clears a hold. This slice only sets one.
+    """
+
+    def __init__(self) -> None:
+        """Start with no stored bits."""
+        self._solenoids: dict[tuple[str, int, int], _SolenoidRow] = {}
+        self._pumps: dict[tuple[str, int], _PumpRow] = {}
+
+    def set_solenoid_hold(
+        self,
+        prefix: str,
+        slot: int,
+        channel: int,
+        on: bool,
+        at: datetime,
+    ) -> None:
+        """Hold one solenoid on or off.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            channel: Solenoid index, 1..16.
+            on: Held bit.
+            at: When the operator commanded it.
+        """
+        self._solenoids[(prefix, slot, channel)] = _SolenoidRow(
+            on=on,
+            manual_hold=True,
+            updated_at=at,
+        )
+
+    def set_pump_hold(self, prefix: str, slot: int, on: bool, at: datetime) -> None:
+        """Hold one pump on or off.
+
+        An on command clears the post-reset latch. An off command does not.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            on: Held bit.
+            at: When the operator commanded it.
+        """
+        previous = self._pumps.get((prefix, slot))
+        suppress = False if on else (previous.suppress_auto_on if previous else False)
+        self._pumps[(prefix, slot)] = _PumpRow(
+            on=on,
+            manual_hold=True,
+            suppress_auto_on=suppress,
+            updated_at=at,
+        )
+
+    def apply_reset(self, prefix: str, slot: int, at: datetime) -> None:
+        """Latch a pump off after a fault reset.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            at: When the operator confirmed the reset.
+        """
+        self._pumps[(prefix, slot)] = _PumpRow(
+            on=False,
+            manual_hold=False,
+            suppress_auto_on=True,
+            updated_at=at,
+        )
+
+    def copy(self) -> DesiredState:
+        """Return a detached copy of the stored bits.
+
+        Returns:
+            A new object. Later edits to either object stay separate.
+        """
+        other = DesiredState()
+        other._solenoids = {
+            key: _SolenoidRow(row.on, row.manual_hold, row.updated_at)
+            for key, row in self._solenoids.items()
+        }
+        other._pumps = {
+            key: _PumpRow(row.on, row.manual_hold, row.suppress_auto_on, row.updated_at)
+            for key, row in self._pumps.items()
+        }
+        return other
+
+    def adopt(self, other: DesiredState) -> None:
+        """Replace these bits with a copy of another object.
+
+        Args:
+            other: Desired bits to copy in.
+        """
+        copied = other.copy()
+        self._solenoids = copied._solenoids
+        self._pumps = copied._pumps
+
+    def clear_solenoid(self, prefix: str, slot: int, channel: int) -> None:
+        """Store one solenoid off with no manual hold.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            channel: Solenoid index.
+        """
+        previous = self._solenoids.get((prefix, slot, channel))
+        when = previous.updated_at if previous is not None else _EPOCH
+        self._solenoids[(prefix, slot, channel)] = _SolenoidRow(
+            on=False,
+            manual_hold=False,
+            updated_at=when,
+        )
+
+    def clear_pump(self, prefix: str, slot: int) -> None:
+        """Store one pump off with no manual hold.
+
+        The post-reset latch is left as it was.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+        """
+        previous = self._pumps.get((prefix, slot))
+        when = previous.updated_at if previous is not None else _EPOCH
+        suppress = previous.suppress_auto_on if previous is not None else False
+        self._pumps[(prefix, slot)] = _PumpRow(
+            on=False,
+            manual_hold=False,
+            suppress_auto_on=suppress,
+            updated_at=when,
+        )
+
+    def restore_solenoid(
+        self,
+        prefix: str,
+        slot: int,
+        channel: int,
+        on: bool,
+        manual_hold: bool,
+        updated_at: datetime,
+    ) -> None:
+        """Load one solenoid row from the database.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            channel: Solenoid index.
+            on: Stored bit.
+            manual_hold: Whether a manual hold is in force.
+            updated_at: When the row was written.
+        """
+        self._solenoids[(prefix, slot, channel)] = _SolenoidRow(
+            on=on,
+            manual_hold=manual_hold,
+            updated_at=updated_at,
+        )
+
+    def restore_pump(
+        self,
+        prefix: str,
+        slot: int,
+        on: bool,
+        manual_hold: bool,
+        suppress_auto_on: bool,
+        updated_at: datetime,
+    ) -> None:
+        """Load one pump row from the database.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            on: Stored bit.
+            manual_hold: Whether a manual hold is in force.
+            suppress_auto_on: Post-reset latch.
+            updated_at: When the row was written.
+        """
+        self._pumps[(prefix, slot)] = _PumpRow(
+            on=on,
+            manual_hold=manual_hold,
+            suppress_auto_on=suppress_auto_on,
+            updated_at=updated_at,
+        )
+
+    def drop_prefix(self, prefix: str) -> None:
+        """Forget desired bits for one controller.
+
+        Args:
+            prefix: Controller topic prefix.
+        """
+        self._solenoids = {
+            key: row for key, row in self._solenoids.items() if key[0] != prefix
+        }
+        self._pumps = {
+            key: row for key, row in self._pumps.items() if key[0] != prefix
+        }
+
+    def solenoid_bits(self) -> dict[tuple[str, int, int], bool]:
+        """Return held solenoid bits. Missing outputs are off.
+
+        Returns:
+            Map of ``(prefix, slot, channel)`` to the held on bit. A row
+            without a hold is omitted so the repeater treats it as off.
+        """
+        return {
+            key: row.on
+            for key, row in self._solenoids.items()
+            if row.manual_hold and row.on
+        }
+
+    def pump_bits(self) -> dict[tuple[str, int], bool]:
+        """Return resolved pump bits before the fault and latch checks.
+
+        Returns:
+            Map of ``(prefix, slot)`` to the held on bit. The repeater still
+            forces off on fault or when the latch is set.
+        """
+        return {
+            key: row.on
+            for key, row in self._pumps.items()
+            if row.manual_hold and row.on
+        }
+
+    def suppress_auto_on(self) -> set[tuple[str, int]]:
+        """Return pump slots latched off after reset.
+
+        Returns:
+            ``(prefix, slot)`` pairs whose heartbeats stay ``off``.
+        """
+        return {
+            key for key, row in self._pumps.items() if row.suppress_auto_on
+        }
+
+    def solenoid_row(self, prefix: str, slot: int, channel: int) -> _SolenoidRow | None:
+        """Return the stored solenoid row.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            channel: Solenoid index.
+
+        Returns:
+            The row, or None when that output has never been stored.
+        """
+        return self._solenoids.get((prefix, slot, channel))
+
+    def pump_row(self, prefix: str, slot: int) -> _PumpRow | None:
+        """Return the stored pump row.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+
+        Returns:
+            The row, or None when the pump has never been commanded.
+        """
+        return self._pumps.get((prefix, slot))
+
+    def snapshot_rows(self) -> list[dict]:
+        """Return desired rows for the live document.
+
+        Returns:
+            Solenoid and pump rows sorted by prefix, slot, kind, and channel.
+            ``on`` is the stored bit. ``manual_hold`` is whether a hold is set.
+        """
+        rows: list[dict] = []
+        for (prefix, slot, channel), row in self._solenoids.items():
+            rows.append(
+                {
+                    "prefix": prefix,
+                    "slot": slot,
+                    "kind": "solenoid",
+                    "channel": channel,
+                    "on": row.on,
+                    "manual_hold": row.manual_hold,
+                }
+            )
+        for (prefix, slot), row in self._pumps.items():
+            rows.append(
+                {
+                    "prefix": prefix,
+                    "slot": slot,
+                    "kind": "pump",
+                    "channel": None,
+                    "on": row.on,
+                    "manual_hold": row.manual_hold,
+                }
+            )
+        rows.sort(key=lambda item: (item["prefix"], item["slot"], item["kind"], item["channel"] or 0))
+        return rows
+
+
+def parse_zone_id(value: str) -> tuple[str, int, int] | None:
+    """Parse a status-page zone id into a solenoid channel.
+
+    Args:
+        value: ``prefix:slot:channel``. The prefix cannot contain a colon.
+
+    Returns:
+        The prefix, slot, and channel, or None when the id is not that shape.
+        Yard object ids arrive with the yard slice and are not accepted here.
+    """
+    parts = value.split(":")
+    if len(parts) != 3:
+        return None
+    prefix, slot_text, channel_text = parts
+    if not valid_prefix(prefix):
+        return None
+    if not slot_text.isdigit() or not channel_text.isdigit():
+        return None
+    slot = int(slot_text)
+    channel = int(channel_text)
+    if slot < 1 or slot > 4 or channel < 1 or channel > 16:
+        return None
+    return prefix, slot, channel
+
+
+def parse_pump_id(value: str) -> tuple[str, int] | None:
+    """Parse a status-page pump id into a pump slot.
+
+    Args:
+        value: ``prefix:slot``.
+
+    Returns:
+        The prefix and slot, or None when the id is not that shape.
+    """
+    parts = value.split(":")
+    if len(parts) != 2:
+        return None
+    prefix, slot_text = parts
+    if not valid_prefix(prefix) or not slot_text.isdigit():
+        return None
+    slot = int(slot_text)
+    if slot < 1 or slot > 4:
+        return None
+    return prefix, slot
+
+
+def resolve_desired(
+    channels: list[ChannelId],
+    schedules: list[object],
+    holds: dict[ChannelId, ManualHold],
+    reported: dict[ChannelId, str],
+    suppress_auto_on: set[ChannelId],
+    at: datetime,
+) -> dict[ChannelId, bool]:
+    """Resolve the desired bit for each channel at one instant.
+
+    Args:
+        channels: Solenoid and pump channels under consideration.
+        schedules: Stored schedules. This slice has none. A non-empty list
+            is rejected so a later slice cannot silently ignore them.
+        holds: Manual holds still in force.
+        reported: Latest payloads. Fault forces a pump bit off.
+        suppress_auto_on: Post-reset latches.
+        at: Timezone-aware UTC instant. There is no schedule to evaluate.
+
+    Returns:
+        Desired on/off per channel. Does not publish.
+
+    Raises:
+        NotImplementedError: ``schedules`` is not empty.
+    """
+    if schedules:
+        raise NotImplementedError("schedules arrive with the schedule slice")
+    del at
+    resolved: dict[ChannelId, bool] = {}
+    for channel in channels:
+        if channel.kind == "pump" and reported.get(channel) == "fault":
+            resolved[channel] = False
+            continue
+        hold = holds.get(channel)
+        if hold is not None:
+            resolved[channel] = hold.on
+            continue
+        if channel in suppress_auto_on:
+            resolved[channel] = False
+            continue
+        resolved[channel] = False
+    return resolved

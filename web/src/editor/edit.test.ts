@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import { channelsFor, dragPosition, resizeAxis, rotateQuarter } from "./edit";
+import type { HardwareChoice } from "./edit";
+import type { SceneObject } from "../yard/types";
+
+const zone: SceneObject = {
+  id: "zone-garden",
+  type: "zone",
+  name: "Garden",
+  position: { x: 2, y: 0, z: 4 },
+  size: { x: 4, y: 1, z: 3 },
+  facing: 0,
+  colour: "green",
+};
+
+const choices: HardwareChoice[] = [
+  { prefix: "watering", slot: 1, channel: 2, kind: "sensor", label: "well sensor" },
+  { prefix: "watering", slot: 1, channel: 1, kind: "solenoid", label: "bed solenoid" },
+  { prefix: "watering", slot: 2, channel: 1, kind: "pump", label: "house pump" },
+  { prefix: "watering", slot: null, channel: null, kind: "controller", label: "watering" },
+];
+
+describe("dragPosition", () => {
+  it("snaps the ground delta with half-to-even rounding", () => {
+    expect(dragPosition(zone.position, { x: 0, z: 0 }, { x: 0.5, z: -1.2 })).toEqual({
+      x: 2,
+      y: 0,
+      z: 3,
+    });
+    expect(dragPosition({ x: 1, y: 0, z: 0 }, { x: 0, z: 0 }, { x: 0.5, z: 0.4 })).toEqual({
+      x: 2,
+      y: 0,
+      z: 0,
+    });
+  });
+});
+
+describe("resizeAxis", () => {
+  it("keeps each edge between 1 and 64", () => {
+    expect(resizeAxis(zone, "y", 0.4).size.y).toBe(1);
+    expect(resizeAxis(zone, "x", 80).size.x).toBe(64);
+    expect(resizeAxis(zone, "z", 1.5).size).toEqual({ x: 4, y: 1, z: 2 });
+  });
+});
+
+describe("rotateQuarter", () => {
+  it("turns facing by 90 degrees and wraps at 270", () => {
+    expect(rotateQuarter(zone).facing).toBe(90);
+    expect(rotateQuarter({ ...zone, facing: 270 }).facing).toBe(0);
+  });
+});
+
+describe("channelsFor", () => {
+  it("lists only the channels that object type can bind", () => {
+    expect(channelsFor("tank", choices).map((item) => item.label)).toEqual(["well sensor"]);
+    expect(channelsFor("zone", choices).map((item) => item.label)).toEqual(["bed solenoid"]);
+    expect(channelsFor("pump", choices).map((item) => item.label)).toEqual(["house pump"]);
+    expect(channelsFor("controller", choices).map((item) => item.label)).toEqual(["watering"]);
+    expect(channelsFor("decor", choices)).toEqual([]);
+    expect(channelsFor("plant", choices)).toEqual([]);
+  });
+});

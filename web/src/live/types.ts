@@ -1,0 +1,52 @@
+/** One reported sensor, solenoid, or pump channel. */
+export interface ReportedChannel {
+  prefix: string;
+  slot: number;
+  kind: "sensor" | "solenoid" | "pump";
+  channel: number | null;
+  payload: string;
+  received_at: number;
+  stale: boolean;
+}
+
+/** One motherboard slot. Slot lines are not stale-badged. */
+export interface SlotView {
+  prefix: string;
+  slot: number;
+  state: string;
+  kind: string | null;
+  address: string | null;
+  type_id: string | null;
+  reason: string | null;
+  received_at: number | null;
+  address_warning: boolean;
+}
+
+/** One desired solenoid output or pump slot. */
+export interface DesiredBit {
+  prefix: string;
+  slot: number;
+  kind: "solenoid" | "pump";
+  channel: number | null;
+  on: boolean;
+  manual_hold: boolean;
+}
+
+/** Full snapshot pushed by the watcher. */
+export interface WatchSnapshot {
+  type?: "snapshot";
+  mqtt_connected: boolean;
+  prefixes: string[];
+  slots: SlotView[];
+  reported: ReportedChannel[];
+  desired: DesiredBit[];
+  active_schedule_ids: string[];
+  cutoff_unprotected: { prefix: string; slot: number }[];
+  /** Tank fills computed by the server. Absent on an older snapshot. */
+  levels?: {
+    object_id: string;
+    litres: number | null;
+    fill_fraction: number;
+    raw: number | null;
+  }[];
+}

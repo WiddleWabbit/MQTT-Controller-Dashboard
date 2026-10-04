@@ -1,0 +1,549 @@
+"""Composition root. Builds the watcher and, outside tests, the MQTT task."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from contextlib import asynccontextmanager
+from datetime import datetime
+
+import uvicorn
+from fastapi import FastAPI
+
+from watering_dashboard.api import SnapshotHub, build_api
+from watering_dashboard.auth import Accounts, ArgonHasher
+from watering_dashboard.clock import SystemClock
+from watering_dashboard.config import AppConfig, config_path, load_config
+from watering_dashboard.domain.codec import (
+    parse_device_topic,
+    parse_pump_payload,
+    parse_sensor_payload,
+    parse_slot_line,
+    parse_solenoid_payload,
+)
+from watering_dashboard.domain.bindings import pump_kind_conflicts, solenoid_kind_conflicts
+from watering_dashboard.domain.yard import YardLayout
+from watering_dashboard.domain.desired import DesiredState
+from watering_dashboard.domain.live import LiveState
+from watering_dashboard.domain.repeater import (
+    Discovery,
+    inventory_queries_due,
+    periodic_due,
+    pump_heartbeats_due,
+    solenoid_masks_due,
+)
+from watering_dashboard.domain.subscriptions import matching_prefix
+from watering_dashboard.persistence.database import connect
+from watering_dashboard.persistence.repository import Repository
+from watering_dashboard.snapshot import compose_snapshot
+from watering_dashboard.write_routes import install_write_routes
+
+_LOG = logging.getLogger(__name__)
+
+
+class _Connection:
+    """Mutable broker flag shared by the session and the health route."""
+
+    def __init__(self) -> None:
+        """Start disconnected."""
+        self.mqtt_connected = False
+
+    def get(self) -> bool:
+        """Return whether the MQTT session is up.
+
+        Returns:
+            True after subscribe has succeeded and before the session drops.
+        """
+        return self.mqtt_connected
+
+    def set(self, connected: bool) -> None:
+        """Record a session change.
+
+        Args:
+            connected: New flag.
+        """
+        self.mqtt_connected = connected
+
+
+class RecordingPublisher:
+    """Test publisher. Records commands and does not open a socket."""
+
+    def __init__(self) -> None:
+        """Start with nothing sent."""
+        self.outbounds: list = []
+        self.subscriptions: list[str] = []
+        self.unsubscriptions: list[str] = []
+
+    def submit(self, outbounds: list) -> None:
+        """Record publishes.
+
+        Args:
+            outbounds: Command messages.
+        """
+        self.outbounds.extend(outbounds)
+
+    def subscribe_prefix(self, prefix: str) -> None:
+        """Record a subscribe.
+
+        Args:
+            prefix: Controller topic prefix.
+        """
+        self.subscriptions.append(prefix)
+
+    def unsubscribe_prefix(self, prefix: str) -> None:
+        """Record an unsubscribe.
+
+        Args:
+            prefix: Controller topic prefix.
+        """
+        self.unsubscriptions.append(prefix)
+
+
+class _PublisherGate:
+    """Forwards publishes to the recorder or the MQTT thread."""
+
+    def __init__(self, inner: RecordingPublisher) -> None:
+        """Start forwarding to the recorder.
+
+        Args:
+            inner: Publisher used until the MQTT thread replaces it.
+        """
+        self.inner: RecordingPublisher | object = inner
+
+    def submit(self, outbounds: list) -> None:
+        """Forward publishes.
+
+        Args:
+            outbounds: Command messages.
+        """
+        self.inner.submit(outbounds)  # type: ignore[attr-defined]
+
+    def subscribe_prefix(self, prefix: str) -> None:
+        """Forward a subscribe.
+
+        Args:
+            prefix: Controller topic prefix.
+        """
+        self.inner.subscribe_prefix(prefix)  # type: ignore[attr-defined]
+
+    def unsubscribe_prefix(self, prefix: str) -> None:
+        """Forward an unsubscribe.
+
+        Args:
+            prefix: Controller topic prefix.
+        """
+        self.inner.unsubscribe_prefix(prefix)  # type: ignore[attr-defined]
+
+
+class _Cadence:
+    """Periodic heartbeat clock. Immediate publishes do not move it."""
+
+    def __init__(self) -> None:
+        """No periodic pass has run."""
+        self.last: datetime | None = None
+
+    def take(self, now: datetime) -> bool:
+        """Return whether a periodic pass should run, and record it.
+
+        Args:
+            now: Comparison instant.
+
+        Returns:
+            True when a pass is due.
+        """
+        if not periodic_due(self.last, now):
+            return False
+        self.last = now
+        return True
+
+
+def create_app(
+    config: AppConfig,
+    *,
+    clock_now: Callable[[], datetime] | None = None,
+    live: LiveState | None = None,
+    start_mqtt: bool = True,
+    hasher: object | None = None,
+    login_delay: Callable[[float], Awaitable[None]] | None = None,
+) -> FastAPI:
+    """Build the watcher application.
+
+    Args:
+        config: Bind address, broker, and prefixes.
+        clock_now: UTC clock. Defaults to the system clock.
+        live: Cache. Defaults to an empty cache for ``config.prefixes``.
+        start_mqtt: When False, tests drive ``ingest`` and no broker is opened.
+        hasher: Password hasher. Defaults to argon2id. Tests pass a stand-in.
+        login_delay: Wait after repeated login failures. Defaults to sleep.
+
+    Returns:
+        A FastAPI app with ``ingest`` on ``app.state``.
+    """
+    now = clock_now if clock_now is not None else SystemClock().now
+    cache = live if live is not None else LiveState(config.prefixes)
+    desired = DesiredState()
+    discovery = Discovery(config.prefixes)
+    hub = SnapshotHub()
+    connection = _Connection()
+    recorder = RecordingPublisher()
+    publisher = _PublisherGate(recorder)
+    cadence = _Cadence()
+    inventory_asked: dict[tuple[str, int], datetime] = {}
+    password_hasher = hasher if hasher is not None else ArgonHasher()
+    delay = login_delay if login_delay is not None else asyncio.sleep
+    loop_box: dict[str, asyncio.AbstractEventLoop] = {}
+    repo_box: dict[str, Repository | None] = {"repo": None}
+    yard_box: dict[str, object] = {"layout": None, "revision": 0, "items": []}
+
+    def refresh_yard() -> None:
+        """Copy the yard out of SQLite for the live document.
+
+        The connection is only used on this event-loop thread.
+        """
+        repository = repo_box.get("repo")
+        if repository is None:
+            return
+        revision, items = repository.load_bindings()
+        yard_box["layout"] = repository.load_layout()
+        yard_box["revision"] = revision
+        yard_box["items"] = items
+
+    def document() -> dict:
+        """Build the current live document.
+
+        Returns:
+            Reported state, desired bits, tank levels, and cutoff alarms.
+            The yard comes from memory so a sync read does not touch SQLite.
+        """
+        layout = yard_box.get("layout")
+        items = yard_box.get("items")
+        return compose_snapshot(
+            cache,
+            desired,
+            discovery,
+            now(),
+            connection.get(),
+            layout if isinstance(layout, YardLayout) else None,
+            items if isinstance(items, list) else [],
+        )
+
+    app = build_api(cache, now, connection.get, hub, document)
+
+    def publish_inventory() -> None:
+        """Ask slots that have not reported an output list."""
+        due = inventory_queries_due(discovery, inventory_asked, now())
+        if due:
+            publisher.submit(due)
+
+    def publish_periodic() -> None:
+        """Publish every eligible slot when the 60-second pass is due."""
+        if not cadence.take(now()):
+            return
+        moment = now()
+        stored_items = yard_box.get("items")
+        items = stored_items if isinstance(stored_items, list) else []
+        outbounds = [
+            *solenoid_masks_due(
+                discovery,
+                desired.solenoid_bits(),
+                solenoid_kind_conflicts(items, discovery),
+                moment,
+            ),
+            *pump_heartbeats_due(
+                discovery,
+                desired.pump_bits(),
+                desired.suppress_auto_on(),
+                pump_kind_conflicts(items, discovery),
+            ),
+        ]
+        if outbounds:
+            publisher.submit(outbounds)
+
+    def on_session_connected() -> None:
+        """Publish inventory queries and the startup heartbeat."""
+        publish_inventory()
+        publish_periodic()
+
+    def on_mqtt_connected() -> None:
+        """Schedule the startup heartbeat on the HTTP loop."""
+        loop = loop_box.get("loop")
+        if loop is None:
+            return
+        loop.call_soon_threadsafe(on_session_connected)
+
+    def ingest(topic: str, payload: str, received_at: datetime | None = None) -> None:
+        """Apply one message, store it, and wake open sockets.
+
+        Args:
+            topic: Full MQTT topic.
+            payload: Raw payload text.
+            received_at: When the message was handled. Defaults to the clock.
+        """
+        when = now() if received_at is None else received_at
+
+        def _apply() -> None:
+            changed = cache.apply(topic, payload, when)
+            discovery.observe(topic, payload, when)
+            repository = repo_box.get("repo")
+            if changed and repository is not None:
+                _persist_status(repository, cache.prefixes(), topic, payload, when)
+            if changed:
+                hub.notify()
+
+        loop = loop_box.get("loop")
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if loop is None or running is loop:
+            _apply()
+            return
+        loop.call_soon_threadsafe(_apply)
+
+    app.state.ingest = ingest
+    app.state.yard = yard_box
+    app.state.refresh_yard = refresh_yard
+    app.state.connection = connection
+    app.state.publisher = recorder
+    app.state.desired = desired
+    app.state.discovery = discovery
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        """Open the database, arm setup, and start MQTT unless this is a test.
+
+        Args:
+            _app: The application being started.
+        """
+        loop_box["loop"] = asyncio.get_running_loop()
+        app.state.loop = loop_box["loop"]
+        connection_db = connect(config.sqlite_path)
+        repository = Repository(connection_db)
+        repository.migrate()
+        repository.seed_controllers_if_empty(config.prefixes, now())
+        prefixes = repository.controllers()
+        cache.replace_prefixes(prefixes)
+        discovery.set_prefixes(prefixes)
+        _load_store(repository, cache, desired, discovery)
+        accounts = Accounts(repository)
+        accounts.arm_setup()
+        repo_box["repo"] = repository
+        refresh_yard()
+        app.state.accounts = accounts
+        app.state.refresh_yard = refresh_yard
+        install_write_routes(
+            app,
+            accounts,
+            password_hasher,  # type: ignore[arg-type]
+            delay,
+            desired,
+            discovery,
+            repository,
+            publisher,
+            cache,
+            now,
+            config.cookie_secure,
+            hub.notify,
+        )
+        from watering_dashboard.yard_routes import install_yard_routes
+
+        install_yard_routes(
+            app,
+            accounts,
+            desired,
+            discovery,
+            repository,
+            publisher,
+            now,
+            document,
+            hub.notify,
+        )
+        from watering_dashboard.mqtt_adapter.session import MqttWatchThread
+
+        mqtt: MqttWatchThread | None = None
+        beat: asyncio.Task[None] | None = None
+        if start_mqtt:
+            mqtt = MqttWatchThread(
+                config,
+                ingest,
+                now,
+                connection.set,
+                cache.prefixes,
+                on_mqtt_connected,
+            )
+            publisher.inner = mqtt
+            mqtt.start()
+
+            async def _beat() -> None:
+                while True:
+                    await asyncio.sleep(1)
+                    publish_inventory()
+                    publish_periodic()
+
+            beat = asyncio.create_task(_beat())
+        try:
+            yield
+        finally:
+            if beat is not None:
+                beat.cancel()
+                try:
+                    await beat
+                except asyncio.CancelledError:
+                    pass
+            if mqtt is not None:
+                await asyncio.to_thread(mqtt.close)
+            connection_db.close()
+
+    app.router.lifespan_context = lifespan
+    return app
+
+
+def _load_store(
+    repository: Repository,
+    live: LiveState,
+    desired: DesiredState,
+    discovery: Discovery,
+) -> None:
+    """Fill memory from the database without confirming a solenoid count.
+
+    Args:
+        repository: Open repository.
+        live: Reported cache.
+        desired: Desired bits.
+        discovery: Poll memory. Slot kinds and payloads are restored.
+            Poll cycles are not.
+    """
+    for slot in repository.load_slots():
+        live.restore_slot(
+            slot.prefix,
+            slot.slot,
+            slot.state,
+            slot.kind,
+            slot.address,
+            slot.type_id,
+            slot.reason,
+            slot.received_at,
+        )
+        discovery.restore_slot_kind(slot.prefix, slot.slot, slot.state, slot.kind)
+    for channel in repository.load_channels():
+        live.restore_channel(
+            channel.prefix,
+            channel.slot,
+            channel.kind,
+            channel.channel,
+            channel.payload,
+            channel.received_at,
+        )
+        discovery.restore_payload(
+            channel.prefix,
+            channel.slot,
+            channel.kind,
+            channel.channel,
+            channel.payload,
+        )
+    for row in repository.load_solenoids():
+        desired.restore_solenoid(
+            row.prefix,
+            row.slot,
+            row.channel,
+            row.on,
+            row.manual_hold,
+            row.updated_at,
+        )
+    for row in repository.load_pumps():
+        desired.restore_pump(
+            row.prefix,
+            row.slot,
+            row.on,
+            row.manual_hold,
+            row.suppress_auto_on,
+            row.updated_at,
+        )
+
+
+def _persist_status(
+    repository: Repository,
+    prefixes: tuple[str, ...],
+    topic: str,
+    payload: str,
+    received_at: datetime,
+) -> None:
+    """Write one accepted status message into the hardware cache.
+
+    Args:
+        repository: Open repository.
+        prefixes: Registered prefixes.
+        topic: Full MQTT topic.
+        payload: Raw payload text.
+        received_at: When the message was handled.
+    """
+    prefix = matching_prefix(prefixes, topic)
+    if prefix is None:
+        return
+    device = parse_device_topic(prefix, topic)
+    if device is None:
+        return
+    if device.kind == "slot":
+        parsed = parse_slot_line(payload)
+        repository.save_slot(
+            prefix,
+            device.slot,
+            parsed.state,
+            parsed.kind,
+            parsed.address,
+            parsed.type_id,
+            parsed.reason,
+            received_at,
+        )
+        return
+    text = _channel_text(device.kind, payload)
+    if text is None:
+        return
+    repository.save_channel(prefix, device.slot, device.kind, device.channel, text, received_at)
+
+
+def _channel_text(kind: str, payload: str) -> str | None:
+    """Parse a channel payload into canonical text.
+
+    Args:
+        kind: ``sensor``, ``solenoid``, or ``pump``.
+        payload: Raw MQTT text.
+
+    Returns:
+        Canonical text, or None when the firmware would ignore it.
+    """
+    if kind == "sensor":
+        sample = parse_sensor_payload(payload)
+        if sample is None:
+            return None
+        if sample.status == "connected":
+            return f"connected {sample.value}"
+        return sample.status
+    if kind == "solenoid":
+        return parse_solenoid_payload(payload)
+    if kind == "pump":
+        return parse_pump_payload(payload)
+    return None
+
+
+def app_from_env() -> FastAPI:
+    """Build the app from ``WATERING_CONFIG`` or ``./config.toml``.
+
+    Returns:
+        The process application, including the MQTT task.
+    """
+    logging.basicConfig(level=logging.INFO)
+    return create_app(load_config(config_path()))
+
+
+def main() -> None:
+    """Run uvicorn with the bind address from the config file."""
+    config = load_config(config_path())
+    _LOG.info("watching prefixes %s", ", ".join(config.prefixes) or "(none)")
+    uvicorn.run(
+        app_from_env,
+        factory=True,
+        host=config.bind,
+        port=config.port,
+    )

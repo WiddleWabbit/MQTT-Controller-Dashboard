@@ -1,0 +1,456 @@
+"""In-memory reported state for the registered controllers.
+
+Desired state, schedules, and solenoid counts are not kept here. This is
+the watcher's cache of the last payload on each status topic.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from watering_dashboard.domain.codec import (
+    DeviceTopic,
+    SlotSnapshot,
+    parse_device_topic,
+    parse_pump_payload,
+    parse_sensor_payload,
+    parse_slot_line,
+    parse_solenoid_inventory,
+    parse_solenoid_payload,
+)
+from watering_dashboard.domain.subscriptions import matching_prefix
+
+_STALE_AFTER = timedelta(seconds=180)
+_EXPECTED_BASE = 0x10
+
+
+@dataclass
+class _SlotRecord:
+    """Last slot line for one motherboard slot."""
+
+    state: str = "unseen"
+    kind: str | None = None
+    address: int | None = None
+    type_id: int | None = None
+    reason: str | None = None
+    received_at: datetime | None = None
+
+
+@dataclass
+class _ChannelRecord:
+    """Last channel payload under one slot."""
+
+    kind: str
+    channel: int | None
+    payload: str
+    received_at: datetime
+
+
+def is_stale(received_at: datetime | None, now: datetime) -> bool:
+    """Report whether a channel republish is overdue.
+
+    Args:
+        received_at: Last time this process handled a payload. None if unseen.
+        now: Comparison instant.
+
+    Returns:
+        True when a payload has been seen and ``now - received_at`` is
+        at least 180 seconds. Unseen is not stale; the UI calls it unseen.
+    """
+    if received_at is None:
+        return False
+    return now - received_at >= _STALE_AFTER
+
+
+def expected_address(slot: int) -> int:
+    """Return the I2C address the motherboard assigns to a slot.
+
+    Args:
+        slot: Motherboard slot, 1..4.
+
+    Returns:
+        ``0x10`` for slot 1 through ``0x13`` for slot 4.
+    """
+    return _EXPECTED_BASE + (slot - 1)
+
+
+class LiveState:
+    """Reported slots and channels for a fixed set of prefixes.
+
+    The lock lets the MQTT task and a request handler share the cache.
+    Callers pass the time in. This class does not read a clock.
+    """
+
+    def __init__(self, prefixes: Sequence[str]) -> None:
+        """Remember the prefixes the watcher is allowed to show.
+
+        Args:
+            prefixes: Controller topic prefixes from config.
+        """
+        self._prefixes = tuple(prefixes)
+        self._slots: dict[tuple[str, int], _SlotRecord] = {
+            (prefix, slot): _SlotRecord()
+            for prefix in self._prefixes
+            for slot in range(1, 5)
+        }
+        self._channels: dict[tuple[str, int, str, int | None], _ChannelRecord] = {}
+        self._lock = threading.Lock()
+
+    def prefixes(self) -> tuple[str, ...]:
+        """Return the registered prefixes.
+
+        Returns:
+            Prefixes in registration order.
+        """
+        with self._lock:
+            return self._prefixes
+
+    def apply(self, topic: str, payload: str, received_at: datetime) -> bool:
+        """Store one inbound status message.
+
+        Args:
+            topic: Full MQTT topic.
+            payload: Raw payload text.
+            received_at: When this process handled the message.
+
+        Returns:
+            True when the cache changed. Malformed channel text, a topic
+            outside the registered prefixes, and a non-status topic return
+            False and leave the cache as it was.
+        """
+        prefix = matching_prefix(self._prefixes, topic)
+        if prefix is None:
+            return False
+        device = parse_device_topic(prefix, topic)
+        if device is None:
+            return False
+        if device.kind == "inventory":
+            text = payload.strip()
+            if text == "unavailable":
+                return True
+            return parse_solenoid_inventory(payload) is not None
+        with self._lock:
+            if device.kind == "slot":
+                return self._apply_slot(prefix, device, payload, received_at)
+            return self._apply_channel(prefix, device, payload, received_at)
+
+    def snapshot(self, now: datetime, mqtt_connected: bool) -> dict:
+        """Build the live JSON document.
+
+        Args:
+            now: Instant used for the stale predicate.
+            mqtt_connected: Whether the MQTT session is up.
+
+        Returns:
+            The watch snapshot. Slot rows are always four per prefix.
+            Channel ``stale`` follows ``is_stale``. Slot rows have no stale flag.
+            Desired state and cutoff alarms are empty in the watcher.
+        """
+        with self._lock:
+            slots = [
+                self._slot_view(prefix, slot, record)
+                for (prefix, slot), record in sorted(self._slots.items())
+            ]
+            reported = [
+                self._channel_view(key, record, now)
+                for key, record in sorted(self._channels.items())
+            ]
+        return {
+            "mqtt_connected": mqtt_connected,
+            "prefixes": list(self._prefixes),
+            "slots": slots,
+            "reported": reported,
+            "desired": [],
+            "active_schedule_ids": [],
+            "cutoff_unprotected": [],
+        }
+
+    def stale_ids(self, now: datetime) -> set[tuple[str, int, str, int | None]]:
+        """List channel keys whose last payload is stale.
+
+        Args:
+            now: Instant used for the stale predicate.
+
+        Returns:
+            Keys of channels where ``is_stale`` is true. Unseen channels
+            are absent. Slot lines are not included.
+        """
+        with self._lock:
+            return {
+                key
+                for key, record in self._channels.items()
+                if is_stale(record.received_at, now)
+            }
+
+    def replace_prefixes(self, prefixes: Sequence[str]) -> None:
+        """Match the registered controllers, keeping rows that remain.
+
+        Args:
+            prefixes: Controller topic prefixes now stored.
+        """
+        with self._lock:
+            wanted = tuple(prefixes)
+            for prefix in wanted:
+                if prefix not in self._prefixes:
+                    for slot in range(1, 5):
+                        self._slots.setdefault((prefix, slot), _SlotRecord())
+            if any(prefix not in wanted for prefix in self._prefixes):
+                self._slots = {
+                    key: record
+                    for key, record in self._slots.items()
+                    if key[0] in wanted
+                }
+                self._channels = {
+                    key: record
+                    for key, record in self._channels.items()
+                    if key[0] in wanted
+                }
+            self._prefixes = wanted
+
+    def add_prefix(self, prefix: str) -> None:
+        """Add a controller and its four unseen slots.
+
+        Args:
+            prefix: Controller topic prefix. A duplicate is ignored.
+        """
+        with self._lock:
+            if prefix in self._prefixes:
+                return
+            self._prefixes = tuple([*self._prefixes, prefix])
+            for slot in range(1, 5):
+                self._slots[(prefix, slot)] = _SlotRecord()
+
+    def remove_prefix(self, prefix: str) -> None:
+        """Drop a controller, its slots, and its channels.
+
+        Args:
+            prefix: Controller topic prefix.
+        """
+        with self._lock:
+            self._prefixes = tuple(item for item in self._prefixes if item != prefix)
+            self._slots = {
+                key: record for key, record in self._slots.items() if key[0] != prefix
+            }
+            self._channels = {
+                key: record
+                for key, record in self._channels.items()
+                if key[0] != prefix
+            }
+
+    def restore_slot(
+        self,
+        prefix: str,
+        slot: int,
+        state: str,
+        kind: str | None,
+        address: int | None,
+        type_id: int | None,
+        reason: str | None,
+        received_at: datetime | None,
+    ) -> None:
+        """Load one persisted slot line.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot, 1..4.
+            state: Stored slot state.
+            kind: Stored module kind.
+            address: Stored I2C address.
+            type_id: Stored unsupported type.
+            reason: Stored fault reason.
+            received_at: When the line was handled. None if the row is empty.
+        """
+        with self._lock:
+            if (prefix, slot) not in self._slots:
+                return
+            self._slots[(prefix, slot)] = _SlotRecord(
+                state=state,
+                kind=kind,
+                address=address,
+                type_id=type_id,
+                reason=reason,
+                received_at=received_at,
+            )
+
+    def restore_channel(
+        self,
+        prefix: str,
+        slot: int,
+        kind: str,
+        channel: int | None,
+        payload: str,
+        received_at: datetime,
+    ) -> None:
+        """Load one persisted channel payload.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            kind: ``sensor``, ``solenoid``, or ``pump``.
+            channel: Channel index. None for a pump.
+            payload: Canonical payload text.
+            received_at: When the payload was handled.
+        """
+        with self._lock:
+            self._channels[(prefix, slot, kind, channel)] = _ChannelRecord(
+                kind=kind,
+                channel=channel,
+                payload=payload,
+                received_at=received_at,
+            )
+
+    def _apply_slot(
+        self,
+        prefix: str,
+        device: DeviceTopic,
+        payload: str,
+        received_at: datetime,
+    ) -> bool:
+        """Store a slot line.
+
+        Args:
+            prefix: Matched controller prefix.
+            device: Parsed slot topic.
+            payload: Raw slot text.
+            received_at: When this process handled the message.
+
+        Returns:
+            True. Unrecognised text is stored as ``unknown`` rather than dropped.
+        """
+        parsed: SlotSnapshot = parse_slot_line(payload)
+        self._slots[(prefix, device.slot)] = _SlotRecord(
+            state=parsed.state,
+            kind=parsed.kind,
+            address=parsed.address,
+            type_id=parsed.type_id,
+            reason=parsed.reason,
+            received_at=received_at,
+        )
+        return True
+
+    def _apply_channel(
+        self,
+        prefix: str,
+        device: DeviceTopic,
+        payload: str,
+        received_at: datetime,
+    ) -> bool:
+        """Store a sensor, solenoid, or pump payload.
+
+        Args:
+            prefix: Matched controller prefix.
+            device: Parsed channel topic.
+            payload: Raw channel text.
+            received_at: When this process handled the message.
+
+        Returns:
+            True when the payload was recognised. Malformed text returns
+            False and leaves the previous record in place.
+        """
+        text = _channel_text(device.kind, payload)
+        if text is None:
+            return False
+        key = (prefix, device.slot, device.kind, device.channel)
+        self._channels[key] = _ChannelRecord(
+            kind=device.kind,
+            channel=device.channel,
+            payload=text,
+            received_at=received_at,
+        )
+        return True
+
+    def _slot_view(self, prefix: str, slot: int, record: _SlotRecord) -> dict:
+        """Shape one slot for the JSON snapshot.
+
+        Args:
+            prefix: Controller prefix.
+            slot: Motherboard slot.
+            record: Cached slot line.
+
+        Returns:
+            A slot object. ``address_warning`` is true when an online or
+            unsupported line names an address other than ``0x10 + slot - 1``.
+        """
+        warning = (
+            record.address is not None and record.address != expected_address(slot)
+        )
+        return {
+            "prefix": prefix,
+            "slot": slot,
+            "state": record.state,
+            "kind": record.kind,
+            "address": None if record.address is None else f"0x{record.address:02x}",
+            "type_id": None if record.type_id is None else f"0x{record.type_id:04x}",
+            "reason": record.reason,
+            "received_at": _millis(record.received_at),
+            "address_warning": warning,
+        }
+
+    def _channel_view(
+        self,
+        key: tuple[str, int, str, int | None],
+        record: _ChannelRecord,
+        now: datetime,
+    ) -> dict:
+        """Shape one channel for the JSON snapshot.
+
+        Args:
+            key: Prefix, slot, kind, and channel index.
+            record: Cached payload.
+            now: Instant used for the stale predicate.
+
+        Returns:
+            A reported-channel object.
+        """
+        prefix, slot, kind, channel = key
+        return {
+            "prefix": prefix,
+            "slot": slot,
+            "kind": kind,
+            "channel": channel,
+            "payload": record.payload,
+            "received_at": _millis(record.received_at),
+            "stale": is_stale(record.received_at, now),
+        }
+
+
+def _channel_text(kind: str, payload: str) -> str | None:
+    """Parse a channel payload into the text the page shows.
+
+    Args:
+        kind: ``sensor``, ``solenoid``, or ``pump``.
+        payload: Raw MQTT text.
+
+    Returns:
+        Canonical payload text, or None when the firmware would ignore it.
+        A connected sensor is ``connected <value>``.
+    """
+    if kind == "sensor":
+        sample = parse_sensor_payload(payload)
+        if sample is None:
+            return None
+        if sample.status == "connected":
+            return f"connected {sample.value}"
+        return sample.status
+    if kind == "solenoid":
+        return parse_solenoid_payload(payload)
+    if kind == "pump":
+        return parse_pump_payload(payload)
+    return None
+
+
+def _millis(instant: datetime | None) -> int | None:
+    """Convert an instant to unix milliseconds.
+
+    Args:
+        instant: Aware or naive datetime. None stays None.
+
+    Returns:
+        Whole milliseconds since the unix epoch, or None.
+    """
+    if instant is None:
+        return None
+    return int(instant.timestamp() * 1000)

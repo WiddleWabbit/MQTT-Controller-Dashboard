@@ -1,0 +1,447 @@
+import { useEffect, useState } from "react";
+import { AccountPanel } from "./AccountPanel";
+import { Editor, EditorFrame } from "./editor/Editor";
+import { createObject, hardwareChoices, nextPlacement } from "./editor/edit";
+import { applySnapshot } from "./live/applySnapshot";
+import type { CommandSender } from "./StatusPage";
+import { StatusPage } from "./StatusPage";
+import type { WatchSnapshot } from "./live/types";
+import { editModeAvailable } from "./yard/poses";
+import { YardView } from "./yard/YardView";
+import type { BindingItem, BindingSet, GridPoint, ObjectType, SceneObject, YardLayout } from "./yard/types";
+
+/**
+ * Open the yard, then the status socket, and sign in before commanding hardware.
+ *
+ * @returns The yard and the hardware page.
+ */
+export function App() {
+  const [page, setPage] = useState<"yard" | "hardware">("yard");
+  const [snapshot, setSnapshot] = useState<WatchSnapshot | null>(null);
+  const [layout, setLayout] = useState<YardLayout | null>(null);
+  const [bindings, setBindings] = useState<BindingSet | null>(null);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [message, setMessage] = useState("");
+  const [notice, setNotice] = useState("");
+  const [ready, setReady] = useState(false);
+  const [width, setWidth] = useState(0);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<YardLayout | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const read = () => setWidth(window.innerWidth);
+    read();
+    window.addEventListener("resize", read);
+    return () => window.removeEventListener("resize", read);
+  }, []);
+
+  useEffect(() => {
+    if (!editModeAvailable(width, authenticated)) {
+      setEditing(false);
+      setDraft(null);
+    }
+  }, [width, authenticated]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/session", { credentials: "same-origin" })
+      .then((response) => response.json())
+      .then((body: { authenticated?: boolean }) => {
+        if (!cancelled) {
+          setAuthenticated(body.authenticated === true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setMessage("The dashboard is not reachable.");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/bootstrap", { credentials: "same-origin" })
+      .then((response) => response.json())
+      .then((body: { layout: YardLayout; bindings: BindingSet; live: WatchSnapshot }) => {
+        if (cancelled) {
+          return;
+        }
+        setLayout(body.layout);
+        setBindings(body.bindings);
+        setSnapshot(body.live);
+        setReady(true);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setMessage("The dashboard is not reachable.");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!ready) {
+      return;
+    }
+    let socket: WebSocket | undefined;
+    // Development runs this effect twice. Connecting immediately aborts the
+    // first socket, and Vite then logs `write ECONNABORTED` on the proxy.
+    // The timer lets that first run cancel before a socket exists.
+    // The socket opens after the yard document is committed.
+    const timer = window.setTimeout(() => {
+      const protocol = window.location.protocol === "https:" ? "wss" : "ws";
+      socket = new WebSocket(`${protocol}://${window.location.host}/api/ws`);
+      socket.onmessage = (event: MessageEvent<string>) => {
+        const messageBody = JSON.parse(event.data) as WatchSnapshot;
+        setSnapshot((current) => applySnapshot(current, messageBody));
+      };
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      socket?.close();
+    };
+  }, [ready]);
+
+  const onCommand: CommandSender = (path, body) => {
+    void fetch(path, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(async (response) => {
+      if (response.status === 202) {
+        setNotice("Stored. The output count is not confirmed, so nothing was published.");
+        return;
+      }
+      if (response.status === 401) {
+        setAuthenticated(false);
+        setNotice("");
+        setMessage("Log in to command the hardware.");
+        return;
+      }
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({ error: "rejected" }));
+        setNotice(commandNotice(String(error.error ?? "rejected")));
+        return;
+      }
+      setNotice("");
+    });
+  };
+
+  const saveBindings = (items: BindingItem[]) => {
+    if (bindings === null) {
+      return;
+    }
+    void fetch("/api/bindings", {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ revision: bindings.revision, items }),
+    }).then(async (response) => {
+      if (response.status === 204) {
+        const fresh = await fetch("/api/bootstrap", { credentials: "same-origin" });
+        const body = (await fresh.json()) as { layout: YardLayout; bindings: BindingSet; live: WatchSnapshot };
+        setLayout(body.layout);
+        setBindings(body.bindings);
+        setSnapshot(body.live);
+        setNotice("");
+        return;
+      }
+      if (response.status === 409) {
+        const body = (await response.json()) as { bindings?: BindingSet };
+        if (body.bindings !== undefined) {
+          setBindings(body.bindings);
+        }
+        setNotice("Those links were changed somewhere else. Showing the saved links.");
+        return;
+      }
+      if (response.status === 401) {
+        setAuthenticated(false);
+        setNotice("Log in to link hardware.");
+        return;
+      }
+      setNotice("That link was not accepted.");
+    });
+  };
+
+  const saveLayout = () => {
+    if (draft === null) {
+      return;
+    }
+    void fetch("/api/layout", {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(draft),
+    }).then(async (response) => {
+      if (response.status === 204) {
+        const fresh = await fetch("/api/bootstrap", { credentials: "same-origin" });
+        const body = (await fresh.json()) as { layout: YardLayout; bindings: BindingSet; live: WatchSnapshot };
+        setLayout(body.layout);
+        setBindings(body.bindings);
+        setSnapshot(body.live);
+        setDraft(null);
+        setEditing(false);
+        setNotice("");
+        return;
+      }
+      if (response.status === 409) {
+        const body = (await response.json()) as { layout?: YardLayout };
+        if (body.layout !== undefined) {
+          setLayout(body.layout);
+          setDraft(body.layout);
+        }
+        setNotice("The yard was changed in another window. Showing the saved yard.");
+        return;
+      }
+      if (response.status === 401) {
+        setAuthenticated(false);
+        setEditing(false);
+        setDraft(null);
+        setNotice("Log in to edit the yard.");
+        return;
+      }
+      setNotice("That yard was not accepted.");
+    });
+  };
+
+  const moveObject = (id: string, position: GridPoint) => {
+    setDraft((current) => {
+      if (current === null) {
+        return current;
+      }
+      return {
+        ...current,
+        objects: current.objects.map((object) => (object.id === id ? { ...object, position } : object)),
+      };
+    });
+  };
+
+  const addObject = (type: ObjectType) => {
+    if (draft === null || draft.objects.length >= 200) {
+      return;
+    }
+    const id = crypto.randomUUID();
+    setDraft({
+      ...draft,
+      objects: [...draft.objects, createObject(type, id, nextPlacement(draft.objects))],
+    });
+    setSelectedId(id);
+  };
+
+  const changeObject = (next: SceneObject) => {
+    setDraft((current) => {
+      if (current === null) {
+        return current;
+      }
+      return {
+        ...current,
+        objects: current.objects.map((object) => (object.id === next.id ? next : object)),
+      };
+    });
+  };
+
+  const deleteObject = (id: string) => {
+    setDraft((current) => {
+      if (current === null) {
+        return current;
+      }
+      return { ...current, objects: current.objects.filter((object) => object.id !== id) };
+    });
+    setSelectedId((current) => (current === id ? null : current));
+  };
+
+  const yardReady = layout !== null && snapshot !== null && bindings !== null;
+  const shownLayout = editing && draft !== null ? draft : layout;
+  const canEdit = editModeAvailable(width, authenticated);
+
+  return (
+    <div className="shell">
+      {yardReady && shownLayout !== null ? (
+        <YardView
+          layout={shownLayout}
+          bindings={bindings.items}
+          reported={snapshot.reported}
+          levels={snapshot.levels ?? []}
+          editing={canEdit && editing}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+          onMoveObject={canEdit && editing ? moveObject : undefined}
+        />
+      ) : (
+        <section className="yard">
+          <p className="wait yard-fail">Waiting for the dashboard.</p>
+        </section>
+      )}
+      <aside className="sidebar">
+        <p className="brand">Watering</p>
+        <nav className="nav">
+          <button type="button" aria-current={page === "yard" ? "page" : undefined} onClick={() => setPage("yard")}>
+            Yard
+          </button>
+          <button
+            type="button"
+            aria-current={page === "hardware" ? "page" : undefined}
+            onClick={() => setPage("hardware")}
+          >
+            Hardware
+          </button>
+        </nav>
+        <EditorFrame widthPx={width} authenticated={authenticated}>
+          {!editing ? (
+            <button
+              type="button"
+              className="edit-yard"
+              onClick={() => {
+                if (layout === null) {
+                  return;
+                }
+                setDraft(layout);
+                setSelectedId(null);
+                setPage("yard");
+                setEditing(true);
+              }}
+            >
+              Edit yard
+            </button>
+          ) : null}
+        </EditorFrame>
+        <p className={snapshot?.mqtt_connected ? "ok" : "down"}>
+          {snapshot === null ? "Waiting for the dashboard." : snapshot.mqtt_connected ? "Broker connected" : "Broker disconnected"}
+        </p>
+        <AccountPanel
+          authenticated={authenticated}
+          message={message}
+          onLogin={(password) => {
+            void postJson("/api/login", { password }).then((response) => {
+              if (response.status === 204) {
+                setAuthenticated(true);
+                setMessage("");
+                return;
+              }
+              if (response.status === 409) {
+                setMessage("Set the first password below. From another computer, use the setup token printed by the server.");
+                return;
+              }
+              setMessage("That password was not accepted.");
+            });
+          }}
+          onSetup={(password, setupToken) => {
+            const body: { password: string; setup_token?: string } = { password };
+            if (setupToken.trim() !== "") {
+              body.setup_token = setupToken.trim();
+            }
+            void postJson("/api/setup", body).then((response) => {
+              if (response.status === 201) {
+                setAuthenticated(true);
+                setMessage("");
+                return;
+              }
+              if (response.status === 409) {
+                setMessage("An account already exists. Log in.");
+                return;
+              }
+              setMessage("Setup was not accepted. Check the password length and the setup token.");
+            });
+          }}
+          onLogout={() => {
+            void fetch("/api/logout", { method: "POST", credentials: "same-origin" }).then(() => {
+              setAuthenticated(false);
+              setNotice("");
+            });
+          }}
+        />
+      </aside>
+      {page === "hardware" ? (
+        <div className="sheet">
+          <StatusPage
+            snapshot={snapshot}
+            authenticated={authenticated}
+            notice={notice}
+            onCommand={onCommand}
+            onAddPrefix={(prefix) => {
+              void postJson("/api/controllers", { prefix }).then((response) => {
+                if (response.status === 204) {
+                  setNotice("");
+                  return;
+                }
+                setNotice(response.status === 409 ? "That controller is already listed." : "The prefix was not accepted.");
+              });
+            }}
+            objects={layout?.objects ?? []}
+            bindings={bindings?.items ?? []}
+            onBind={saveBindings}
+          />
+        </div>
+      ) : null}
+      <EditorFrame widthPx={width} authenticated={authenticated}>
+        {editing && draft !== null ? (
+          <Editor
+            draft={draft}
+            selectedId={selectedId}
+            choices={hardwareChoices(snapshot?.reported ?? [], snapshot?.prefixes ?? [])}
+            bindings={bindings?.items ?? []}
+            notice={notice}
+            onAdd={addObject}
+            onChange={changeObject}
+            onDelete={deleteObject}
+            onBind={(items) => {
+              const savedIds = new Set((layout?.objects ?? []).map((object) => object.id));
+              if (items.some((item) => !savedIds.has(item.object_id))) {
+                setNotice("Save the yard before linking a new block.");
+                return;
+              }
+              saveBindings(items);
+            }}
+            onSave={saveLayout}
+            onCancel={() => {
+              setEditing(false);
+              setDraft(null);
+              setNotice("");
+            }}
+          />
+        ) : null}
+      </EditorFrame>
+    </div>
+  );
+}
+
+
+/**
+ * POST a JSON object and keep the session cookie.
+ *
+ * @param path - API path.
+ * @param body - JSON object.
+ * @returns The response.
+ */
+function postJson(path: string, body: object): Promise<Response> {
+  return fetch(path, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+
+/**
+ * Turn an error code into a short sentence.
+ *
+ * @param error - `error` field from the API.
+ * @returns Text for the notice line.
+ */
+function commandNotice(error: string): string {
+  if (error === "pump_fault") {
+    return "The pump is faulted. Reset it before turning it on.";
+  }
+  if (error === "not_fault") {
+    return "Reset is only available while the pump reports a fault.";
+  }
+  return "The command was not accepted.";
+}

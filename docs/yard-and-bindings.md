@@ -1,0 +1,47 @@
+# Yard and bindings
+
+The yard is the operator's scene: boxes with a position, a size, a facing, and a type. Bindings attach a tank, zone, pump, or controller block to one discovered channel or one controller prefix. Calibration turns a tank's raw sensor count into litres.
+
+A new database is seeded with one of each bindable kind plus a shrub and a path, revision 1, and no bindings. The operator links hardware from the status page or from the yard editor. The editor is `web/src/editor/`. It is mounted only when the operator is signed in and the viewport is wider than 768. Save sends `PUT /api/layout` with the revision the editor loaded. A 409 replaces the draft with the stored document.
+
+## Layout
+
+`domain/yard.py` owns the document. Position and size snap to integers. Facing is only 0, 90, 180, or 270: facing 0 looks toward -Z, and facing increases by a right-handed quarter turn about +Y. At most 200 objects. Each edge is 1..64. Names are 1..80 characters and ids are 1..64 and unique. Colour is `slate`, `royal`, `green`, `blue`, `amber`, or `soil`.
+
+`save_layout` requires the proposed revision to match the stored one, then stores revision + 1. A mismatch raises `RevisionConflict` and writes nothing. It does not look at schedules. `layout_delete_conflicts` reports schedule ids that still name a removed object; the schedule slice is what calls it before a delete. `PUT /api/layout` does not call it yet. Removing an object drops its binding in the same transaction, stores an abandoned solenoid or pump off with no manual hold, and increments the binding revision only when a binding row was deleted.
+
+A tank may store `capacity_litres`, `raw_empty`, and `raw_full`. Those stay with the tank when it is rebound. Other object types cannot carry them.
+
+## Bindings
+
+`validate_bindings` checks the whole set:
+
+| Object | Binding |
+| --- | --- |
+| `tank` | one sensor channel |
+| `zone` | one solenoid channel |
+| `pump` | pump channel 1 on an `Online Pump` slot |
+| `controller` | one registered prefix, no slot and no channel |
+| `decor`, `plant` | nothing |
+
+An object may stay unbound. A slot discovery has never seen is allowed. An online module of a different kind is `contradictory_kind`. Two objects cannot share one `(prefix, slot, channel)`. Two controller blocks cannot share one prefix.
+
+`PUT /api/bindings` sends `{revision, items}` and requires a session. A stale revision is 409 `binding_revision_conflict` with the current rows. Success is 204 and the stored revision increases by one. Rebinding or clearing a zone or pump stores the abandoned channel off with no manual hold, in the same transaction, and publishes that slot's mask or that pump's `off` when the mask is legal.
+
+Deleting a controller that a binding still names is 409 `binding`.
+
+## Calibration
+
+```text
+span = raw_full - raw_empty
+fraction = (raw - raw_empty) / span
+litres = clamp(fraction * capacity, 0, capacity)
+```
+
+A negative span inverts the scale. Empty 4000, full 1000, capacity 1000, raw 2500 is 500 litres. `disconnected` and `unavailable` have no litres and a fill of 0. Equal raw points, a missing point, a missing capacity, or `connected` without a raw value leave litres empty, fill 0, and keep the raw integer when one was parsed.
+
+The live snapshot's `levels` array is one row per tank. The page does not recompute the span.
+
+## Tests
+
+`server/tests/test_yard.py`, `test_bindings.py`, and `test_calibration.py`. API coverage is in `test_api.py` (`test_bootstrap_returns_the_seeded_yard_and_live_snapshot`, `test_binding_revision_is_one_integer`, `test_rebind_turns_the_abandoned_solenoid_off`, `test_layout_put_uses_the_revision_and_snaps`, `test_deleting_a_zone_turns_the_abandoned_solenoid_off`). The editor tests are `web/src/editor/edit.test.ts` and `Editor.test.tsx`: drag snap, resize limits, the quarter turn, the channel filter, and the rule that the editor is not mounted at 768 or while logged out.

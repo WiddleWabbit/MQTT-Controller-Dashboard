@@ -1,0 +1,144 @@
+# HTTP API
+
+Commands are REST. The WebSocket is server-to-client only. Client frames other than ping are ignored. The socket does not accept commands.
+
+The served routes are setup, login, logout, session, health, live, bootstrap, layout read and replace, bindings read and replace, controllers (list, add, and delete), zone commands, and pump commands. A zone command id is still `prefix:slot:channel` and a pump id is `prefix:slot`, for example `watering:1:2` and `watering:1`. `state` `schedule` is rejected. Schedules, history, and sensor read are specified below and are not served yet. `PUT /api/layout` stores the yard. A stale revision is 409 `revision_conflict` with the current document. Deleting a bound zone or pump turns that channel off in the same transaction. `schedule_ref` is specified below and is not produced until a schedule can name an object. The binding dropdown uses `PUT /api/bindings`.
+
+Field names below are what the UI sends. The schedule table stores `days_mask`. The wire format is `days`, an array of integers, Monday = 0 through Sunday = 6. `Date.getDay()` is Sunday = 0 and must not be sent raw. The UI converts.
+
+Unauthenticated reads: `GET /api/bootstrap`, `GET /api/layout`, `GET /api/bindings`, `GET /api/live`, `GET /api/history`, `GET /api/schedules`, `GET /api/site`, `GET /api/controllers`, `GET /api/session`, `GET /api/health`, and `GET /api/ws` (upgrade).
+
+Authenticated writes: everything that mutates, including pump reset and immediate sensor read.
+
+| Method and path | Auth | Behaviour |
+| --- | --- | --- |
+| `POST /api/setup` `{password, setup_token?}` | no | 201 and a session cookie when the gate below passes and no operator exists. 409 if one does. 401 if a non-loopback caller omits the token or sends the wrong one. No row and no cookie on 401. |
+| `POST /api/login` `{password}` | no | 204 and cookie, or 401. 409 `setup_required` if no operator yet. |
+| `POST /api/logout` | yes | 204, deletes the session row. |
+| `GET /api/session` | no | `{authenticated: bool}`. |
+| `GET /api/health` | no | `{ok, mqtt_connected}`. No tank readings. |
+| `GET /api/bootstrap` | no | Layout, bindings, site, live snapshot. First paint. |
+| `GET /api/layout` | no | `{revision, objects}`. |
+| `PUT /api/layout` | yes | Body includes `revision`. 409 with the current document on conflict. 409 `schedule_ref` if a delete is still referenced. |
+| `GET /api/bindings` | no | Binding rows plus the single `binding_set.revision`. |
+| `PUT /api/bindings` | yes | Body includes that integer. 409 `binding_revision_conflict` returns the current integer and the current rows. |
+| `GET /api/controllers` | no | Registered prefixes plus discovered slots and channels. |
+| `POST /api/controllers` `{prefix}` | yes | Insert and subscribe. 409 if the prefix exists. 400 if the pattern fails. |
+| `DELETE /api/controllers/{prefix}` | yes | 409 if a binding remains. Otherwise unsubscribe and delete. History rows stay. |
+| `GET /api/schedules` | no | List, including enabled flag and next edge in site local time. |
+| `POST /api/schedules`, `PUT /api/schedules/{id}`, `DELETE /api/schedules/{id}` | yes | Zone ids must be zones. Pump id must be a pump. Duration 60..14400. At least one weekday. |
+| `GET /api/site`, `PUT /api/site` | write is auth | Timezone, latitude, longitude. |
+| `POST /api/zones/{id}/command` `{state: on\|off\|schedule}` | yes | Persists the hold or clears it. Does not publish a pump topic because of this call. 202 if the solenoid mask cannot be published yet. 204 if the mask was handed to the publisher. |
+| `POST /api/pumps/{id}/command` `{state: on\|off\|reset\|schedule}` | yes | `on` while fault is 409 `pump_fault` and publishes nothing new except the continuing `off` heartbeat. `reset` while not fault is 409. Success publishes `off` then `reset`. |
+| `POST /api/sensors/{id}/read` | yes | One `P/sensor/read`. 204. The firmware queue of four is documented in the UI and not tracked here. |
+| `GET /api/history` | no | `object_id`, `from`, `to`. Ranges of 24 hours or less return stored points. Longer ranges are `bucket_samples` output, at most 500 points. Litres for tanks come from the current calibration. |
+| `GET /api/live` | no | Snapshot: reported, desired, stale, fill, `mqtt_connected`, active schedule ids, and `cutoff_unprotected` slots. |
+| `GET /api/ws` | no | Upgrade. If `Origin` is present, its host must equal the request `Host`. Otherwise 403 and the socket is not taken. A missing `Origin` is allowed. First message is a snapshot. Later messages are snapshots on change and on the 30-second stale sweep. |
+
+Session cookie: name `wd_session`, httpOnly, SameSite=Lax, Path=/, no Domain attribute (host-only), Max-Age 30 days. `Secure` when the request is HTTPS or `cookie_secure` is true. The token is 32 random bytes, stored as a SHA-256 hash. Login failures are generic. After 5 failures in the process, each further attempt waits 2 seconds. There is no permanent lockout.
+
+Setup gate, while the operator table is empty. Process start mints a one-time token of 128 bits, url-safe, and prints one line to stdout, which journald captures: `setup token: <token>`. It is not printed again on later requests. `POST /api/setup` from loopback (`127.0.0.1` or `::1`) may omit `setup_token`. Any other source address must send that exact token. A missing or wrong token is 401, and the handler does not insert a row and does not set a cookie. Success deletes the token so it cannot be reused. Deleting the operator row, which is the forgotten-password recovery in the deployment doc, mints a new token, prints it the same way, and re-arms the gate. The next non-loopback setup needs the new token. There is one household and no mail server.
+
+Status codes: 200 reads, 201 setup, 204 success with no body, 202 accepted but not published, 400 bad body, 401 missing session on a write or a bad setup token from a non-loopback address, 403 WebSocket `Origin` host mismatch, 404 unknown object, 409 conflict (revision, fault, setup already done, binding, schedule reference).
+
+Dev serves the UI from Vite and proxies `/api` and the WebSocket to uvicorn, so the browser stays on one origin. Production mounts `web/dist` after the API routes, with an SPA fallback to `index.html` for paths that are not `/api`. No CORS middleware. No `Access-Control-Allow-Origin: *`.
+
+CSRF: the cookie is host-only and SameSite=Lax, and mutations are JSON POSTs. A page on another host does not get the cookie. v1 does not add a CSRF token.
+
+## Normative JSON
+
+Bootstrap, `GET /api/bootstrap`:
+
+```json
+{
+  "layout": {"revision": 3, "objects": []},
+  "bindings": {"revision": 1, "items": []},
+  "site": {"timezone": "UTC", "latitude": null, "longitude": null},
+  "live": {
+    "mqtt_connected": false,
+    "prefixes": ["watering"],
+    "slots": [],
+    "reported": [],
+    "desired": [],
+    "active_schedule_ids": [],
+    "cutoff_unprotected": []
+  }
+}
+```
+
+Live snapshot and the WebSocket frame use the same `live` object, with `"type": "snapshot"` on the socket only. `levels` is one row per tank (`object_id`, `litres`, `fill_fraction`, `raw`), computed from the current calibration. A tank with no level has `litres` null and `fill_fraction` 0:
+
+```json
+{
+  "type": "snapshot",
+  "mqtt_connected": true,
+  "prefixes": ["watering"],
+  "slots": [
+    {"prefix": "watering", "slot": 1, "state": "online", "kind": "Solenoid", "address": "0x10", "type_id": null, "reason": null, "received_at": 1780000000000, "address_warning": false}
+  ],
+  "reported": [
+    {"prefix": "watering", "slot": 1, "kind": "solenoid", "channel": 1, "payload": "off", "received_at": 1780000000000, "stale": false}
+  ],
+  "desired": [
+    {"prefix": "watering", "slot": 1, "kind": "solenoid", "channel": 1, "on": false, "manual_hold": false}
+  ],
+  "active_schedule_ids": [],
+  "cutoff_unprotected": [{"prefix": "watering", "slot": 2}]
+}
+```
+
+Layout write, `PUT /api/layout`:
+
+```json
+{"revision": 3, "objects": [{"id": "z1", "type": "zone", "name": "Front", "position": {"x": 1, "y": 0, "z": 2}, "size": {"x": 2, "y": 1, "z": 1}, "facing": 0, "colour": "green"}]}
+```
+
+Binding write, `PUT /api/bindings`. `revision` is `binding_set.revision`, one integer for the whole set:
+
+```json
+{"revision": 1, "items": [{"object_id": "z1", "prefix": "watering", "slot": 1, "channel": 1, "kind": "solenoid"}]}
+```
+
+Schedule write, `POST /api/schedules`. `days` `[0, 2]` is Monday and Wednesday:
+
+```json
+{"name": "Morning", "enabled": true, "days": [0, 2], "start_minute": 360, "duration_seconds": 900, "zone_ids": ["z1"], "pump_id": "p1"}
+```
+
+Zone command and pump command:
+
+```json
+{"state": "on"}
+```
+
+```json
+{"state": "reset"}
+```
+
+`state` for a zone is `on`, `off`, or `schedule`. For a pump it is `on`, `off`, `reset`, or `schedule`.
+
+Error object. Every error body has `error`. The other fields appear only when that error has them:
+
+```json
+{"error": "revision_conflict", "revision": 4, "layout": {"revision": 4, "objects": []}}
+```
+
+```json
+{"error": "binding_revision_conflict", "revision": 2, "bindings": {"revision": 2, "items": []}}
+```
+
+```json
+{"error": "schedule_ref", "schedule_ids": ["morning"]}
+```
+
+```json
+{"error": "pump_fault"}
+```
+
+A command that is stored but not published is 202, not an error:
+
+```json
+{"pending_hardware": true}
+```
+
+`pending_hardware` is not set on a 204. A 204 has no body.

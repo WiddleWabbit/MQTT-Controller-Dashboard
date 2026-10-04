@@ -1,0 +1,829 @@
+"""SQLite rows for commands and the yard.
+
+Version 1 is the operator, sessions, controllers, the hardware cache, and
+desired bits. Version 2 adds the layout and the binding set. Later slices
+add their tables in ``migrations``.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+from watering_dashboard.domain.bindings import Binding
+from watering_dashboard.domain.yard import YardLayout, layout_document, layout_from_document
+from watering_dashboard.persistence.migrations import migrate_to_2
+
+_SCHEMA = """
+CREATE TABLE schema_version (
+    version INTEGER NOT NULL
+);
+CREATE TABLE operator (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    password_hash TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE TABLE session (
+    token_hash TEXT PRIMARY KEY,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+CREATE TABLE controller (
+    prefix TEXT PRIMARY KEY,
+    created_at INTEGER NOT NULL
+);
+CREATE TABLE slot_cache (
+    prefix TEXT NOT NULL REFERENCES controller(prefix) ON DELETE CASCADE,
+    slot INTEGER NOT NULL,
+    state TEXT NOT NULL,
+    kind TEXT,
+    address INTEGER,
+    type_id INTEGER,
+    reason TEXT,
+    received_at INTEGER,
+    PRIMARY KEY (prefix, slot)
+);
+CREATE TABLE channel_cache (
+    prefix TEXT NOT NULL REFERENCES controller(prefix) ON DELETE CASCADE,
+    slot INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    channel INTEGER NOT NULL,
+    payload TEXT NOT NULL,
+    received_at INTEGER NOT NULL,
+    PRIMARY KEY (prefix, slot, kind, channel)
+);
+CREATE TABLE desired_solenoid (
+    prefix TEXT NOT NULL REFERENCES controller(prefix) ON DELETE CASCADE,
+    slot INTEGER NOT NULL,
+    channel INTEGER NOT NULL,
+    "on" INTEGER NOT NULL,
+    manual_hold INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (prefix, slot, channel)
+);
+CREATE TABLE desired_pump (
+    prefix TEXT NOT NULL REFERENCES controller(prefix) ON DELETE CASCADE,
+    slot INTEGER NOT NULL,
+    "on" INTEGER NOT NULL,
+    manual_hold INTEGER NOT NULL,
+    suppress_auto_on INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (prefix, slot)
+);
+"""
+
+
+@dataclass(frozen=True)
+class SlotRow:
+    """One stored slot line.
+
+    Args:
+        prefix: Controller topic prefix.
+        slot: Motherboard slot.
+        state: Slot state word.
+        kind: Module kind, or None.
+        address: I2C address, or None.
+        type_id: Unsupported type, or None.
+        reason: Fault reason, or None.
+        received_at: When the line was handled, or None.
+    """
+
+    prefix: str
+    slot: int
+    state: str
+    kind: str | None
+    address: int | None
+    type_id: int | None
+    reason: str | None
+    received_at: datetime | None
+
+
+@dataclass(frozen=True)
+class ChannelRow:
+    """One stored channel payload.
+
+    Args:
+        prefix: Controller topic prefix.
+        slot: Motherboard slot.
+        kind: ``sensor``, ``solenoid``, or ``pump``.
+        channel: Channel index. None for a pump.
+        payload: Canonical text.
+        received_at: When the payload was handled.
+    """
+
+    prefix: str
+    slot: int
+    kind: str
+    channel: int | None
+    payload: str
+    received_at: datetime
+
+
+@dataclass(frozen=True)
+class SolenoidDesiredRow:
+    """One stored solenoid bit.
+
+    Args:
+        prefix: Controller topic prefix.
+        slot: Motherboard slot.
+        channel: Solenoid index.
+        on: Stored bit.
+        manual_hold: Whether a hold is set.
+        updated_at: When the row was written.
+    """
+
+    prefix: str
+    slot: int
+    channel: int
+    on: bool
+    manual_hold: bool
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
+class PumpDesiredRow:
+    """One stored pump bit.
+
+    Args:
+        prefix: Controller topic prefix.
+        slot: Motherboard slot.
+        on: Stored bit.
+        manual_hold: Whether a hold is set.
+        suppress_auto_on: Post-reset latch.
+        updated_at: When the row was written.
+    """
+
+    prefix: str
+    slot: int
+    on: bool
+    manual_hold: bool
+    suppress_auto_on: bool
+    updated_at: datetime
+
+
+class Repository:
+    """Synchronous reads and writes on one connection.
+
+    Callers stay on the asyncio thread and do not await while a write is
+    in progress. The connection is not used from a worker thread.
+    """
+
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        """Store the open connection.
+
+        Args:
+            connection: Dashboard database. The caller closes it.
+        """
+        self._connection = connection
+
+    def migrate(self) -> None:
+        """Create version 1, then advance to the yard tables.
+
+        Raises:
+            RuntimeError: The file is newer than this process understands.
+        """
+        row = self._connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schema_version'"
+        ).fetchone()
+        if row is None:
+            self._connection.executescript(_SCHEMA)
+            self._connection.execute("INSERT INTO schema_version (version) VALUES (1)")
+            self._connection.commit()
+        version_row = self._connection.execute("SELECT version FROM schema_version").fetchone()
+        if version_row is None:
+            raise RuntimeError("unsupported schema version: None")
+        version = int(version_row["version"])
+        if version > 2:
+            raise RuntimeError(f"unsupported schema version: {version}")
+        if version < 2:
+            migrate_to_2(self._connection)
+
+    def seed_controllers_if_empty(self, prefixes: tuple[str, ...] | list[str], now: datetime) -> None:
+        """Copy config prefixes into an empty controller table.
+
+        Args:
+            prefixes: Prefixes from the config file.
+            now: Creation time.
+        """
+        existing = self.controllers()
+        if existing:
+            return
+        for prefix in prefixes:
+            self._connection.execute(
+                "INSERT INTO controller (prefix, created_at) VALUES (?, ?)",
+                (prefix, _millis(now)),
+            )
+        self._connection.commit()
+
+    def controllers(self) -> list[str]:
+        """Return registered prefixes in insertion order.
+
+        Returns:
+            Prefix strings.
+        """
+        rows = self._connection.execute(
+            "SELECT prefix FROM controller ORDER BY created_at, prefix"
+        ).fetchall()
+        return [str(row["prefix"]) for row in rows]
+
+    def add_controller(self, prefix: str, now: datetime) -> bool:
+        """Insert a prefix.
+
+        Args:
+            prefix: Controller topic prefix.
+            now: Creation time.
+
+        Returns:
+            False when the prefix is already registered. True when inserted.
+        """
+        try:
+            self._connection.execute(
+                "INSERT INTO controller (prefix, created_at) VALUES (?, ?)",
+                (prefix, _millis(now)),
+            )
+        except sqlite3.IntegrityError:
+            self._connection.rollback()
+            return False
+        self._connection.commit()
+        return True
+
+    def delete_controller(self, prefix: str) -> bool:
+        """Delete a prefix and the rows that belong to it.
+
+        Args:
+            prefix: Controller topic prefix.
+
+        Returns:
+            False when the prefix was not registered.
+        """
+        cursor = self._connection.execute(
+            "DELETE FROM controller WHERE prefix = ?",
+            (prefix,),
+        )
+        self._connection.commit()
+        return cursor.rowcount > 0
+
+    def operator_hash(self) -> str | None:
+        """Return the operator password hash.
+
+        Returns:
+            The hash, or None when setup has not been completed.
+        """
+        row = self._connection.execute("SELECT password_hash FROM operator WHERE id = 1").fetchone()
+        if row is None:
+            return None
+        return str(row["password_hash"])
+
+    def insert_operator(self, password_hash: str, now: datetime) -> None:
+        """Insert the single operator row.
+
+        Args:
+            password_hash: argon2id hash.
+            now: Creation time.
+
+        Raises:
+            sqlite3.IntegrityError: An operator row already exists.
+        """
+        self._connection.execute(
+            "INSERT INTO operator (id, password_hash, created_at) VALUES (1, ?, ?)",
+            (password_hash, _millis(now)),
+        )
+        self._connection.commit()
+
+    def delete_operator(self) -> None:
+        """Delete the operator and every session."""
+        self._connection.execute("DELETE FROM session")
+        self._connection.execute("DELETE FROM operator")
+        self._connection.commit()
+
+    def insert_session(self, token_hash: str, created_at: datetime, expires_at: datetime) -> None:
+        """Store a session token hash.
+
+        Args:
+            token_hash: SHA-256 hex of the cookie value.
+            created_at: When the session started.
+            expires_at: When the cookie stops being accepted.
+        """
+        self._connection.execute(
+            "INSERT INTO session (token_hash, created_at, expires_at) VALUES (?, ?, ?)",
+            (token_hash, _millis(created_at), _millis(expires_at)),
+        )
+        self._connection.commit()
+
+    def delete_session(self, token_hash: str) -> None:
+        """Delete one session.
+
+        Args:
+            token_hash: SHA-256 hex of the cookie value.
+        """
+        self._connection.execute("DELETE FROM session WHERE token_hash = ?", (token_hash,))
+        self._connection.commit()
+
+    def session_expires_at(self, token_hash: str) -> datetime | None:
+        """Return when a session expires.
+
+        Args:
+            token_hash: SHA-256 hex of the cookie value.
+
+        Returns:
+            The expiry, or None when the row is absent.
+        """
+        row = self._connection.execute(
+            "SELECT expires_at FROM session WHERE token_hash = ?",
+            (token_hash,),
+        ).fetchone()
+        if row is None:
+            return None
+        return _from_millis(int(row["expires_at"]))
+
+    def save_slot(
+        self,
+        prefix: str,
+        slot: int,
+        state: str,
+        kind: str | None,
+        address: int | None,
+        type_id: int | None,
+        reason: str | None,
+        received_at: datetime | None,
+    ) -> None:
+        """Overwrite one slot cache row.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            state: Slot state.
+            kind: Module kind.
+            address: I2C address.
+            type_id: Unsupported type.
+            reason: Fault reason.
+            received_at: When the line was handled.
+        """
+        self._connection.execute(
+            """
+            INSERT INTO slot_cache (
+                prefix, slot, state, kind, address, type_id, reason, received_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (prefix, slot) DO UPDATE SET
+                state = excluded.state,
+                kind = excluded.kind,
+                address = excluded.address,
+                type_id = excluded.type_id,
+                reason = excluded.reason,
+                received_at = excluded.received_at
+            """,
+            (
+                prefix,
+                slot,
+                state,
+                kind,
+                address,
+                type_id,
+                reason,
+                None if received_at is None else _millis(received_at),
+            ),
+        )
+        self._connection.commit()
+
+    def save_channel(
+        self,
+        prefix: str,
+        slot: int,
+        kind: str,
+        channel: int | None,
+        payload: str,
+        received_at: datetime,
+    ) -> None:
+        """Overwrite one channel cache row.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            kind: Channel kind.
+            channel: Channel index. None is stored as 0 for a pump.
+            payload: Canonical text.
+            received_at: When the payload was handled.
+        """
+        stored_channel = 0 if channel is None else channel
+        self._connection.execute(
+            """
+            INSERT INTO channel_cache (prefix, slot, kind, channel, payload, received_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT (prefix, slot, kind, channel) DO UPDATE SET
+                payload = excluded.payload,
+                received_at = excluded.received_at
+            """,
+            (prefix, slot, kind, stored_channel, payload, _millis(received_at)),
+        )
+        self._connection.commit()
+
+    def load_slots(self) -> list[SlotRow]:
+        """Return every cached slot line.
+
+        Returns:
+            Slot rows.
+        """
+        rows = self._connection.execute(
+            """
+            SELECT prefix, slot, state, kind, address, type_id, reason, received_at
+            FROM slot_cache
+            """
+        ).fetchall()
+        return [
+            SlotRow(
+                prefix=str(row["prefix"]),
+                slot=int(row["slot"]),
+                state=str(row["state"]),
+                kind=None if row["kind"] is None else str(row["kind"]),
+                address=None if row["address"] is None else int(row["address"]),
+                type_id=None if row["type_id"] is None else int(row["type_id"]),
+                reason=None if row["reason"] is None else str(row["reason"]),
+                received_at=None if row["received_at"] is None else _from_millis(int(row["received_at"])),
+            )
+            for row in rows
+        ]
+
+    def load_channels(self) -> list[ChannelRow]:
+        """Return every cached channel payload.
+
+        Returns:
+            Channel rows. A pump uses channel None.
+        """
+        rows = self._connection.execute(
+            """
+            SELECT prefix, slot, kind, channel, payload, received_at
+            FROM channel_cache
+            """
+        ).fetchall()
+        loaded: list[ChannelRow] = []
+        for row in rows:
+            kind = str(row["kind"])
+            channel = int(row["channel"])
+            loaded.append(
+                ChannelRow(
+                    prefix=str(row["prefix"]),
+                    slot=int(row["slot"]),
+                    kind=kind,
+                    channel=None if kind == "pump" else channel,
+                    payload=str(row["payload"]),
+                    received_at=_from_millis(int(row["received_at"])),
+                )
+            )
+        return loaded
+
+    def save_solenoid(
+        self,
+        prefix: str,
+        slot: int,
+        channel: int,
+        on: bool,
+        manual_hold: bool,
+        updated_at: datetime,
+    ) -> None:
+        """Overwrite one solenoid desired row.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            channel: Solenoid index.
+            on: Stored bit.
+            manual_hold: Whether a hold is set.
+            updated_at: When the row was written.
+        """
+        self._connection.execute(
+            """
+            INSERT INTO desired_solenoid (
+                prefix, slot, channel, "on", manual_hold, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT (prefix, slot, channel) DO UPDATE SET
+                "on" = excluded."on",
+                manual_hold = excluded.manual_hold,
+                updated_at = excluded.updated_at
+            """,
+            (prefix, slot, channel, int(on), int(manual_hold), _millis(updated_at)),
+        )
+        self._connection.commit()
+
+    def save_pump(
+        self,
+        prefix: str,
+        slot: int,
+        on: bool,
+        manual_hold: bool,
+        suppress_auto_on: bool,
+        updated_at: datetime,
+    ) -> None:
+        """Overwrite one pump desired row.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            on: Stored bit.
+            manual_hold: Whether a hold is set.
+            suppress_auto_on: Post-reset latch.
+            updated_at: When the row was written.
+        """
+        self._connection.execute(
+            """
+            INSERT INTO desired_pump (
+                prefix, slot, "on", manual_hold, suppress_auto_on, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT (prefix, slot) DO UPDATE SET
+                "on" = excluded."on",
+                manual_hold = excluded.manual_hold,
+                suppress_auto_on = excluded.suppress_auto_on,
+                updated_at = excluded.updated_at
+            """,
+            (prefix, slot, int(on), int(manual_hold), int(suppress_auto_on), _millis(updated_at)),
+        )
+        self._connection.commit()
+
+    def load_solenoids(self) -> list[SolenoidDesiredRow]:
+        """Return every solenoid desired row.
+
+        Returns:
+            Desired rows.
+        """
+        rows = self._connection.execute(
+            """
+            SELECT prefix, slot, channel, "on", manual_hold, updated_at
+            FROM desired_solenoid
+            """
+        ).fetchall()
+        return [
+            SolenoidDesiredRow(
+                prefix=str(row["prefix"]),
+                slot=int(row["slot"]),
+                channel=int(row["channel"]),
+                on=bool(row["on"]),
+                manual_hold=bool(row["manual_hold"]),
+                updated_at=_from_millis(int(row["updated_at"])),
+            )
+            for row in rows
+        ]
+
+    def load_pumps(self) -> list[PumpDesiredRow]:
+        """Return every pump desired row.
+
+        Returns:
+            Desired rows.
+        """
+        rows = self._connection.execute(
+            """
+            SELECT prefix, slot, "on", manual_hold, suppress_auto_on, updated_at
+            FROM desired_pump
+            """
+        ).fetchall()
+        return [
+            PumpDesiredRow(
+                prefix=str(row["prefix"]),
+                slot=int(row["slot"]),
+                on=bool(row["on"]),
+                manual_hold=bool(row["manual_hold"]),
+                suppress_auto_on=bool(row["suppress_auto_on"]),
+                updated_at=_from_millis(int(row["updated_at"])),
+            )
+            for row in rows
+        ]
+
+    def load_layout(self) -> YardLayout:
+        """Return the stored yard.
+
+        Returns:
+            The layout. The revision column is authoritative.
+
+        Raises:
+            RuntimeError: The yard row is missing.
+        """
+        row = self._connection.execute(
+            "SELECT revision, document FROM layout WHERE id = 1"
+        ).fetchone()
+        if row is None:
+            raise RuntimeError("layout is missing")
+        return layout_from_document(
+            {"revision": int(row["revision"]), "objects": json.loads(str(row["document"]))}
+        )
+
+    def load_bindings(self) -> tuple[int, list[Binding]]:
+        """Return the binding revision and every row.
+
+        Returns:
+            The shared revision and the rows in object-id order.
+        """
+        revision_row = self._connection.execute(
+            "SELECT revision FROM binding_set WHERE id = 1"
+        ).fetchone()
+        if revision_row is None:
+            raise RuntimeError("binding set is missing")
+        rows = self._connection.execute(
+            """
+            SELECT object_id, prefix, slot, channel, kind
+            FROM binding
+            ORDER BY object_id
+            """
+        ).fetchall()
+        items = [
+            Binding(
+                object_id=str(row["object_id"]),
+                prefix=str(row["prefix"]),
+                slot=None if row["slot"] is None else int(row["slot"]),
+                channel=None if row["channel"] is None else int(row["channel"]),
+                kind=str(row["kind"]),
+            )
+            for row in rows
+        ]
+        return int(revision_row["revision"]), items
+
+    def prefix_is_bound(self, prefix: str) -> bool:
+        """Report whether any binding still names a prefix.
+
+        Args:
+            prefix: Controller topic prefix.
+
+        Returns:
+            True when a row remains.
+        """
+        row = self._connection.execute(
+            "SELECT 1 FROM binding WHERE prefix = ? LIMIT 1",
+            (prefix,),
+        ).fetchone()
+        return row is not None
+
+    def replace_bindings(
+        self,
+        expected_revision: int,
+        items: Sequence[Binding],
+        solenoids: Sequence[SolenoidDesiredRow],
+        pumps: Sequence[PumpDesiredRow],
+    ) -> bool:
+        """Store a binding set and the channels it turned off.
+
+        Args:
+            expected_revision: Revision the client loaded.
+            items: The whole proposed set.
+            solenoids: Solenoid rows to upsert in the same transaction.
+            pumps: Pump rows to upsert in the same transaction.
+
+        Returns:
+            False when ``expected_revision`` is stale. True after the
+            commit. The stored revision becomes ``expected_revision + 1``.
+        """
+        current = self._connection.execute(
+            "SELECT revision FROM binding_set WHERE id = 1"
+        ).fetchone()
+        if current is None or int(current["revision"]) != expected_revision:
+            return False
+        self._connection.execute("DELETE FROM binding")
+        self._connection.executemany(
+            """
+            INSERT INTO binding (object_id, prefix, slot, channel, kind)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            [
+                (item.object_id, item.prefix, item.slot, item.channel, item.kind)
+                for item in items
+            ],
+        )
+        self._write_desired(solenoids, pumps)
+        self._connection.execute(
+            "UPDATE binding_set SET revision = ? WHERE id = 1",
+            (expected_revision + 1,),
+        )
+        self._connection.commit()
+        return True
+
+    def replace_layout(
+        self,
+        expected_revision: int,
+        layout: YardLayout,
+        drop_object_ids: Sequence[str],
+        solenoids: Sequence[SolenoidDesiredRow],
+        pumps: Sequence[PumpDesiredRow],
+    ) -> bool:
+        """Store a yard and drop bindings for objects it removed.
+
+        Args:
+            expected_revision: Layout revision the client loaded.
+            layout: Snapped document. Its revision is the next integer.
+            drop_object_ids: Object ids present before and absent now.
+            solenoids: Solenoid rows to upsert when a binding is dropped.
+            pumps: Pump rows to upsert when a binding is dropped.
+
+        Returns:
+            False when ``expected_revision`` is stale. True after the
+            commit. A dropped binding increments the binding revision in
+            the same transaction. An unbound delete does not.
+        """
+        current = self._connection.execute(
+            "SELECT revision FROM layout WHERE id = 1"
+        ).fetchone()
+        if current is None or int(current["revision"]) != expected_revision:
+            return False
+        document = layout_document(layout)
+        self._connection.execute(
+            "UPDATE layout SET revision = ?, document = ? WHERE id = 1",
+            (layout.revision, json.dumps(document["objects"])),
+        )
+        dropped = False
+        for object_id in drop_object_ids:
+            row = self._connection.execute(
+                "SELECT 1 FROM binding WHERE object_id = ?",
+                (object_id,),
+            ).fetchone()
+            if row is None:
+                continue
+            self._connection.execute(
+                "DELETE FROM binding WHERE object_id = ?",
+                (object_id,),
+            )
+            dropped = True
+        if dropped:
+            self._write_desired(solenoids, pumps)
+            self._connection.execute(
+                "UPDATE binding_set SET revision = revision + 1 WHERE id = 1"
+            )
+        self._connection.commit()
+        return True
+
+    def _write_desired(
+        self,
+        solenoids: Sequence[SolenoidDesiredRow],
+        pumps: Sequence[PumpDesiredRow],
+    ) -> None:
+        """Upsert desired rows inside the open transaction.
+
+        Args:
+            solenoids: Solenoid rows to store.
+            pumps: Pump rows to store.
+
+        Returns:
+            None. The caller commits.
+        """
+        for row in solenoids:
+            self._connection.execute(
+                """
+                INSERT INTO desired_solenoid (
+                    prefix, slot, channel, "on", manual_hold, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT (prefix, slot, channel) DO UPDATE SET
+                    "on" = excluded."on",
+                    manual_hold = excluded.manual_hold,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    row.prefix,
+                    row.slot,
+                    row.channel,
+                    int(row.on),
+                    int(row.manual_hold),
+                    _millis(row.updated_at),
+                ),
+            )
+        for row in pumps:
+            self._connection.execute(
+                """
+                INSERT INTO desired_pump (
+                    prefix, slot, "on", manual_hold, suppress_auto_on, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT (prefix, slot) DO UPDATE SET
+                    "on" = excluded."on",
+                    manual_hold = excluded.manual_hold,
+                    suppress_auto_on = excluded.suppress_auto_on,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    row.prefix,
+                    row.slot,
+                    int(row.on),
+                    int(row.manual_hold),
+                    int(row.suppress_auto_on),
+                    _millis(row.updated_at),
+                ),
+            )
+
+
+def _millis(instant: datetime) -> int:
+    """Convert an instant to unix milliseconds.
+
+    Args:
+        instant: Aware datetime.
+
+    Returns:
+        Whole milliseconds since the epoch.
+    """
+    return int(instant.timestamp() * 1000)
+
+
+def _from_millis(value: int) -> datetime:
+    """Convert unix milliseconds to an aware UTC instant.
+
+    Args:
+        value: Whole milliseconds since the epoch.
+
+    Returns:
+        An aware UTC datetime.
+    """
+    return datetime.fromtimestamp(value / 1000, tz=timezone.utc)

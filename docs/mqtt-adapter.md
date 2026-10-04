@@ -1,0 +1,13 @@
+# MQTT adapter
+
+The session subscribes to status and publishes commands. It never subscribes to `#`, and it never publishes a retained command.
+
+`subscription_topics` in `domain/subscriptions.py` returns `<prefix>/slot/#` for each prefix in the config. That filter covers slot lines and channel topics. It does not cover `P/pump`, `P/solenoids`, or `P/sensor/read`, and it is never the broker-wide `#`. An illegal prefix (slash, space, `+`, or `#`) raises `ValueError` when the config is loaded.
+
+`mqtt_adapter/subscribe.py` calls `subscribe` on the client for those filters at QoS 0. `mqtt_adapter/session.py` is the reconnect loop, on its own thread, and it also publishes. Command messages are QoS 1 and retain false, on `P/solenoids`, `P/solenoids/connected`, and `P/pump`. The connected-query payload is the slot number. It asks for the inventory and is not a desired-state mask. The HTTP side queues them; the MQTT thread writes them. Adding a prefix subscribes to `P/slot/#`. Removing one unsubscribes. Shutdown closes the socket and does not publish.
+
+Uvicorn on Windows runs a proactor loop, and that loop cannot register the socket writers paho-mqtt uses (`remove_writer` raises `NotImplementedError`). The MQTT thread uses a selector loop instead, then hands each message to the server loop. It is imported only when the process starts MQTT, so the tests do not open a broker. Inbound bytes are decoded as UTF-8 and handed to `app.state.ingest`. A decode failure is dropped. After each connect the HTTP side publishes one heartbeat of the stored desired state. A solenoid slot whose output count is not confirmed yet is left out of that heartbeat.
+
+Tests: `test_subscription_topics_are_per_prefix_and_never_hash` and `test_subscribe_status_never_publishes_and_never_uses_hash`.
+
+Session behaviour beyond subscribe is specified in `docs/DESIGN.md` under "Runtime lifecycle" and "Topic prefix and registration".
