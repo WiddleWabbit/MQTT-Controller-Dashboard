@@ -24,8 +24,10 @@ from watering_dashboard.domain.codec import (
 )
 from watering_dashboard.domain.bindings import pump_kind_conflicts, solenoid_kind_conflicts
 from watering_dashboard.domain.yard import YardLayout
-from watering_dashboard.domain.desired import DesiredState
+from watering_dashboard.command_service import CommandOutcome
+from watering_dashboard.domain.desired import ChannelId, DesiredState
 from watering_dashboard.domain.live import LiveState
+from watering_dashboard.domain.schedule import Site, active_ids, idle_runtime, persisted_key
 from watering_dashboard.domain.repeater import (
     Discovery,
     inventory_queries_due,
@@ -36,6 +38,7 @@ from watering_dashboard.domain.repeater import (
 from watering_dashboard.domain.subscriptions import matching_prefix
 from watering_dashboard.persistence.database import connect
 from watering_dashboard.persistence.repository import Repository
+from watering_dashboard.schedule_service import advance_plan, due_outbounds, release_one
 from watering_dashboard.snapshot import compose_snapshot
 from watering_dashboard.write_routes import install_write_routes
 
@@ -195,6 +198,13 @@ def create_app(
     loop_box: dict[str, asyncio.AbstractEventLoop] = {}
     repo_box: dict[str, Repository | None] = {"repo": None}
     yard_box: dict[str, object] = {"layout": None, "revision": 0, "items": []}
+    plan_box: dict[str, object] = {
+        "schedules": [],
+        "runtime": {},
+        "site": Site(),
+        "retiring": set(),
+        "active": [],
+    }
 
     def refresh_yard() -> None:
         """Copy the yard out of SQLite for the live document.
@@ -218,6 +228,7 @@ def create_app(
         """
         layout = yard_box.get("layout")
         items = yard_box.get("items")
+        active = plan_box.get("active")
         return compose_snapshot(
             cache,
             desired,
@@ -226,6 +237,7 @@ def create_app(
             connection.get(),
             layout if isinstance(layout, YardLayout) else None,
             items if isinstance(items, list) else [],
+            active if isinstance(active, list) else [],
         )
 
     app = build_api(cache, now, connection.get, hub, document)
@@ -260,8 +272,167 @@ def create_app(
         if outbounds:
             publisher.submit(outbounds)
 
+    def _binding_items() -> list:
+        """Return the binding rows kept in memory.
+
+        Returns:
+            Binding rows. Empty before the yard is loaded.
+        """
+        stored = yard_box.get("items")
+        return stored if isinstance(stored, list) else []
+
+    def _persist_changed(changed: tuple[ChannelId, ...] | list[ChannelId]) -> None:
+        """Write desired rows that a tick changed.
+
+        Args:
+            changed: Channels whose stored bit changed.
+        """
+        repository = repo_box.get("repo")
+        if repository is None:
+            return
+        for channel in changed:
+            if channel.kind == "solenoid" and channel.channel is not None:
+                row = desired.solenoid_row(channel.prefix, channel.slot, channel.channel)
+                if row is None:
+                    continue
+                repository.save_solenoid(
+                    channel.prefix,
+                    channel.slot,
+                    channel.channel,
+                    row.on,
+                    row.manual_hold,
+                    row.updated_at,
+                )
+            elif channel.kind == "pump":
+                row = desired.pump_row(channel.prefix, channel.slot)
+                if row is None:
+                    continue
+                repository.save_pump(
+                    channel.prefix,
+                    channel.slot,
+                    row.on,
+                    row.manual_hold,
+                    row.suppress_auto_on,
+                    row.updated_at,
+                )
+
+    def advance(at: datetime, synthesize: bool = False) -> None:
+        """Tick schedules, persist changes, and publish only what changed.
+
+        Args:
+            at: Timezone-aware UTC instant.
+            synthesize: True before the first publish of an MQTT session.
+        """
+        repository = repo_box.get("repo")
+        if repository is None:
+            return
+        items = _binding_items()
+        before = due_outbounds(discovery, desired, items, at)
+        previous = dict(plan_box["runtime"])  # type: ignore[arg-type]
+        schedules = plan_box["schedules"]
+        advanced = advance_plan(
+            schedules if isinstance(schedules, list) else [],
+            previous,
+            desired,
+            cache,
+            discovery,
+            items,
+            plan_box["site"] if isinstance(plan_box["site"], Site) else Site(),
+            at,
+            synthesize=synthesize,
+        )
+        plan_box["runtime"] = advanced.result.runtime
+        plan_box["active"] = active_ids(advanced.result.runtime)
+        _persist_changed(advanced.changed)
+        changed_runtime = False
+        for schedule in schedules if isinstance(schedules, list) else []:
+            row = advanced.result.runtime.get(schedule.id)
+            if row is None:
+                continue
+            prior = previous.get(schedule.id, idle_runtime())
+            if persisted_key(row) != persisted_key(prior):
+                repository.save_runtime(schedule.id, row)
+                changed_runtime = True
+        for warning in advanced.result.warnings:
+            _LOG.warning("%s", warning)
+        retiring = plan_box["retiring"]
+        removed = False
+        if isinstance(retiring, set):
+            for schedule_id in list(retiring):
+                row = advanced.result.runtime.get(schedule_id)
+                if row is None or row.phase == "idle":
+                    repository.delete_schedule(str(schedule_id))
+                    retiring.discard(schedule_id)
+                    removed = True
+            if removed:
+                plan_box["schedules"] = repository.list_schedules()
+                known = {schedule.id for schedule in plan_box["schedules"]}  # type: ignore[attr-defined]
+                plan_box["runtime"] = {
+                    schedule_id: row
+                    for schedule_id, row in advanced.result.runtime.items()
+                    if schedule_id in known
+                }
+                plan_box["active"] = active_ids(plan_box["runtime"])  # type: ignore[arg-type]
+        after = due_outbounds(discovery, desired, items, at)
+        seen = {(item.topic, item.payload) for item in before}
+        fresh = [item for item in after if (item.topic, item.payload) not in seen]
+        if fresh:
+            publisher.submit(fresh)
+        if fresh or changed_runtime or removed or active_ids(previous) != plan_box["active"]:
+            hub.notify()
+
+    def reapply(channel: ChannelId) -> CommandOutcome:
+        """Clear one hold and return the publish for that control.
+
+        Args:
+            channel: Zone solenoid or pump.
+
+        Returns:
+            204 and the mask or heartbeat, or 202 when it cannot be formed.
+            A zone release does not include a pump topic.
+        """
+        items = _binding_items()
+        schedules = plan_box["schedules"]
+        runtime = plan_box["runtime"]
+        refreshed, _changed = release_one(
+            channel,
+            schedules if isinstance(schedules, list) else [],
+            runtime if isinstance(runtime, dict) else {},
+            desired,
+            cache,
+            discovery,
+            items,
+            plan_box["site"] if isinstance(plan_box["site"], Site) else Site(),
+            now(),
+        )
+        plan_box["runtime"] = refreshed
+        if channel.kind == "solenoid":
+            masks = [
+                item
+                for item in due_outbounds(discovery, desired, items, now())
+                if item.topic == f"{channel.prefix}/solenoids"
+                and item.payload.startswith(f"{channel.slot} ")
+            ]
+            if not masks:
+                return CommandOutcome(202, {"pending_hardware": True}, ())
+            return CommandOutcome(204, None, tuple(masks))
+        online = {slot for slot in discovery.online_pumps()}
+        if (channel.prefix, channel.slot) not in online:
+            return CommandOutcome(202, {"pending_hardware": True}, ())
+        beats = [
+            item
+            for item in due_outbounds(discovery, desired, items, now())
+            if item.topic == f"{channel.prefix}/pump"
+            and item.payload.startswith(f"{channel.slot} ")
+        ]
+        if not beats:
+            return CommandOutcome(202, {"pending_hardware": True}, ())
+        return CommandOutcome(204, None, tuple(beats))
+
     def on_session_connected() -> None:
-        """Publish inventory queries and the startup heartbeat."""
+        """Tick before the first publish of this MQTT session."""
+        discovery.begin_session()
+        advance(now(), synthesize=True)
         publish_inventory()
         publish_periodic()
 
@@ -272,23 +443,32 @@ def create_app(
             return
         loop.call_soon_threadsafe(on_session_connected)
 
-    def ingest(topic: str, payload: str, received_at: datetime | None = None) -> None:
+    def ingest(
+        topic: str,
+        payload: str,
+        received_at: datetime | None = None,
+        *,
+        retained: bool = False,
+    ) -> None:
         """Apply one message, store it, and wake open sockets.
 
         Args:
             topic: Full MQTT topic.
             payload: Raw payload text.
             received_at: When the message was handled. Defaults to the clock.
+            retained: True when this delivery is a retained broker message.
+                The first retained delivery does not start a pump.
         """
         when = now() if received_at is None else received_at
 
         def _apply() -> None:
             changed = cache.apply(topic, payload, when)
-            discovery.observe(topic, payload, when)
+            discovery.observe(topic, payload, when, retained=retained)
             repository = repo_box.get("repo")
             if changed and repository is not None:
                 _persist_status(repository, cache.prefixes(), topic, payload, when)
             if changed:
+                advance(when)
                 hub.notify()
 
         loop = loop_box.get("loop")
@@ -308,6 +488,7 @@ def create_app(
     app.state.publisher = recorder
     app.state.desired = desired
     app.state.discovery = discovery
+    app.state.plan = plan_box
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -330,6 +511,10 @@ def create_app(
         accounts.arm_setup()
         repo_box["repo"] = repository
         refresh_yard()
+        plan_box["schedules"] = repository.list_schedules()
+        plan_box["runtime"] = repository.load_runtime()
+        plan_box["site"] = repository.load_site()
+        plan_box["active"] = active_ids(plan_box["runtime"])  # type: ignore[arg-type]
         app.state.accounts = accounts
         app.state.refresh_yard = refresh_yard
         install_write_routes(
@@ -345,6 +530,7 @@ def create_app(
             now,
             config.cookie_secure,
             hub.notify,
+            reapply,
         )
         from watering_dashboard.yard_routes import install_yard_routes
 
@@ -357,6 +543,16 @@ def create_app(
             publisher,
             now,
             document,
+            hub.notify,
+        )
+        from watering_dashboard.schedule_routes import install_schedule_routes
+
+        install_schedule_routes(
+            app,
+            accounts,
+            repository,
+            now,
+            lambda at: advance(at, False),
             hub.notify,
         )
         from watering_dashboard.mqtt_adapter.session import MqttWatchThread
@@ -378,6 +574,7 @@ def create_app(
             async def _beat() -> None:
                 while True:
                     await asyncio.sleep(1)
+                    advance(now())
                     publish_inventory()
                     publish_periodic()
 

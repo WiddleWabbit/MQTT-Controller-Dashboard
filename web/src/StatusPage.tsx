@@ -145,7 +145,7 @@ export function StatusPage(props: {
                           {bindingConflict(slot, bindings, channel) ? (
                             <span className="warn">This link does not match the module in the slot.</span>
                           ) : null}
-                          {controls(channel, cutoff, authenticated, onCommand)}
+                          {controls(channel, cutoff, authenticated, onCommand, wanted?.manual_hold === true)}
                         </li>
                       );
                     })}
@@ -167,6 +167,7 @@ export function StatusPage(props: {
  * @param cutoff - True when this solenoid slot must not be published.
  * @param authenticated - Whether command buttons are shown.
  * @param onCommand - Posts the command.
+ * @param manualHold - When true, Return to schedule is shown for this control.
  * @returns Buttons, or null.
  */
 function controls(
@@ -174,6 +175,7 @@ function controls(
   cutoff: boolean,
   authenticated: boolean,
   onCommand: CommandSender | undefined,
+  manualHold: boolean,
 ): ReactNode {
   if (!authenticated || onCommand === undefined) {
     return null;
@@ -188,6 +190,11 @@ function controls(
         <button type="button" onClick={() => onCommand(`/api/zones/${id}/command`, zoneCommandBody("off"))}>
           Off
         </button>
+        {manualHold ? (
+          <button type="button" onClick={() => onCommand(`/api/zones/${id}/command`, zoneCommandBody("schedule"))}>
+            Return to schedule
+          </button>
+        ) : null}
       </span>
     );
   }
@@ -211,6 +218,11 @@ function controls(
             }}
           >
             Reset
+          </button>
+        ) : null}
+        {manualHold ? (
+          <button type="button" onClick={() => onCommand(`/api/pumps/${id}/command`, pumpCommandBody("schedule"))}>
+            Return to schedule
           </button>
         ) : null}
       </span>

@@ -26,12 +26,13 @@ def compose_snapshot(
     mqtt_connected: bool,
     layout: YardLayout | None = None,
     bindings: Sequence[Binding] = (),
+    active_schedule_ids: Sequence[str] = (),
 ) -> dict:
     """Build the document ``GET /api/live`` and the WebSocket send.
 
     Args:
         live: Reported slots and channels.
-        desired: Manual holds.
+        desired: Desired bits, including schedule-on rows.
         discovery: Poll cycles. An online solenoid that would not be
             published is ``cutoff_unprotected``.
         now: Instant used for the stale predicate. It does not confirm
@@ -39,13 +40,15 @@ def compose_snapshot(
         mqtt_connected: Whether the MQTT session is up.
         layout: Stored yard. None before the database is open.
         bindings: Binding rows used to attach a tank to a sensor.
+        active_schedule_ids: Schedules whose phase is starting, running,
+            or stopping.
 
     Returns:
-        The live document. ``active_schedule_ids`` stays empty until the
-        schedule slice. ``levels`` is one row per tank.
+        The live document. ``levels`` is one row per tank.
     """
     document = live.snapshot(now, mqtt_connected)
     document["desired"] = desired.snapshot_rows()
+    document["active_schedule_ids"] = list(active_schedule_ids)
     conflicts = set()
     masks = solenoid_masks_due(discovery, desired.solenoid_bits(), conflicts, now)
     document["cutoff_unprotected"] = cutoff_unprotected(discovery, masks)

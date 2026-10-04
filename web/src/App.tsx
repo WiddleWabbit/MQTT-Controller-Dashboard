@@ -6,6 +6,8 @@ import { applySnapshot } from "./live/applySnapshot";
 import type { CommandSender } from "./StatusPage";
 import { StatusPage } from "./StatusPage";
 import type { WatchSnapshot } from "./live/types";
+import { SchedulesPage } from "./schedules/SchedulesPage";
+import type { ScheduleRequest, ScheduleRow, SiteSettings } from "./schedules/form";
 import { ObjectPage } from "./yard/ObjectPage";
 import { editModeAvailable } from "./yard/poses";
 import type { WalkType } from "./yard/walk";
@@ -19,7 +21,7 @@ import type { BindingItem, BindingSet, GridPoint, ObjectType, SceneObject, YardL
  * @returns The yard and the hardware page.
  */
 export function App() {
-  const [page, setPage] = useState<"yard" | "hardware" | WalkType>("yard");
+  const [page, setPage] = useState<"yard" | "hardware" | "schedules" | WalkType>("yard");
   const [focusId, setFocusId] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<WatchSnapshot | null>(null);
   const [layout, setLayout] = useState<YardLayout | null>(null);
@@ -32,6 +34,8 @@ export function App() {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<YardLayout | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [site, setSite] = useState<SiteSettings>({ timezone: "UTC", latitude: null, longitude: null });
+  const [schedules, setSchedules] = useState<ScheduleRow[]>([]);
 
   useEffect(() => {
     const read = () => setWidth(window.innerWidth);
@@ -70,13 +74,16 @@ export function App() {
     let cancelled = false;
     void fetch("/api/bootstrap", { credentials: "same-origin" })
       .then((response) => response.json())
-      .then((body: { layout: YardLayout; bindings: BindingSet; live: WatchSnapshot }) => {
+      .then((body: { layout: YardLayout; bindings: BindingSet; live: WatchSnapshot; site?: SiteSettings }) => {
         if (cancelled) {
           return;
         }
         setLayout(body.layout);
         setBindings(body.bindings);
         setSnapshot(body.live);
+        if (body.site !== undefined) {
+          setSite(body.site);
+        }
         setReady(true);
       })
       .catch(() => {
@@ -111,6 +118,28 @@ export function App() {
       socket?.close();
     };
   }, [ready]);
+
+  useEffect(() => {
+    if (page !== "schedules") {
+      return;
+    }
+    let cancelled = false;
+    void fetch("/api/schedules", { credentials: "same-origin" })
+      .then((response) => response.json())
+      .then((body: { schedules?: ScheduleRow[] }) => {
+        if (!cancelled) {
+          setSchedules(body.schedules ?? []);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setNotice("Schedules could not be loaded.");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [page, snapshot]);
 
   const onCommand: CommandSender = (path, body) => {
     void fetch(path, {
@@ -150,10 +179,18 @@ export function App() {
     }).then(async (response) => {
       if (response.status === 204) {
         const fresh = await fetch("/api/bootstrap", { credentials: "same-origin" });
-        const body = (await fresh.json()) as { layout: YardLayout; bindings: BindingSet; live: WatchSnapshot };
+        const body = (await fresh.json()) as {
+          layout: YardLayout;
+          bindings: BindingSet;
+          live: WatchSnapshot;
+          site?: SiteSettings;
+        };
         setLayout(body.layout);
         setBindings(body.bindings);
         setSnapshot(body.live);
+        if (body.site !== undefined) {
+          setSite(body.site);
+        }
         setNotice("");
         return;
       }
@@ -183,10 +220,18 @@ export function App() {
     }).then(async (response) => {
       if (response.status === 204) {
         const fresh = await fetch("/api/bootstrap", { credentials: "same-origin" });
-        const body = (await fresh.json()) as { layout: YardLayout; bindings: BindingSet; live: WatchSnapshot };
+        const body = (await fresh.json()) as {
+          layout: YardLayout;
+          bindings: BindingSet;
+          live: WatchSnapshot;
+          site?: SiteSettings;
+        };
         setLayout(body.layout);
         setBindings(body.bindings);
         setSnapshot(body.live);
+        if (body.site !== undefined) {
+          setSite(body.site);
+        }
         if (closeEditor) {
           setDraft(null);
           setEditing(false);
@@ -195,7 +240,11 @@ export function App() {
         return;
       }
       if (response.status === 409) {
-        const body = (await response.json()) as { layout?: YardLayout };
+        const body = (await response.json()) as { error?: string; layout?: YardLayout };
+        if (body.error === "schedule_ref") {
+          setNotice("A schedule still uses a block you removed. Change that schedule before deleting the block.");
+          return;
+        }
         if (body.layout !== undefined) {
           setLayout(body.layout);
           if (closeEditor) {
@@ -287,6 +336,75 @@ export function App() {
       return { ...current, objects: current.objects.filter((object) => object.id !== id) };
     });
     setSelectedId((current) => (current === id ? null : current));
+  };
+
+  const reloadSchedules = () => {
+    void fetch("/api/schedules", { credentials: "same-origin" })
+      .then((response) => response.json())
+      .then((body: { schedules?: ScheduleRow[] }) => {
+        setSchedules(body.schedules ?? []);
+      })
+      .catch(() => {
+        setNotice("Schedules could not be loaded.");
+      });
+  };
+
+  const saveSchedule = (body: ScheduleRequest, id: string | null) => {
+    void fetch(id === null ? "/api/schedules" : `/api/schedules/${id}`, {
+      method: id === null ? "POST" : "PUT",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then((response) => {
+      if (response.status === 204) {
+        reloadSchedules();
+        setNotice("");
+        return;
+      }
+      if (response.status === 401) {
+        setAuthenticated(false);
+        setNotice("Log in to edit schedules.");
+        return;
+      }
+      setNotice("That schedule was not accepted.");
+    });
+  };
+
+  const deleteSchedule = (id: string) => {
+    void fetch(`/api/schedules/${id}`, { method: "DELETE", credentials: "same-origin" }).then((response) => {
+      if (response.status === 204) {
+        reloadSchedules();
+        setNotice("");
+        return;
+      }
+      if (response.status === 401) {
+        setAuthenticated(false);
+        setNotice("Log in to edit schedules.");
+        return;
+      }
+      setNotice("That schedule was not deleted.");
+    });
+  };
+
+  const saveTimezone = (timezone: string) => {
+    void fetch("/api/site", {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ timezone, latitude: site.latitude, longitude: site.longitude }),
+    }).then((response) => {
+      if (response.status === 204) {
+        setSite((current) => ({ ...current, timezone }));
+        setNotice("");
+        return;
+      }
+      if (response.status === 401) {
+        setAuthenticated(false);
+        setNotice("Log in to set the time zone.");
+        return;
+      }
+      setNotice("That time zone was not accepted.");
+    });
   };
 
   const yardReady = layout !== null && snapshot !== null && bindings !== null;
@@ -397,6 +515,13 @@ export function App() {
           >
             Hardware
           </button>
+          <button
+            type="button"
+            aria-current={page === "schedules" ? "page" : undefined}
+            onClick={() => setPage("schedules")}
+          >
+            Schedules
+          </button>
         </nav>
         <EditorFrame widthPx={width} authenticated={authenticated}>
           {!editing ? (
@@ -500,6 +625,20 @@ export function App() {
             objects={layout?.objects ?? []}
             bindings={bindings?.items ?? []}
             onBind={saveBindings}
+          />
+        </div>
+      ) : null}
+      {page === "schedules" ? (
+        <div className="sheet">
+          <SchedulesPage
+            schedules={schedules}
+            site={site}
+            objects={layout?.objects ?? []}
+            authenticated={authenticated}
+            notice={notice}
+            onSave={saveSchedule}
+            onDelete={deleteSchedule}
+            onSite={saveTimezone}
           />
         </div>
       ) : null}

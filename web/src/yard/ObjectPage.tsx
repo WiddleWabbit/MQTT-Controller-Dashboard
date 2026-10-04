@@ -78,6 +78,7 @@ function ObjectBody(props: {
   const { object } = props;
   const channel = reportedFor(object, props.binding, props.reported);
   const wanted = wantedState(object, props.binding, props.desired);
+  const manualHold = held(object, props.binding, props.desired);
   return (
     <div className="inspector">
       {props.authenticated && props.onSave !== undefined ? (
@@ -92,7 +93,7 @@ function ObjectBody(props: {
           {channel.stale ? ", stale" : ""}
         </p>
       ) : null}
-      {wanted !== null ? <p className="meta">Wanted {wanted}</p> : null}
+      {wanted !== null ? <p className="meta">Wanted {wanted}{manualHold ? ", held" : ""}</p> : null}
       {object.type === "controller" ? (
         <p className="meta">{props.binding === undefined ? "Not linked." : props.binding.prefix}</p>
       ) : null}
@@ -112,6 +113,7 @@ function ObjectBody(props: {
           binding={props.binding}
           channel={channel}
           authenticated={props.authenticated}
+          manualHold={manualHold}
           onCommand={props.onCommand}
         />
       )}
@@ -204,6 +206,7 @@ function Commands(props: {
   binding: BindingItem | undefined;
   channel: ReportedChannel | undefined;
   authenticated: boolean;
+  manualHold: boolean;
   onCommand?: CommandSender;
 }) {
   if (!props.authenticated || props.onCommand === undefined || props.binding === undefined) {
@@ -220,6 +223,11 @@ function Commands(props: {
         <button type="button" onClick={() => onCommand(`/api/zones/${id}/command`, zoneCommandBody("off"))}>
           Off
         </button>
+        {props.manualHold ? (
+          <button type="button" onClick={() => onCommand(`/api/zones/${id}/command`, zoneCommandBody("schedule"))}>
+            Return to schedule
+          </button>
+        ) : null}
       </span>
     );
   }
@@ -243,6 +251,11 @@ function Commands(props: {
             }}
           >
             Reset
+          </button>
+        ) : null}
+        {props.manualHold ? (
+          <button type="button" onClick={() => onCommand(`/api/pumps/${id}/command`, pumpCommandBody("schedule"))}>
+            Return to schedule
           </button>
         ) : null}
       </span>
@@ -276,18 +289,33 @@ function wantedState(
   binding: BindingItem | undefined,
   desired: DesiredBit[],
 ): string | null {
+  const row = desiredRow(object, binding, desired);
+  return row === undefined ? null : row.on ? "on" : "off";
+}
+
+function held(
+  object: SceneObject,
+  binding: BindingItem | undefined,
+  desired: DesiredBit[],
+): boolean {
+  return desiredRow(object, binding, desired)?.manual_hold === true;
+}
+
+function desiredRow(
+  object: SceneObject,
+  binding: BindingItem | undefined,
+  desired: DesiredBit[],
+): DesiredBit | undefined {
   if (binding === undefined || binding.slot === null) {
-    return null;
+    return undefined;
   }
   if (object.type === "zone" && binding.channel !== null) {
-    const row = desiredFor(desired, binding.prefix, binding.slot, "solenoid", binding.channel);
-    return row === undefined ? null : row.on ? "on" : "off";
+    return desiredFor(desired, binding.prefix, binding.slot, "solenoid", binding.channel);
   }
   if (object.type === "pump") {
-    const row = desiredFor(desired, binding.prefix, binding.slot, "pump", null);
-    return row === undefined ? null : row.on ? "on" : "off";
+    return desiredFor(desired, binding.prefix, binding.slot, "pump", null);
   }
-  return null;
+  return undefined;
 }
 
 function text(value: number | null | undefined): string {

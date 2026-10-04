@@ -162,6 +162,37 @@ button {
   color: var(--warn);
 }
 
+.banner {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fff4e5;
+}
+
+.schedule-list,
+.schedule-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  border: none;
+  margin: 0;
+  padding: 0;
+}
+
+.days label,
+.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+}
+
 .shell {
   height: 100%;
 }

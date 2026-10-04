@@ -289,7 +289,12 @@ async def _read(
         text = _payload_text(message.payload)
         if text is None:
             continue
-        ingest(str(message.topic), text, clock_now())
+        ingest(
+            str(message.topic),
+            text,
+            clock_now(),
+            retained=bool(getattr(message, "retain", False)),
+        )
 
 
 async def _write(client: aiomqtt.Client, commands: asyncio.Queue[_Publish | _Filter]) -> None:

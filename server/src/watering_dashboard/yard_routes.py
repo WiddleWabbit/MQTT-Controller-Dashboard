@@ -1,8 +1,8 @@
 """Yard reads, the layout editor save, and the binding dropdown write.
 
 A logged-in operator replaces the yard with ``PUT /api/layout`` and
-attaches a discovered channel with ``PUT /api/bindings``. Schedule
-references are checked by the schedule slice, not here.
+attaches a discovered channel with ``PUT /api/bindings``. Removing an
+object a schedule still names is 409 ``schedule_ref`` and writes nothing.
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ from watering_dashboard.domain.repeater import (
 from watering_dashboard.domain.yard import (
     RevisionConflict,
     YardLayout,
+    layout_delete_conflicts,
     layout_document,
     layout_from_document,
     save_layout,
@@ -94,10 +95,15 @@ def install_yard_routes(
             the site slice. The yard is the copy kept in memory.
         """
         layout, revision, items = _cached(app)
+        site = app.state.plan["site"]
         return {
             "layout": layout_document(layout),
             "bindings": binding_document(revision, items),
-            "site": {"timezone": "UTC", "latitude": None, "longitude": None},
+            "site": {
+                "timezone": site.timezone,
+                "latitude": site.latitude,
+                "longitude": site.longitude,
+            },
             "live": document(),
         }
 
@@ -179,7 +185,8 @@ def install_yard_routes(
             illegal. 401 when logged out. A removed zone or pump, or a
             block changed to a type that cannot keep its binding, drops
             that row and stores the channel off in the same transaction.
-            This route does not look at schedules.
+            Removing an object a schedule still names is 409
+            ``schedule_ref`` and does not write.
         """
         if not _authorized(request):
             return JSONResponse({"error": "unauthorized"}, status_code=401)
@@ -196,6 +203,17 @@ def install_yard_routes(
             return JSONResponse({"error": "bad_body"}, status_code=400)
         kept_ids = {item.id for item in saved.objects}
         removed = [item.id for item in current.objects if item.id not in kept_ids]
+        conflicts = layout_delete_conflicts(removed, repository.schedule_refs())
+        if conflicts:
+            schedule_ids: list[str] = []
+            for conflict in conflicts:
+                for schedule_id in conflict.schedule_ids:
+                    if schedule_id not in schedule_ids:
+                        schedule_ids.append(schedule_id)
+            return JSONResponse(
+                {"error": "schedule_ref", "schedule_ids": schedule_ids},
+                status_code=409,
+            )
         _binding_revision, previous = repository.load_bindings()
         saved_by_id = {item.id: item for item in saved.objects}
         kept = []

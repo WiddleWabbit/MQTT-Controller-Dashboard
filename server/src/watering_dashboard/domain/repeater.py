@@ -159,6 +159,8 @@ class Discovery:
         """
         self._prefixes = tuple(prefixes)
         self._slots: dict[tuple[str, int], _SlotPoll] = {}
+        self._seen_channels: set[tuple[str, int, str, int | None]] = set()
+        self._live_channels: set[tuple[str, int, str, int | None]] = set()
 
     def set_prefixes(self, prefixes: Sequence[str]) -> None:
         """Replace the registered prefix list.
@@ -170,6 +172,8 @@ class Discovery:
         self._slots = {
             key: slot for key, slot in self._slots.items() if key[0] in self._prefixes
         }
+        self._seen_channels = {key for key in self._seen_channels if key[0] in self._prefixes}
+        self._live_channels = {key for key in self._live_channels if key[0] in self._prefixes}
 
     def add_prefix(self, prefix: str) -> None:
         """Register one more prefix.
@@ -241,14 +245,58 @@ class Discovery:
         self._slots = {
             key: slot for key, slot in self._slots.items() if key[0] != prefix
         }
+        self._seen_channels = {key for key in self._seen_channels if key[0] != prefix}
+        self._live_channels = {key for key in self._live_channels if key[0] != prefix}
 
-    def observe(self, topic: str, payload: str, received_at: datetime) -> None:
+    def begin_session(self) -> None:
+        """Forget which channel topics have been seen in this MQTT session.
+
+        The next delivery of each topic is the first of the session. A
+        retained first delivery does not confirm a zone for the pump.
+        Payloads restored from the database are not marked live.
+        """
+        self._seen_channels.clear()
+        self._live_channels.clear()
+
+    def channel_is_live(
+        self,
+        prefix: str,
+        slot: int,
+        kind: str,
+        channel: int | None,
+    ) -> bool:
+        """Report whether a channel payload arrived in this session.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            kind: ``solenoid`` or ``pump``.
+            channel: Solenoid index. None for a pump.
+
+        Returns:
+            True after a non-retained delivery, or after any delivery that
+            follows the first retained one. False for a restored payload
+            and for the first retained delivery.
+        """
+        return (prefix, slot, kind, channel) in self._live_channels
+
+    def observe(
+        self,
+        topic: str,
+        payload: str,
+        received_at: datetime,
+        *,
+        retained: bool = False,
+    ) -> None:
         """Apply one status message to the poll memory.
 
         Args:
             topic: Full MQTT topic.
             payload: Raw payload text.
             received_at: When this process handled the message.
+            retained: True when the broker marked this delivery retained.
+                The first retained delivery of a channel does not count as
+                a live confirmation.
         """
         prefix = matching_prefix(self._prefixes, topic)
         if prefix is None:
@@ -264,16 +312,36 @@ class Discovery:
             text = parse_solenoid_payload(payload)
             if text is None:
                 return
+            self._note_delivery((prefix, device.slot, "solenoid", device.channel), retained)
             self._note_solenoid(slot, device.channel, text, received_at)
             return
         if device.kind == "pump":
             text = parse_pump_payload(payload)
             if text is None:
                 return
+            self._note_delivery((prefix, device.slot, "pump", None), retained)
             slot.pump_payload = text
             return
         if device.kind == "inventory":
             self._note_inventory(slot, payload)
+
+    def _note_delivery(
+        self,
+        key: tuple[str, int, str, int | None],
+        retained: bool,
+    ) -> None:
+        """Record one channel delivery for the pump-start gate.
+
+        Args:
+            key: Prefix, slot, kind, and channel.
+            retained: Broker retain flag.
+        """
+        if key not in self._seen_channels:
+            self._seen_channels.add(key)
+            if not retained:
+                self._live_channels.add(key)
+            return
+        self._live_channels.add(key)
 
     def inventory_known(self, prefix: str, slot: int) -> bool:
         """Return whether this slot has an inventory reply.

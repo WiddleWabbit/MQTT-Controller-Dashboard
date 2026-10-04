@@ -454,8 +454,8 @@ def test_inventory_query_repeats_until_a_reply() -> None:
     assert [item.payload for item in returned] == ["2"]
 
 
-def test_resolve_desired_rejects_schedules_until_that_slice() -> None:
-    """A non-empty schedule list is not silently treated as off."""
+def test_resolve_desired_ignores_a_non_schedule() -> None:
+    """An object that is not a schedule does not turn a channel on."""
     zone = ChannelId("watering", 1, "solenoid", 1)
-    with pytest.raises(NotImplementedError):
-        resolve_desired([zone], [object()], {}, {}, set(), _T0)
+    resolved = resolve_desired([zone], [object()], {}, {}, set(), _T0)
+    assert resolved[zone] is False

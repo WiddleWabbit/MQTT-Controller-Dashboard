@@ -1,8 +1,8 @@
 """SQLite rows for commands and the yard.
 
 Version 1 is the operator, sessions, controllers, the hardware cache, and
-desired bits. Version 2 adds the layout and the binding set. Later slices
-add their tables in ``migrations``.
+desired bits. Version 2 adds the layout and the binding set. Version 3
+adds the site, the schedules, and the schedule runtime.
 """
 
 from __future__ import annotations
@@ -14,8 +14,15 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from watering_dashboard.domain.bindings import Binding
+from watering_dashboard.domain.schedule import (
+    Schedule,
+    ScheduleRuntime,
+    Site,
+    days_to_mask,
+    mask_to_days,
+)
 from watering_dashboard.domain.yard import YardLayout, layout_document, layout_from_document
-from watering_dashboard.persistence.migrations import migrate_to_2
+from watering_dashboard.persistence.migrations import migrate_to_2, migrate_to_3
 
 _SCHEMA = """
 CREATE TABLE schema_version (
@@ -180,7 +187,7 @@ class Repository:
         self._connection = connection
 
     def migrate(self) -> None:
-        """Create version 1, then advance to the yard tables.
+        """Create version 1, then advance through the schedule tables.
 
         Raises:
             RuntimeError: The file is newer than this process understands.
@@ -196,10 +203,12 @@ class Repository:
         if version_row is None:
             raise RuntimeError("unsupported schema version: None")
         version = int(version_row["version"])
-        if version > 2:
+        if version > 3:
             raise RuntimeError(f"unsupported schema version: {version}")
         if version < 2:
             migrate_to_2(self._connection)
+        if version < 3:
+            migrate_to_3(self._connection)
 
     def seed_controllers_if_empty(self, prefixes: tuple[str, ...] | list[str], now: datetime) -> None:
         """Copy config prefixes into an empty controller table.
@@ -750,6 +759,202 @@ class Repository:
         self._connection.commit()
         return True
 
+    def load_site(self) -> Site:
+        """Return the stored site.
+
+        Returns:
+            Timezone and coordinates. A missing row is UTC with null coordinates.
+        """
+        row = self._connection.execute(
+            "SELECT timezone, latitude, longitude FROM site WHERE id = 1"
+        ).fetchone()
+        if row is None:
+            return Site()
+        latitude = None if row["latitude"] is None else float(row["latitude"])
+        longitude = None if row["longitude"] is None else float(row["longitude"])
+        return Site(str(row["timezone"]), latitude, longitude)
+
+    def save_site(self, site: Site) -> None:
+        """Replace the site row.
+
+        Args:
+            site: Timezone and coordinates.
+        """
+        self._connection.execute(
+            """
+            INSERT INTO site (id, timezone, latitude, longitude) VALUES (1, ?, ?, ?)
+            ON CONFLICT (id) DO UPDATE SET
+                timezone = excluded.timezone,
+                latitude = excluded.latitude,
+                longitude = excluded.longitude
+            """,
+            (site.timezone, site.latitude, site.longitude),
+        )
+        self._connection.commit()
+
+    def list_schedules(self) -> list[Schedule]:
+        """Return every schedule, ordered by name then id.
+
+        Returns:
+            Stored schedules.
+        """
+        rows = self._connection.execute(
+            """
+            SELECT id, name, enabled, days_mask, start_minute, duration_seconds,
+                   zone_ids, pump_object_id
+            FROM schedule
+            ORDER BY name, id
+            """
+        ).fetchall()
+        return [
+            Schedule(
+                id=str(row["id"]),
+                name=str(row["name"]),
+                enabled=bool(row["enabled"]),
+                days=mask_to_days(int(row["days_mask"])),
+                start_minute=int(row["start_minute"]),
+                duration_seconds=int(row["duration_seconds"]),
+                zone_ids=tuple(json.loads(str(row["zone_ids"]))),
+                pump_id=str(row["pump_object_id"]),
+            )
+            for row in rows
+        ]
+
+    def insert_schedule(self, schedule: Schedule) -> None:
+        """Insert one schedule.
+
+        Args:
+            schedule: Schedule to store. The id is new.
+        """
+        self._connection.execute(
+            """
+            INSERT INTO schedule (
+                id, name, enabled, days_mask, start_minute, duration_seconds,
+                zone_ids, pump_object_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            _schedule_values(schedule),
+        )
+        self._connection.commit()
+
+    def update_schedule(self, schedule: Schedule) -> bool:
+        """Replace one schedule.
+
+        Args:
+            schedule: Schedule to store.
+
+        Returns:
+            False when the id is unknown.
+        """
+        cursor = self._connection.execute(
+            """
+            UPDATE schedule SET
+                name = ?, enabled = ?, days_mask = ?, start_minute = ?,
+                duration_seconds = ?, zone_ids = ?, pump_object_id = ?
+            WHERE id = ?
+            """,
+            (
+                schedule.name,
+                int(schedule.enabled),
+                days_to_mask(schedule.days),
+                schedule.start_minute,
+                schedule.duration_seconds,
+                json.dumps(list(schedule.zone_ids)),
+                schedule.pump_id,
+                schedule.id,
+            ),
+        )
+        self._connection.commit()
+        return cursor.rowcount > 0
+
+    def delete_schedule(self, schedule_id: str) -> bool:
+        """Delete one schedule and its runtime.
+
+        Args:
+            schedule_id: Schedule id.
+
+        Returns:
+            False when the id is unknown.
+        """
+        self._connection.execute(
+            "DELETE FROM schedule_runtime WHERE schedule_id = ?",
+            (schedule_id,),
+        )
+        cursor = self._connection.execute(
+            "DELETE FROM schedule WHERE id = ?",
+            (schedule_id,),
+        )
+        self._connection.commit()
+        return cursor.rowcount > 0
+
+    def schedule_refs(self) -> dict[str, list[str]]:
+        """Map a yard object id to the schedules that name it.
+
+        Returns:
+            Object id to schedule ids. A zone and the pump are both included.
+        """
+        refs: dict[str, list[str]] = {}
+        for schedule in self.list_schedules():
+            for object_id in (*schedule.zone_ids, schedule.pump_id):
+                refs.setdefault(object_id, []).append(schedule.id)
+        return refs
+
+    def load_runtime(self) -> dict[str, ScheduleRuntime]:
+        """Return the stored phase of every schedule.
+
+        Returns:
+            Schedule id to phase. Resolved channels are empty until the
+            next tick. A schedule with no row is absent.
+        """
+        rows = self._connection.execute(
+            """
+            SELECT schedule_id, phase, phase_deadline, suppressed_occurrence_start,
+                   occurrence_start, pump_started
+            FROM schedule_runtime
+            """
+        ).fetchall()
+        return {
+            str(row["schedule_id"]): ScheduleRuntime(
+                phase=str(row["phase"]),
+                phase_deadline=_optional_instant(row["phase_deadline"]),
+                suppressed_occurrence_start=_optional_instant(row["suppressed_occurrence_start"]),
+                occurrence_start=_optional_instant(row["occurrence_start"]),
+                pump_started=bool(row["pump_started"]),
+            )
+            for row in rows
+        }
+
+    def save_runtime(self, schedule_id: str, runtime: ScheduleRuntime) -> None:
+        """Store the phase fields that survive a restart.
+
+        Args:
+            schedule_id: Schedule id.
+            runtime: Phase after a tick. Resolved channels are not stored.
+        """
+        self._connection.execute(
+            """
+            INSERT INTO schedule_runtime (
+                schedule_id, phase, phase_deadline, suppressed_occurrence_start,
+                occurrence_start, pump_started
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT (schedule_id) DO UPDATE SET
+                phase = excluded.phase,
+                phase_deadline = excluded.phase_deadline,
+                suppressed_occurrence_start = excluded.suppressed_occurrence_start,
+                occurrence_start = excluded.occurrence_start,
+                pump_started = excluded.pump_started
+            """,
+            (
+                schedule_id,
+                runtime.phase,
+                _optional_millis(runtime.phase_deadline),
+                _optional_millis(runtime.suppressed_occurrence_start),
+                _optional_millis(runtime.occurrence_start),
+                int(runtime.pump_started),
+            ),
+        )
+        self._connection.commit()
+
     def _write_desired(
         self,
         solenoids: Sequence[SolenoidDesiredRow],
@@ -805,6 +1010,55 @@ class Repository:
                     _millis(row.updated_at),
                 ),
             )
+
+
+def _schedule_values(schedule: Schedule) -> tuple:
+    """Pack one schedule for an insert.
+
+    Args:
+        schedule: Schedule to store.
+
+    Returns:
+        Column values in insert order.
+    """
+    return (
+        schedule.id,
+        schedule.name,
+        int(schedule.enabled),
+        days_to_mask(schedule.days),
+        schedule.start_minute,
+        schedule.duration_seconds,
+        json.dumps(list(schedule.zone_ids)),
+        schedule.pump_id,
+    )
+
+
+def _optional_millis(instant: datetime | None) -> int | None:
+    """Convert an optional instant to unix milliseconds.
+
+    Args:
+        instant: Aware datetime, or None.
+
+    Returns:
+        Whole milliseconds, or None.
+    """
+    if instant is None:
+        return None
+    return _millis(instant)
+
+
+def _optional_instant(value: object) -> datetime | None:
+    """Convert a nullable millisecond column to UTC.
+
+    Args:
+        value: Stored integer, or None.
+
+    Returns:
+        An aware UTC datetime, or None.
+    """
+    if value is None:
+        return None
+    return _from_millis(int(value))  # type: ignore[arg-type]
 
 
 def _millis(instant: datetime) -> int:

@@ -1,17 +1,17 @@
 import type { DesiredBit } from "./types";
 
 /** Zone command states the status page sends. */
-export type ZoneState = "on" | "off";
+export type ZoneState = "on" | "off" | "schedule";
 
 /** Pump command states the status page sends. */
-export type PumpState = "on" | "off" | "reset";
+export type PumpState = "on" | "off" | "reset" | "schedule";
 
 /**
  * Build the JSON body for a zone command.
  *
  * The body has no pump field. A zone command must not ask the server to start a pump.
  *
- * @param state - `on` or `off`.
+ * @param state - `on`, `off`, or `schedule`.
  * @returns The request body.
  */
 export function zoneCommandBody(state: ZoneState): { state: ZoneState } {
@@ -21,7 +21,7 @@ export function zoneCommandBody(state: ZoneState): { state: ZoneState } {
 /**
  * Build the JSON body for a pump command.
  *
- * @param state - `on`, `off`, or `reset`.
+ * @param state - `on`, `off`, `reset`, or `schedule`.
  * @returns The request body.
  */
 export function pumpCommandBody(state: PumpState): { state: PumpState } {

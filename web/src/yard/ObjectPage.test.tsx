@@ -74,6 +74,42 @@ describe("ObjectPage", () => {
     expect(html).toContain("does not start or stop the pump");
     expect(html).toContain("Wanted off");
     expect(html).not.toContain(">Reset<");
+    expect(html).not.toContain("Return to schedule");
+  });
+
+  it("offers Return to schedule when that control is held", () => {
+    const html = renderToStaticMarkup(
+      <ObjectPage
+        type="zone"
+        object={zone}
+        binding={binding}
+        reported={[reported]}
+        desired={[{ prefix: "watering", slot: 1, kind: "solenoid", channel: 2, on: false, manual_hold: true }]}
+        levels={[]}
+        cutoff={false}
+        authenticated={true}
+        onCommand={() => undefined}
+        onStep={() => undefined}
+      />,
+    );
+    expect(html).toContain("Return to schedule");
+    expect(html).toContain("Wanted off, held");
+    expect(html).toContain("does not start or stop the pump");
+
+    const signedOut = renderToStaticMarkup(
+      <ObjectPage
+        type="zone"
+        object={zone}
+        binding={binding}
+        reported={[reported]}
+        desired={[{ prefix: "watering", slot: 1, kind: "solenoid", channel: 2, on: false, manual_hold: true }]}
+        levels={[]}
+        cutoff={false}
+        authenticated={false}
+        onStep={() => undefined}
+      />,
+    );
+    expect(signedOut).not.toContain("Return to schedule");
   });
 
   it("withholds zone commands while the slot is unprotected and offers pump reset on a fault", () => {

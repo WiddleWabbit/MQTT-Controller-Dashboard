@@ -402,12 +402,14 @@ def test_login_waits_after_five_failures() -> None:
 
 
 def test_unauthenticated_command_rejected() -> None:
-    """Zone and pump commands without a session do not publish."""
+    """Zone, pump, schedule, and site writes without a session do not publish."""
     app = _client_app()
     with TestClient(app) as client:
         assert client.post("/api/zones/watering:1:1/command", json={"state": "on"}).status_code == 401
         assert client.post("/api/pumps/watering:1/command", json={"state": "on"}).status_code == 401
         assert client.post("/api/pumps/watering:1/command", json={"state": "reset"}).status_code == 401
+        assert client.post("/api/schedules", json={"name": "Morning"}).status_code == 401
+        assert client.put("/api/site", json={"timezone": "UTC", "latitude": None, "longitude": None}).status_code == 401
         assert app.state.publisher.outbounds == []
 
 
@@ -847,6 +849,103 @@ def test_retyping_a_bound_zone_drops_the_solenoid() -> None:
         assert garden["type"] == "tank"
         assert garden["name"] == "Garden"
         assert garden["position"]["x"] == -2
+
+
+def test_schedule_round_trip_and_layout_conflict() -> None:
+    """A schedule is listed, and deleting a named zone writes nothing."""
+    app = _client_app()
+    with TestClient(app) as client:
+        assert client.get("/api/schedules").json() == {"schedules": []}
+        assert client.get("/api/site").json() == {
+            "timezone": "UTC",
+            "latitude": None,
+            "longitude": None,
+        }
+        _setup(client)
+        created = client.post("/api/schedules", json=_later_schedule())
+        assert created.status_code == 204
+        listed = client.get("/api/schedules").json()["schedules"]
+        assert len(listed) == 1
+        assert listed[0]["days"] == _later_schedule()["days"]
+        assert listed[0]["zone_ids"] == ["zone-garden"]
+        assert listed[0]["pump_id"] == "pump-house"
+        assert listed[0]["phase"] == "idle"
+        assert listed[0]["duration_seconds"] == 900
+        rejected = client.post("/api/schedules", json={**_later_schedule(), "duration_seconds": 59})
+        assert rejected.status_code == 400
+        tank = client.post(
+            "/api/schedules",
+            json={**_later_schedule(), "zone_ids": ["tank-main"]},
+        )
+        assert tank.status_code == 400
+        layout = client.get("/api/layout").json()
+        revision = layout["revision"]
+        layout["objects"] = [item for item in layout["objects"] if item["id"] != "zone-garden"]
+        conflict = client.put("/api/layout", json=layout)
+        assert conflict.status_code == 409
+        assert conflict.json()["error"] == "schedule_ref"
+        assert listed[0]["id"] in conflict.json()["schedule_ids"]
+        assert client.get("/api/layout").json()["revision"] == revision
+        assert client.delete(f"/api/schedules/{listed[0]['id']}").status_code == 204
+        assert client.get("/api/schedules").json()["schedules"] == []
+        assert client.put("/api/layout", json=layout).status_code == 204
+
+
+def test_return_to_schedule_clears_the_zone_hold_and_skips_the_pump() -> None:
+    """Releasing a zone publishes that mask and no pump topic."""
+    app = _client_app()
+    with TestClient(app) as client:
+        _setup(client)
+        _feed(app, client, "watering/slot/1", "Online Solenoid addr=0x10", _T0)
+        _feed(app, client, "watering/slot/2", "Online Pump addr=0x11", _T0)
+        _feed(app, client, "watering/slot/1/solenoids", "1 1", _T0)
+        assert client.post("/api/zones/watering:1:1/command", json={"state": "on"}).status_code == 204
+        app.state.publisher.outbounds.clear()
+        released = client.post("/api/zones/watering:1:1/command", json={"state": "schedule"})
+        assert released.status_code == 204
+        assert [(item.topic, item.payload) for item in app.state.publisher.outbounds] == [
+            ("watering/solenoids", "1 off")
+        ]
+        desired = client.get("/api/live").json()["desired"]
+        assert desired[0]["on"] is False
+        assert desired[0]["manual_hold"] is False
+
+
+def test_site_timezone_rejects_an_unknown_name() -> None:
+    """An IANA name is stored. Anything else is 400 and leaves UTC."""
+    app = _client_app()
+    with TestClient(app) as client:
+        _setup(client)
+        rejected = client.put(
+            "/api/site",
+            json={"timezone": "Not/AZone", "latitude": None, "longitude": None},
+        )
+        assert rejected.status_code == 400
+        assert client.get("/api/site").json()["timezone"] == "UTC"
+        stored = client.put(
+            "/api/site",
+            json={"timezone": "Australia/Sydney", "latitude": None, "longitude": None},
+        )
+        assert stored.status_code == 204
+        assert client.get("/api/bootstrap").json()["site"]["timezone"] == "Australia/Sydney"
+
+
+def _later_schedule() -> dict:
+    """Return a schedule whose weekday is not today.
+
+    Returns:
+        A wire body for the seeded garden zone and house pump.
+    """
+    tomorrow = (datetime.now(timezone.utc).weekday() + 1) % 7
+    return {
+        "name": "Morning",
+        "enabled": True,
+        "days": [tomorrow],
+        "start_minute": 360,
+        "duration_seconds": 900,
+        "zone_ids": ["zone-garden"],
+        "pump_id": "pump-house",
+    }
 
 
 def _zone_binding() -> dict:

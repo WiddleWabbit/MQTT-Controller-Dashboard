@@ -1,8 +1,9 @@
 """Desired pump and solenoid bits.
 
-Schedules are not applied here. With no schedule engine, a channel is on
-only while a manual hold says so, and a pump fault or a post-reset latch
-forces that pump off. Callers pass the time in.
+A channel is on while a manual hold says so, or while a schedule that has
+already been advanced wants it. A pump fault or a post-reset latch forces
+that pump off. Callers pass the time in. ``schedule_tick`` advances the
+phase before ``resolve_desired`` reads it.
 """
 
 from __future__ import annotations
@@ -63,9 +64,10 @@ class _PumpRow:
 
 
 class DesiredState:
-    """Manual holds for solenoids and pumps.
+    """Stored on/off bits for solenoids and pumps.
 
-    The schedule slice is what clears a hold. This slice only sets one.
+    A manual command sets a hold. A schedule writes the bit without a hold.
+    The repeater publishes ``on`` whether or not a hold is set.
     """
 
     def __init__(self) -> None:
@@ -258,30 +260,40 @@ class DesiredState:
         }
 
     def solenoid_bits(self) -> dict[tuple[str, int, int], bool]:
-        """Return held solenoid bits. Missing outputs are off.
+        """Return solenoid bits that are on.
 
         Returns:
-            Map of ``(prefix, slot, channel)`` to the held on bit. A row
-            without a hold is omitted so the repeater treats it as off.
+            Map of ``(prefix, slot, channel)`` to True. An off row is
+            omitted so the repeater treats a missing output as off. A
+            schedule-on row is included without a manual hold.
         """
-        return {
-            key: row.on
-            for key, row in self._solenoids.items()
-            if row.manual_hold and row.on
-        }
+        return {key: True for key, row in self._solenoids.items() if row.on}
 
     def pump_bits(self) -> dict[tuple[str, int], bool]:
-        """Return resolved pump bits before the fault and latch checks.
+        """Return pump bits that are on, before the fault and latch checks.
 
         Returns:
-            Map of ``(prefix, slot)`` to the held on bit. The repeater still
-            forces off on fault or when the latch is set.
+            Map of ``(prefix, slot)`` to True. The repeater still forces
+            off on fault or when the latch is set. A schedule-on row is
+            included without a manual hold.
         """
-        return {
-            key: row.on
-            for key, row in self._pumps.items()
-            if row.manual_hold and row.on
-        }
+        return {key: True for key, row in self._pumps.items() if row.on}
+
+    def manual_holds(self) -> dict[ChannelId, ManualHold]:
+        """Return the manual holds still in force.
+
+        Returns:
+            Channel to the held bit. A schedule-on row without a hold is
+            omitted.
+        """
+        found: dict[ChannelId, ManualHold] = {}
+        for (prefix, slot, channel), row in self._solenoids.items():
+            if row.manual_hold:
+                found[ChannelId(prefix, slot, "solenoid", channel)] = ManualHold(row.on)
+        for (prefix, slot), row in self._pumps.items():
+            if row.manual_hold:
+                found[ChannelId(prefix, slot, "pump")] = ManualHold(row.on)
+        return found
 
     def suppress_auto_on(self) -> set[tuple[str, int]]:
         """Return pump slots latched off after reset.
@@ -405,38 +417,24 @@ def resolve_desired(
     reported: dict[ChannelId, str],
     suppress_auto_on: set[ChannelId],
     at: datetime,
+    runtime: dict | None = None,
+    tz: object | None = None,
 ) -> dict[ChannelId, bool]:
     """Resolve the desired bit for each channel at one instant.
 
     Args:
         channels: Solenoid and pump channels under consideration.
-        schedules: Stored schedules. This slice has none. A non-empty list
-            is rejected so a later slice cannot silently ignore them.
+        schedules: Stored schedules. An empty list leaves only holds.
         holds: Manual holds still in force.
         reported: Latest payloads. Fault forces a pump bit off.
         suppress_auto_on: Post-reset latches.
-        at: Timezone-aware UTC instant. There is no schedule to evaluate.
+        at: Timezone-aware UTC instant.
+        runtime: Phase already advanced by ``schedule_tick``. None is idle.
+        tz: Site timezone. The phase is already known.
 
     Returns:
         Desired on/off per channel. Does not publish.
-
-    Raises:
-        NotImplementedError: ``schedules`` is not empty.
     """
-    if schedules:
-        raise NotImplementedError("schedules arrive with the schedule slice")
-    del at
-    resolved: dict[ChannelId, bool] = {}
-    for channel in channels:
-        if channel.kind == "pump" and reported.get(channel) == "fault":
-            resolved[channel] = False
-            continue
-        hold = holds.get(channel)
-        if hold is not None:
-            resolved[channel] = hold.on
-            continue
-        if channel in suppress_auto_on:
-            resolved[channel] = False
-            continue
-        resolved[channel] = False
-    return resolved
+    from watering_dashboard.domain.schedule import resolve_desired as _resolve
+
+    return _resolve(channels, schedules, holds, reported, suppress_auto_on, at, runtime, tz)

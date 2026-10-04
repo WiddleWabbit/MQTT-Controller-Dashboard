@@ -94,5 +94,57 @@ describe("StatusPage", () => {
     expect(fault).toContain("Reset");
     expect(off).toContain(">On<");
     expect(off).toContain(">Off<");
+    expect(off).not.toContain("Return to schedule");
+  });
+
+  it("offers Return to schedule only for a held control", () => {
+    const held = pump("off");
+    held.desired = [
+      {
+        prefix: "watering",
+        slot: 1,
+        kind: "pump",
+        channel: null,
+        on: true,
+        manual_hold: true,
+      },
+    ];
+    const signedIn = renderToStaticMarkup(
+      <StatusPage snapshot={held} authenticated={true} onCommand={() => undefined} />,
+    );
+    const signedOut = renderToStaticMarkup(<StatusPage snapshot={held} />);
+    expect(signedIn).toContain("Return to schedule");
+    expect(signedOut).not.toContain("Return to schedule");
+
+    const blocked: WatchSnapshot = {
+      ...snapshot,
+      reported: [
+        {
+          prefix: "watering",
+          slot: 1,
+          kind: "solenoid",
+          channel: 1,
+          payload: "off",
+          received_at: 1,
+          stale: false,
+        },
+      ],
+      desired: [
+        {
+          prefix: "watering",
+          slot: 1,
+          kind: "solenoid",
+          channel: 1,
+          on: false,
+          manual_hold: true,
+        },
+      ],
+      cutoff_unprotected: [{ prefix: "watering", slot: 1 }],
+    };
+    const cutoff = renderToStaticMarkup(
+      <StatusPage snapshot={blocked} authenticated={true} onCommand={() => undefined} />,
+    );
+    expect(cutoff).toContain("cannot be commanded yet");
+    expect(cutoff).not.toContain("Return to schedule");
   });
 });

@@ -17,7 +17,7 @@ from watering_dashboard.auth import Accounts
 from watering_dashboard.command_service import CommandOutcome
 from watering_dashboard.command_service import command_pump, command_zone
 from watering_dashboard.domain.bindings import pump_kind_conflicts, solenoid_kind_conflicts
-from watering_dashboard.domain.desired import DesiredState, parse_pump_id, parse_zone_id
+from watering_dashboard.domain.desired import ChannelId, DesiredState, parse_pump_id, parse_zone_id
 from watering_dashboard.domain.live import LiveState
 from watering_dashboard.domain.repeater import Discovery
 from watering_dashboard.domain.subscriptions import valid_prefix
@@ -89,8 +89,14 @@ def install_write_routes(
     clock_now: Callable[[], datetime],
     cookie_secure: bool,
     notify: Callable[[], None],
+    reapply: Callable[[ChannelId], CommandOutcome],
 ) -> None:
-    """Attach setup, session, controller, and command routes."""
+    """Attach setup, session, controller, and command routes.
+
+    Args:
+        reapply: Clear one manual hold and publish the schedule result.
+            ``state`` ``schedule`` uses this instead of a new hold.
+    """
     if getattr(app.state, "writes_installed", False):
         return
     app.state.writes_installed = True
@@ -290,6 +296,9 @@ def install_write_routes(
         if body is None or not isinstance(body.get("state"), str):
             return JSONResponse({"error": "bad_body"}, status_code=400)
         prefix, slot, channel = parsed
+        if body["state"] == "schedule":
+            outcome = reapply(ChannelId(prefix, slot, "solenoid", channel))
+            return _finish_command(outcome, prefix, slot, channel, None)
         solenoid_conflicts, _pump_conflicts = _kind_conflicts()
         outcome = command_zone(
             desired,
@@ -324,6 +333,9 @@ def install_write_routes(
         if body is None or not isinstance(body.get("state"), str):
             return JSONResponse({"error": "bad_body"}, status_code=400)
         prefix, slot = parsed
+        if body["state"] == "schedule":
+            outcome = reapply(ChannelId(prefix, slot, "pump"))
+            return _finish_command(outcome, prefix, slot, None, slot)
         _solenoid_conflicts, pump_conflicts = _kind_conflicts()
         outcome = command_pump(
             desired,

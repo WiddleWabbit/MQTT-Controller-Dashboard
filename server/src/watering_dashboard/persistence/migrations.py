@@ -1,6 +1,7 @@
 """Forward schema changes after version 1.
 
-Version 1 is created by the repository. This module adds the yard tables.
+Version 1 is created by the repository. Version 2 adds the yard tables.
+Version 3 adds the site, schedules, and schedule runtime.
 """
 
 from __future__ import annotations
@@ -49,4 +50,47 @@ def migrate_to_2(connection: sqlite3.Connection) -> None:
             (layout.revision, json.dumps(document["objects"])),
         )
         connection.execute("INSERT INTO binding_set (id, revision) VALUES (1, 1)")
+    connection.commit()
+
+
+_SCHEDULES = """
+CREATE TABLE site (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    timezone TEXT NOT NULL,
+    latitude REAL,
+    longitude REAL
+);
+CREATE TABLE schedule (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    enabled INTEGER NOT NULL,
+    days_mask INTEGER NOT NULL,
+    start_minute INTEGER NOT NULL,
+    duration_seconds INTEGER NOT NULL,
+    zone_ids TEXT NOT NULL,
+    pump_object_id TEXT NOT NULL
+);
+CREATE TABLE schedule_runtime (
+    schedule_id TEXT PRIMARY KEY,
+    phase TEXT NOT NULL,
+    phase_deadline INTEGER,
+    suppressed_occurrence_start INTEGER,
+    occurrence_start INTEGER,
+    pump_started INTEGER NOT NULL
+);
+"""
+
+
+def migrate_to_3(connection: sqlite3.Connection) -> None:
+    """Add the site and schedule tables.
+
+    Args:
+        connection: Open dashboard database on version 2. The caller has
+            not committed this step.
+    """
+    connection.executescript(_SCHEDULES)
+    connection.execute(
+        "INSERT INTO site (id, timezone, latitude, longitude) VALUES (1, 'UTC', NULL, NULL)"
+    )
+    connection.execute("UPDATE schema_version SET version = 3")
     connection.commit()
