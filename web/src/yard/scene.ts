@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { COLOURS, FILL_COLOUR, GROUND_COLOUR, HIGHLIGHT_COLOUR } from "./colours";
+import { daylight } from "./daylight";
 import { facingRadians, groundSize } from "./poses";
 import type { BoxDescriptor, CameraPose } from "./types";
 
@@ -74,9 +75,10 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
 
   // Lambert multiplies irradiance by 1/π. The ambient term is a fraction of π
   // so shadowed faces stay a light gray. The sun restores the lit faces and
-  // throws the contact shadow.
-  const ambient = new THREE.AmbientLight("#f3f6fa", Math.PI * 0.62);
-  const sun = new THREE.DirectionalLight("#ffffff", Math.PI * 0.85);
+  // throws the contact shadow. Null elevation is the v1 sun stub.
+  const light = daylight(null);
+  const ambient = new THREE.AmbientLight(light.ambientColor, light.ambientIntensity);
+  const sun = new THREE.DirectionalLight(light.sunColor, light.sunIntensity);
   sun.position.set(ground.centerX - 16, 28, ground.centerZ + 10);
   sun.target.position.set(ground.centerX, 0, ground.centerZ);
   sun.castShadow = true;

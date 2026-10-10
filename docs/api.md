@@ -27,7 +27,7 @@ Authenticated writes: everything that mutates, including pump reset and immediat
 | `DELETE /api/controllers/{prefix}` | yes | 409 if a binding remains. Otherwise unsubscribe and delete. History rows stay. |
 | `GET /api/schedules` | no | List, including enabled flag and next edge in site local time. |
 | `POST /api/schedules`, `PUT /api/schedules/{id}`, `DELETE /api/schedules/{id}` | yes | Zone ids must be zones. Pump id must be a pump. Duration 60..14400. At least one weekday. |
-| `GET /api/site`, `PUT /api/site` | write is auth | Timezone, latitude, longitude. |
+| `GET /api/site`, `PUT /api/site` | write is auth | Timezone, latitude, longitude. Both coordinates null, or both inside range. Otherwise 400 `bad_body` and the stored row stays. |
 | `POST /api/zones/{id}/command` `{state: on\|off\|schedule}` | yes | Persists the hold or clears it. Does not publish a pump topic because of this call. 202 if the solenoid mask cannot be published yet. 204 if the mask was handed to the publisher. |
 | `POST /api/pumps/{id}/command` `{state: on\|off\|reset\|schedule}` | yes | `on` while fault is 409 `pump_fault` and publishes nothing new except the continuing `off` heartbeat. `reset` while not fault is 409. Success publishes `off` then `reset`. |
 | `POST /api/sensors/{id}/read` | yes | One `P/sensor/read`. 204. The firmware queue of four is documented in the UI and not tracked here. |

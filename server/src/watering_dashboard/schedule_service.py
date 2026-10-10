@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
+from watering_dashboard.domain.advisors import AlwaysAllow
 from watering_dashboard.domain.bindings import (
     Binding,
     pump_kind_conflicts,
@@ -27,11 +28,11 @@ from watering_dashboard.domain.repeater import (
 from watering_dashboard.domain.schedule import (
     ChannelReport,
     ObjectBinding,
-    PermitAdvisor,
     Schedule,
     ScheduleRuntime,
     Site,
     TickResult,
+    WeatherAdvisor,
     apply_resolution,
     bound_channels,
     channels_for,
@@ -160,6 +161,7 @@ def advance_plan(
     at: datetime,
     *,
     synthesize: bool = False,
+    advisor: WeatherAdvisor | None = None,
 ) -> Advance:
     """Tick every schedule and write the resolved bits.
 
@@ -174,6 +176,8 @@ def advance_plan(
         at: Timezone-aware UTC instant.
         synthesize: True before a session's first publish. A missed stop
             does not clear holds or the post-reset latch.
+        advisor: Consulted once when a schedule would enter its window.
+            Defaults to ``AlwaysAllow``.
 
     Returns:
         The new runtime and the channels whose rows changed.
@@ -191,7 +195,7 @@ def advance_plan(
         reports,
         bindings,
         zone,
-        PermitAdvisor(),
+        AlwaysAllow() if advisor is None else advisor,
         at,
         synthesize=synthesize,
     )

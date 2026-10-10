@@ -27,6 +27,7 @@ from watering_dashboard.domain.yard import YardLayout
 from watering_dashboard.command_service import CommandOutcome
 from watering_dashboard.domain.desired import ChannelId, DesiredState
 from watering_dashboard.domain.live import LiveState
+from watering_dashboard.domain.advisors import AlwaysAllow, NoSun
 from watering_dashboard.domain.history import DELETE_BATCH, RETENTION
 from watering_dashboard.domain.schedule import Site, active_ids, idle_runtime, persisted_key
 from watering_dashboard.domain.repeater import (
@@ -187,6 +188,8 @@ def create_app(
     now = clock_now if clock_now is not None else SystemClock().now
     cache = live if live is not None else LiveState(config.prefixes)
     desired = DesiredState()
+    advisor = AlwaysAllow()
+    sun = NoSun()
     discovery = Discovery(config.prefixes)
     hub = SnapshotHub()
     connection = _Connection()
@@ -341,6 +344,7 @@ def create_app(
             plan_box["site"] if isinstance(plan_box["site"], Site) else Site(),
             at,
             synthesize=synthesize,
+            advisor=advisor,
         )
         plan_box["runtime"] = advanced.result.runtime
         plan_box["active"] = active_ids(advanced.result.runtime)
@@ -488,6 +492,8 @@ def create_app(
     app.state.connection = connection
     app.state.publisher = recorder
     app.state.desired = desired
+    app.state.advisor = advisor
+    app.state.sun = sun
     app.state.discovery = discovery
     app.state.plan = plan_box
 

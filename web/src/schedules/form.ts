@@ -23,7 +23,7 @@ export interface ScheduleRow {
   next_edge: string | null;
 }
 
-/** Site timezone and coordinates. This slice leaves the coordinates null. */
+/** Site timezone and coordinates. Both coordinates are null, or both are set. */
 export interface SiteSettings {
   timezone: string;
   latitude: number | null;

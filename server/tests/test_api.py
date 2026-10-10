@@ -930,6 +930,32 @@ def test_site_timezone_rejects_an_unknown_name() -> None:
         assert client.get("/api/bootstrap").json()["site"]["timezone"] == "Australia/Sydney"
 
 
+def test_site_coordinates_are_stored_as_a_pair() -> None:
+    """A coordinate pair is stored. One side, or a value outside range, is not."""
+    app = _client_app()
+    with TestClient(app) as client:
+        _setup(client)
+        half = client.put(
+            "/api/site",
+            json={"timezone": "UTC", "latitude": -33.5, "longitude": None},
+        )
+        assert half.status_code == 400
+        assert client.get("/api/site").json()["latitude"] is None
+        stored = client.put(
+            "/api/site",
+            json={"timezone": "Australia/Sydney", "latitude": -33.5, "longitude": 151.25},
+        )
+        assert stored.status_code == 204
+        body = client.get("/api/site").json()
+        assert body == {"timezone": "Australia/Sydney", "latitude": -33.5, "longitude": 151.25}
+        outside = client.put(
+            "/api/site",
+            json={"timezone": "UTC", "latitude": 91, "longitude": 0},
+        )
+        assert outside.status_code == 400
+        assert client.get("/api/site").json()["latitude"] == -33.5
+
+
 def _later_schedule() -> dict:
     """Return a schedule whose weekday is not today.
 

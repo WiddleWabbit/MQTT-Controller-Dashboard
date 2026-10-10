@@ -8,6 +8,8 @@ import { StatusPage } from "./StatusPage";
 import type { WatchSnapshot } from "./live/types";
 import { SchedulesPage } from "./schedules/SchedulesPage";
 import type { ScheduleRequest, ScheduleRow, SiteSettings } from "./schedules/form";
+import { SettingsPage } from "./settings/SettingsPage";
+import type { SiteRequest } from "./settings/site";
 import { ObjectPage } from "./yard/ObjectPage";
 import { editModeAvailable } from "./yard/poses";
 import type { WalkType } from "./yard/walk";
@@ -21,7 +23,7 @@ import type { BindingItem, BindingSet, GridPoint, ObjectType, SceneObject, YardL
  * @returns The yard and the hardware page.
  */
 export function App() {
-  const [page, setPage] = useState<"yard" | "hardware" | "schedules" | WalkType>("yard");
+  const [page, setPage] = useState<"yard" | "hardware" | "schedules" | "settings" | WalkType>("yard");
   const [focusId, setFocusId] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<WatchSnapshot | null>(null);
   const [layout, setLayout] = useState<YardLayout | null>(null);
@@ -407,6 +409,27 @@ export function App() {
     });
   };
 
+  const saveSite = (body: SiteRequest) => {
+    void fetch("/api/site", {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then((response) => {
+      if (response.status === 204) {
+        setSite(body);
+        setNotice("");
+        return;
+      }
+      if (response.status === 401) {
+        setAuthenticated(false);
+        setNotice("Log in to change settings.");
+        return;
+      }
+      setNotice("That site was not accepted.");
+    });
+  };
+
   const yardReady = layout !== null && snapshot !== null && bindings !== null;
   const shownLayout = editing && draft !== null ? draft : layout;
   const canEdit = editModeAvailable(width, authenticated);
@@ -521,6 +544,13 @@ export function App() {
             onClick={() => setPage("schedules")}
           >
             Schedules
+          </button>
+          <button
+            type="button"
+            aria-current={page === "settings" ? "page" : undefined}
+            onClick={() => setPage("settings")}
+          >
+            Settings
           </button>
         </nav>
         <EditorFrame widthPx={width} authenticated={authenticated}>
@@ -639,6 +669,16 @@ export function App() {
             onSave={saveSchedule}
             onDelete={deleteSchedule}
             onSite={saveTimezone}
+          />
+        </div>
+      ) : null}
+      {page === "settings" ? (
+        <div className="sheet">
+          <SettingsPage
+            site={site}
+            authenticated={authenticated}
+            notice={notice}
+            onSave={saveSite}
           />
         </div>
       ) : null}
