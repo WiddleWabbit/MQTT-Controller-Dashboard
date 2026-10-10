@@ -8,6 +8,7 @@ import type { ReportedChannel } from "../live/types";
 import { activeObjectIds } from "./activity";
 import { Compass } from "./Compass";
 import { GROUND_COLOUR } from "./colours";
+import { applyNudge, emptyNudge, navigationAllowed, orbitByPixels, panByPixels } from "./navigate";
 import { blocksFromLayout, frontPose, highlightedObjectIds, homePose, lerpPose } from "./poses";
 import { applyPose, buildYard, pulsePumps } from "./scene";
 import type { BindingItem, CameraPose, GridPoint, SceneObject, YardLayout } from "./types";
@@ -31,6 +32,7 @@ export interface TankLevelView {
  * @param props.levels - Tank fills already computed by the server.
  * @param props.editing - When true, a pointer drag moves the grabbed block on the ground.
  * @param props.focusId - Block whose front face the camera flies to. Null is the home pose.
+ *   On that overview, the middle button pans and the right button orbits.
  * @param props.selectedId - Selection owned by the page. Omit it to keep selection local.
  * @param props.onSelect - Called when a block or the ground is clicked.
  * @param props.onMoveObject - Called with the snapped minimum corner while the move handle is dragged.
@@ -127,10 +129,18 @@ export function YardView(props: {
       let flight: { from: CameraPose; to: CameraPose; start: number } | null = null;
       let shown: CameraPose | null = null;
       let sized = "";
+      let nudge = emptyNudge();
+      let cameraDrag: "pan" | "orbit" | null = null;
+      let lastPointer = { x: 0, y: 0 };
       const destination = (): CameraPose => {
         const current = model.current;
         const boxes = blocksFromLayout(current.layout);
         if (current.editing === true) {
+          nudge = emptyNudge();
+          if (cameraDrag !== null) {
+            cameraDrag = null;
+            canvas.style.cursor = "";
+          }
           if (lockedPose.current === null) {
             lockedPose.current = homePose(boxes);
           }
@@ -139,12 +149,17 @@ export function YardView(props: {
         lockedPose.current = null;
         const focus = current.focusId ?? null;
         if (focus !== null) {
+          nudge = emptyNudge();
+          if (cameraDrag !== null) {
+            cameraDrag = null;
+            canvas.style.cursor = "";
+          }
           const block = boxes.find((item) => item.id === focus);
           if (block !== undefined) {
             return frontPose(block);
           }
         }
-        return homePose(boxes);
+        return applyNudge(homePose(boxes), nudge);
       };
       const frameCamera = () => {
         const width = host.clientWidth || canvas.clientWidth || 1;
@@ -156,7 +171,7 @@ export function YardView(props: {
         }
         const now = clock.getElapsedTime();
         const dest = destination();
-        if (model.current.editing === true || shown === null) {
+        if (model.current.editing === true || shown === null || cameraDrag !== null) {
           flight = null;
           shown = dest;
           applyPose(camera, dest, width, height);
@@ -228,7 +243,22 @@ export function YardView(props: {
         }
       };
       const onPointerDown = (event: PointerEvent) => {
-        if (!aim(event)) {
+        if (event.button === 1 || event.button === 2) {
+          event.preventDefault();
+          if (drag !== null) {
+            return;
+          }
+          const current = model.current;
+          if (!navigationAllowed(current.editing === true, current.focusId ?? null)) {
+            return;
+          }
+          cameraDrag = event.button === 1 ? "pan" : "orbit";
+          lastPointer = { x: event.clientX, y: event.clientY };
+          canvas.style.cursor = cameraDrag === "pan" ? "grabbing" : "move";
+          canvas.setPointerCapture(event.pointerId);
+          return;
+        }
+        if (event.button !== 0 || !aim(event)) {
           return;
         }
         drag = null;
@@ -304,6 +334,23 @@ export function YardView(props: {
         choose(null);
       };
       const onPointerMove = (event: PointerEvent) => {
+        if (cameraDrag !== null) {
+          const dx = event.clientX - lastPointer.x;
+          const dy = event.clientY - lastPointer.y;
+          lastPointer = { x: event.clientX, y: event.clientY };
+          if (dx === 0 && dy === 0) {
+            return;
+          }
+          const base = homePose(blocksFromLayout(model.current.layout));
+          if (cameraDrag === "pan") {
+            const height = canvas.clientHeight || host.clientHeight || 1;
+            const currentPose = shown ?? applyNudge(base, nudge);
+            nudge = panByPixels(nudge, currentPose, dx, dy, camera.top - camera.bottom, height);
+          } else {
+            nudge = orbitByPixels(nudge, base, dx, dy);
+          }
+          return;
+        }
         const current = drag;
         if (current === null || !aim(event)) {
           return;
@@ -333,16 +380,35 @@ export function YardView(props: {
         const delta = dragAlongAxis(current.origin, hit, current.axisDir);
         change(resizeFromAxisDrag(current.start, current.axis, delta));
       };
-      const onPointerUp = () => {
+      const endCameraDrag = () => {
+        cameraDrag = null;
+        canvas.style.cursor = "";
+      };
+      const onPointerUp = (event: PointerEvent) => {
+        if (event.button === 1 || event.button === 2) {
+          endCameraDrag();
+          return;
+        }
         drag = null;
+      };
+      const onPointerCancel = () => {
+        endCameraDrag();
+        drag = null;
+      };
+      const onContextMenu = (event: Event) => {
+        event.preventDefault();
       };
       canvas.addEventListener("pointerdown", onPointerDown);
       canvas.addEventListener("pointermove", onPointerMove);
       canvas.addEventListener("pointerup", onPointerUp);
+      canvas.addEventListener("pointercancel", onPointerCancel);
+      canvas.addEventListener("contextmenu", onContextMenu);
       detachPointer = () => {
         canvas.removeEventListener("pointerdown", onPointerDown);
         canvas.removeEventListener("pointermove", onPointerMove);
         canvas.removeEventListener("pointerup", onPointerUp);
+        canvas.removeEventListener("pointercancel", onPointerCancel);
+        canvas.removeEventListener("contextmenu", onContextMenu);
       };
     }, 0);
     return () => {

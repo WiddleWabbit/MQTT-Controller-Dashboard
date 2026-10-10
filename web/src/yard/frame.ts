@@ -82,18 +82,31 @@ export function rotateNorth(north: number): number {
 }
 
 /**
+ * Screen axes for a camera looking back along `back`.
+ *
+ * `back` points from the look-at point to the camera. Right is `up × back`.
+ * Screen up is `back × right`. This is the basis `lookAt` builds when the
+ * camera's up is world +Y.
+ *
+ * @param back - Direction from the target to the camera. Length is ignored.
+ * @returns Unit screen-right and screen-up.
+ */
+export function screenAxes(back: Vec3): { right: Vec3; up: Vec3 } {
+  const unit = normalize(back);
+  const worldUp: Vec3 = [0, 1, 0];
+  const right = normalize(cross(worldUp, unit));
+  return { right, up: cross(unit, right) };
+}
+
+/**
  * Screen axes of the home camera.
  *
  * The camera sits along +X +Y +Z and looks back at the yard, with up +Y.
- * Right is `up × back`, the basis `lookAt` builds. Screen up is `back × right`.
  *
  * @returns Unit screen-right and screen-up in world coordinates.
  */
 export function homeScreenAxes(): { right: Vec3; up: Vec3 } {
-  const back = normalize([1, 1, 1]);
-  const worldUp: Vec3 = [0, 1, 0];
-  const right = normalize(cross(worldUp, back));
-  return { right, up: cross(back, right) };
+  return screenAxes([1, 1, 1]);
 }
 
 /**
