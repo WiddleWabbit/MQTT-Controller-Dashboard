@@ -151,6 +151,44 @@ describe("ObjectPage", () => {
     expect(faulted).not.toContain("does not start or stop the pump");
   });
 
+  it("shows history ranges for a zone and not for a controller", () => {
+    const zoneHtml = renderToStaticMarkup(
+      <ObjectPage
+        type="zone"
+        object={zone}
+        binding={binding}
+        reported={[reported]}
+        desired={[]}
+        levels={[]}
+        cutoff={false}
+        authenticated={false}
+        onStep={() => undefined}
+      />,
+    );
+    expect(zoneHtml).toContain("24 hours");
+    expect(zoneHtml).toContain("7 days");
+    expect(zoneHtml).toContain("30 days");
+    expect(zoneHtml).toContain("1 year");
+    expect(zoneHtml).toContain('aria-label="History"');
+
+    const board: SceneObject = { ...zone, id: "controller-board", type: "controller", name: "Board", colour: "slate" };
+    const boardHtml = renderToStaticMarkup(
+      <ObjectPage
+        type="controller"
+        object={board}
+        binding={undefined}
+        reported={[]}
+        desired={[]}
+        levels={[]}
+        cutoff={false}
+        authenticated={false}
+        onStep={() => undefined}
+      />,
+    );
+    expect(boardHtml).not.toContain("24 hours");
+    expect(boardHtml).not.toContain('aria-label="History"');
+  });
+
   it("says when a type has no blocks", () => {
     const html = renderToStaticMarkup(
       <ObjectPage

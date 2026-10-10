@@ -10,6 +10,7 @@ import {
 } from "../live/commands";
 import type { DesiredBit, ReportedChannel } from "../live/types";
 import type { BindingItem, SceneObject } from "./types";
+import { HistoryChart } from "../reports/HistoryChart";
 import { applyObjectDetails, type WalkType } from "./walk";
 import type { TankLevelView } from "./YardView";
 
@@ -117,6 +118,9 @@ function ObjectBody(props: {
           onCommand={props.onCommand}
         />
       )}
+      {object.type === "tank" || object.type === "zone" || object.type === "pump" ? (
+        <HistoryChart key={object.id} objectId={object.id} />
+      ) : null}
     </div>
   );
 }

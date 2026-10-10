@@ -2,7 +2,8 @@
 
 Version 1 is the operator, sessions, controllers, the hardware cache, and
 desired bits. Version 2 adds the layout and the binding set. Version 3
-adds the site, the schedules, and the schedule runtime.
+adds the site, the schedules, and the schedule runtime. Version 4 adds
+history series and samples.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from watering_dashboard.domain.bindings import Binding
+from watering_dashboard.domain.history import SamplePoint, should_store_sample
 from watering_dashboard.domain.schedule import (
     Schedule,
     ScheduleRuntime,
@@ -22,7 +24,7 @@ from watering_dashboard.domain.schedule import (
     mask_to_days,
 )
 from watering_dashboard.domain.yard import YardLayout, layout_document, layout_from_document
-from watering_dashboard.persistence.migrations import migrate_to_2, migrate_to_3
+from watering_dashboard.persistence.migrations import migrate_to_2, migrate_to_3, migrate_to_4
 
 _SCHEMA = """
 CREATE TABLE schema_version (
@@ -187,7 +189,7 @@ class Repository:
         self._connection = connection
 
     def migrate(self) -> None:
-        """Create version 1, then advance through the schedule tables.
+        """Create version 1, then advance through history.
 
         Raises:
             RuntimeError: The file is newer than this process understands.
@@ -203,12 +205,14 @@ class Repository:
         if version_row is None:
             raise RuntimeError("unsupported schema version: None")
         version = int(version_row["version"])
-        if version > 3:
+        if version > 4:
             raise RuntimeError(f"unsupported schema version: {version}")
         if version < 2:
             migrate_to_2(self._connection)
         if version < 3:
             migrate_to_3(self._connection)
+        if version < 4:
+            migrate_to_4(self._connection)
 
     def seed_controllers_if_empty(self, prefixes: tuple[str, ...] | list[str], now: datetime) -> None:
         """Copy config prefixes into an empty controller table.
@@ -954,6 +958,199 @@ class Repository:
             ),
         )
         self._connection.commit()
+
+    def remember_sample(
+        self,
+        prefix: str,
+        slot: int,
+        kind: str,
+        channel: int | None,
+        payload: str,
+        received_at: datetime,
+    ) -> bool:
+        """Store one report when the sampling rule says to.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            kind: ``slot``, ``sensor``, ``solenoid``, or ``pump``.
+            channel: Channel index. None for a slot line or a pump.
+            payload: Canonical MQTT text.
+            received_at: When this process handled the message.
+
+        Returns:
+            True when a row was inserted.
+        """
+        series_id = self._series_id(prefix, slot, kind, channel)
+        row = self._connection.execute(
+            """
+            SELECT payload, received_at FROM sample
+            WHERE series_id = ?
+            ORDER BY received_at DESC, id DESC
+            LIMIT 1
+            """,
+            (series_id,),
+        ).fetchone()
+        previous_payload = None if row is None else str(row["payload"])
+        previous_at = None if row is None else _from_millis(int(row["received_at"]))
+        if not should_store_sample(previous_payload, previous_at, payload, received_at):
+            return False
+        self._connection.execute(
+            "INSERT INTO sample (series_id, payload, received_at) VALUES (?, ?, ?)",
+            (series_id, payload, _millis(received_at)),
+        )
+        self._connection.commit()
+        return True
+
+    def samples_between(
+        self,
+        prefix: str,
+        slot: int,
+        kind: str,
+        channel: int | None,
+        range_start: datetime,
+        range_end: datetime,
+    ) -> list[SamplePoint]:
+        """Return stored samples in ``[range_start, range_end)``.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            kind: Series kind.
+            channel: Channel index. None for a pump.
+            range_start: Inclusive start.
+            range_end: Exclusive end.
+
+        Returns:
+            Points in time order. An unknown series is an empty list.
+        """
+        series_id = self._find_series_id(prefix, slot, kind, channel)
+        if series_id is None:
+            return []
+        rows = self._connection.execute(
+            """
+            SELECT payload, received_at FROM sample
+            WHERE series_id = ? AND received_at >= ? AND received_at < ?
+            ORDER BY received_at, id
+            """,
+            (series_id, _millis(range_start), _millis(range_end)),
+        ).fetchall()
+        return [
+            SamplePoint(_from_millis(int(row["received_at"])), str(row["payload"]))
+            for row in rows
+        ]
+
+    def sample_before(
+        self,
+        prefix: str,
+        slot: int,
+        kind: str,
+        channel: int | None,
+        range_start: datetime,
+    ) -> SamplePoint | None:
+        """Return the last sample strictly before a range.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            kind: Series kind.
+            channel: Channel index. None for a pump.
+            range_start: Exclusive upper bound.
+
+        Returns:
+            The previous point, or None.
+        """
+        series_id = self._find_series_id(prefix, slot, kind, channel)
+        if series_id is None:
+            return None
+        row = self._connection.execute(
+            """
+            SELECT payload, received_at FROM sample
+            WHERE series_id = ? AND received_at < ?
+            ORDER BY received_at DESC, id DESC
+            LIMIT 1
+            """,
+            (series_id, _millis(range_start)),
+        ).fetchone()
+        if row is None:
+            return None
+        return SamplePoint(_from_millis(int(row["received_at"])), str(row["payload"]))
+
+    def delete_samples_before(self, cutoff: datetime, limit: int = 5000) -> int:
+        """Delete one batch of samples older than ``cutoff``.
+
+        Args:
+            cutoff: Exclusive upper bound. Rows at this instant stay.
+            limit: Maximum rows in this transaction.
+
+        Returns:
+            How many rows were deleted. Fewer than ``limit`` means the
+            caller can stop.
+        """
+        cursor = self._connection.execute(
+            """
+            DELETE FROM sample WHERE id IN (
+                SELECT id FROM sample
+                WHERE received_at < ?
+                ORDER BY received_at, id
+                LIMIT ?
+            )
+            """,
+            (_millis(cutoff), limit),
+        )
+        self._connection.commit()
+        return int(cursor.rowcount)
+
+    def _series_id(self, prefix: str, slot: int, kind: str, channel: int | None) -> int:
+        """Return the series id, creating it when this is the first report.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            kind: Series kind.
+            channel: Channel index. None for a slot line or a pump.
+
+        Returns:
+            The series primary key.
+        """
+        found = self._find_series_id(prefix, slot, kind, channel)
+        if found is not None:
+            return found
+        cursor = self._connection.execute(
+            "INSERT INTO series (prefix, slot, kind, channel) VALUES (?, ?, ?, ?)",
+            (prefix, slot, kind, channel),
+        )
+        return int(cursor.lastrowid)
+
+    def _find_series_id(
+        self,
+        prefix: str,
+        slot: int,
+        kind: str,
+        channel: int | None,
+    ) -> int | None:
+        """Find a series without creating one.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            kind: Series kind.
+            channel: Channel index. None matches a null channel.
+
+        Returns:
+            The series id, or None.
+        """
+        row = self._connection.execute(
+            """
+            SELECT id FROM series
+            WHERE prefix = ? AND slot = ? AND kind = ?
+              AND IFNULL(channel, -1) = IFNULL(?, -1)
+            """,
+            (prefix, slot, kind, channel),
+        ).fetchone()
+        if row is None:
+            return None
+        return int(row["id"])
 
     def _write_desired(
         self,

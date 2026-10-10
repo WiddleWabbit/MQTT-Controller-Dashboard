@@ -95,7 +95,7 @@ deploy/mosquitto.acl.example
 config.example.toml
 ```
 
-Those Python and React paths are the target layout. The yard slice adds `domain/yard.py`, `domain/bindings.py`, `domain/calibration.py`, the version 2 tables, and `web/src/yard/`. The editor slice adds `web/src/editor/` and `PUT /api/layout`. The walk-up slice adds the front-face flight and the tank, zone, pump, and controller pages in `web/src/yard/`. The schedule slice adds `domain/schedule.py`, `schedule_service.py`, `schedule_routes.py`, the version 3 tables, and `web/src/schedules/`. History is not created yet.
+Those Python and React paths are the target layout. The yard slice adds `domain/yard.py`, `domain/bindings.py`, `domain/calibration.py`, the version 2 tables, and `web/src/yard/`. The editor slice adds `web/src/editor/` and `PUT /api/layout`. The walk-up slice adds the front-face flight and the tank, zone, pump, and controller pages in `web/src/yard/`. The schedule slice adds `domain/schedule.py`, `schedule_service.py`, `schedule_routes.py`, the version 3 tables, and `web/src/schedules/`. The history slice adds `domain/history.py`, `history_routes.py`, the version 4 `series` and `sample` tables, and the chart in `web/src/reports/`. Samples start when that code is running. Earlier reports are not backfilled.
 
 ## Runtime
 

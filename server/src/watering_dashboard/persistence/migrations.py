@@ -1,7 +1,8 @@
 """Forward schema changes after version 1.
 
 Version 1 is created by the repository. Version 2 adds the yard tables.
-Version 3 adds the site, schedules, and schedule runtime.
+Version 3 adds the site, schedules, and schedule runtime. Version 4 adds
+the history series and samples.
 """
 
 from __future__ import annotations
@@ -93,4 +94,35 @@ def migrate_to_3(connection: sqlite3.Connection) -> None:
         "INSERT INTO site (id, timezone, latitude, longitude) VALUES (1, 'UTC', NULL, NULL)"
     )
     connection.execute("UPDATE schema_version SET version = 3")
+    connection.commit()
+
+
+_HISTORY = """
+CREATE TABLE series (
+    id INTEGER PRIMARY KEY,
+    prefix TEXT NOT NULL,
+    slot INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    channel INTEGER
+);
+CREATE UNIQUE INDEX series_identity ON series (prefix, slot, kind, IFNULL(channel, -1));
+CREATE TABLE sample (
+    id INTEGER PRIMARY KEY,
+    series_id INTEGER NOT NULL REFERENCES series(id),
+    payload TEXT NOT NULL,
+    received_at INTEGER NOT NULL
+);
+CREATE INDEX sample_series_time ON sample (series_id, received_at);
+"""
+
+
+def migrate_to_4(connection: sqlite3.Connection) -> None:
+    """Add the history tables.
+
+    Args:
+        connection: Open dashboard database on version 3. The caller has
+            not committed this step.
+    """
+    connection.executescript(_HISTORY)
+    connection.execute("UPDATE schema_version SET version = 4")
     connection.commit()

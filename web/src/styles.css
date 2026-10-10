@@ -298,6 +298,29 @@ button {
   gap: 4px;
 }
 
+.history {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.history-ranges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.history-ranges button[aria-pressed="true"] {
+  background: var(--blue);
+  color: #fff;
+  border-color: var(--blue);
+}
+
+.history-plot {
+  width: 100%;
+}
+
 .yard {
   position: fixed;
   inset: 0;

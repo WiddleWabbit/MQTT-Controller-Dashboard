@@ -27,6 +27,7 @@ from watering_dashboard.domain.yard import YardLayout
 from watering_dashboard.command_service import CommandOutcome
 from watering_dashboard.domain.desired import ChannelId, DesiredState
 from watering_dashboard.domain.live import LiveState
+from watering_dashboard.domain.history import DELETE_BATCH, RETENTION
 from watering_dashboard.domain.schedule import Site, active_ids, idle_runtime, persisted_key
 from watering_dashboard.domain.repeater import (
     Discovery,
@@ -555,6 +556,21 @@ def create_app(
             lambda at: advance(at, False),
             hub.notify,
         )
+        from watering_dashboard.history_routes import install_history_routes
+
+        install_history_routes(app, repository)
+
+        async def _retain() -> None:
+            while True:
+                try:
+                    cutoff = now() - RETENTION
+                    while repository.delete_samples_before(cutoff, DELETE_BATCH) >= DELETE_BATCH:
+                        await asyncio.sleep(0)
+                except Exception:
+                    _LOG.exception("history retention failed")
+                await asyncio.sleep(3600)
+
+        retain = asyncio.create_task(_retain())
         from watering_dashboard.mqtt_adapter.session import MqttWatchThread
 
         mqtt: MqttWatchThread | None = None
@@ -582,6 +598,11 @@ def create_app(
         try:
             yield
         finally:
+            retain.cancel()
+            try:
+                await retain
+            except asyncio.CancelledError:
+                pass
             if beat is not None:
                 beat.cancel()
                 try:
@@ -693,11 +714,13 @@ def _persist_status(
             parsed.reason,
             received_at,
         )
+        repository.remember_sample(prefix, device.slot, "slot", None, payload.strip(), received_at)
         return
     text = _channel_text(device.kind, payload)
     if text is None:
         return
     repository.save_channel(prefix, device.slot, device.kind, device.channel, text, received_at)
+    repository.remember_sample(prefix, device.slot, device.kind, device.channel, text, received_at)
 
 
 def _channel_text(kind: str, payload: str) -> str | None:
