@@ -96,7 +96,7 @@ deploy/mosquitto.acl.example
 config.example.toml
 ```
 
-Those Python and React paths are the target layout. The yard slice adds `domain/yard.py`, `domain/bindings.py`, `domain/calibration.py`, the version 2 tables, and `web/src/yard/`. The editor slice adds `web/src/editor/` and `PUT /api/layout`. The walk-up slice adds the front-face flight and the tank, zone, pump, and controller pages in `web/src/yard/`. The schedule slice adds `domain/schedule.py`, `schedule_service.py`, `schedule_routes.py`, the version 3 tables, and `web/src/schedules/`. The history slice adds `domain/history.py`, `history_routes.py`, the version 4 `series` and `sample` tables, and the chart in `web/src/reports/`. Samples start when that code is running. Earlier reports are not backfilled. The site slice adds `domain/advisors.py` and the settings page. `AlwaysAllow` lets every occurrence start. `NoSun` returns no elevation, and the yard lights stay the fixed daytime pair. No weather is fetched.
+Those Python and React paths are the target layout. The yard slice adds `domain/yard.py`, `domain/bindings.py`, `domain/calibration.py`, the version 2 tables, and `web/src/yard/`. The editor slice adds `web/src/editor/` and `PUT /api/layout`. The walk-up slice adds the front-face flight and the tank, zone, pump, and controller pages in `web/src/yard/`. The schedule slice adds `domain/schedule.py`, `schedule_service.py`, `schedule_routes.py`, the version 3 tables, and `web/src/schedules/`. The history slice adds `domain/history.py`, `history_routes.py`, the version 4 `series` and `sample` tables, and the chart in `web/src/reports/`. Samples start when that code is running. Earlier reports are not backfilled. The site slice adds `domain/advisors.py` and the settings page. `AlwaysAllow` lets every occurrence start. `NoSun` remains the schedule stub. `domain/sun.py` fills the live snapshot from the stored coordinates, and the yard light follows that sun. North is a field on the yard document. No weather is fetched.
 
 ## Runtime
 
@@ -117,7 +117,7 @@ The HTTP server may be up before MQTT connects. It does not publish. The first p
 | React pages | `docs/web-ui.md` |
 | Isometric yard | `docs/isometric-view.md` |
 | Samples and charts | `docs/history.md` |
-| Site, weather stub, sun stub | `docs/site.md` |
+| Site, weather stub, sun | `docs/site.md` |
 | Running on the Pi | `docs/deployment.md` |
 
 Behaviour, safety rules, and the slice order are specified in `docs/DESIGN.md`.

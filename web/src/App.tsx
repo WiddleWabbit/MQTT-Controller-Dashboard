@@ -10,6 +10,7 @@ import { SchedulesPage } from "./schedules/SchedulesPage";
 import type { ScheduleRequest, ScheduleRow, SiteSettings } from "./schedules/form";
 import { SettingsPage } from "./settings/SettingsPage";
 import type { SiteRequest } from "./settings/site";
+import { rotateNorth } from "./yard/frame";
 import { ObjectPage } from "./yard/ObjectPage";
 import { editModeAvailable } from "./yard/poses";
 import type { WalkType } from "./yard/walk";
@@ -218,7 +219,7 @@ export function App() {
       method: "PUT",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(document),
+      body: JSON.stringify({ ...document, north: document.north ?? 0 }),
     }).then(async (response) => {
       if (response.status === 204) {
         const fresh = await fetch("/api/bootstrap", { credentials: "same-origin" });
@@ -324,6 +325,7 @@ export function App() {
     commitLayout(
       {
         revision: layout.revision,
+        north: layout.north ?? 0,
         objects: layout.objects.map((object) => (object.id === next.id ? next : object)),
       },
       false,
@@ -430,6 +432,15 @@ export function App() {
     });
   };
 
+  const turnNorth = () => {
+    setDraft((current) => {
+      if (current === null) {
+        return current;
+      }
+      return { ...current, north: rotateNorth(current.north ?? 0) };
+    });
+  };
+
   const yardReady = layout !== null && snapshot !== null && bindings !== null;
   const shownLayout = editing && draft !== null ? draft : layout;
   const canEdit = editModeAvailable(width, authenticated);
@@ -477,7 +488,9 @@ export function App() {
           reported={snapshot.reported}
           levels={snapshot.levels ?? []}
           editing={canEdit && editing}
+          sun={snapshot.sun ?? null}
           focusId={canEdit && editing ? null : focusId}
+          onRotateNorth={canEdit && editing ? turnNorth : undefined}
           selectedId={selectedId}
           onSelect={(id) => {
             setSelectedId(id);

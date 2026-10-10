@@ -23,7 +23,7 @@ from watering_dashboard.domain.schedule import (
     days_to_mask,
     mask_to_days,
 )
-from watering_dashboard.domain.yard import YardLayout, layout_document, layout_from_document
+from watering_dashboard.domain.yard import YardLayout, layout_blob, layout_from_blob
 from watering_dashboard.persistence.migrations import migrate_to_2, migrate_to_3, migrate_to_4
 
 _SCHEMA = """
@@ -616,9 +616,7 @@ class Repository:
         ).fetchone()
         if row is None:
             raise RuntimeError("layout is missing")
-        return layout_from_document(
-            {"revision": int(row["revision"]), "objects": json.loads(str(row["document"]))}
-        )
+        return layout_from_blob(int(row["revision"]), json.loads(str(row["document"])))
 
     def load_bindings(self) -> tuple[int, list[Binding]]:
         """Return the binding revision and every row.
@@ -737,10 +735,9 @@ class Repository:
         ).fetchone()
         if current is None or int(current["revision"]) != expected_revision:
             return False
-        document = layout_document(layout)
         self._connection.execute(
             "UPDATE layout SET revision = ?, document = ? WHERE id = 1",
-            (layout.revision, json.dumps(document["objects"])),
+            (layout.revision, json.dumps(layout_blob(layout))),
         )
         dropped = False
         for object_id in drop_object_ids:

@@ -6,6 +6,7 @@ import { axisPlaneNormal, dragAlongAxis, rayPlanePoint, resizeFromAxisDrag } fro
 import { dragPosition } from "../editor/edit";
 import type { ReportedChannel } from "../live/types";
 import { activeObjectIds } from "./activity";
+import { Compass } from "./Compass";
 import { GROUND_COLOUR } from "./colours";
 import { blocksFromLayout, frontPose, highlightedObjectIds, homePose, lerpPose } from "./poses";
 import { applyPose, buildYard, pulsePumps } from "./scene";
@@ -42,8 +43,12 @@ export function YardView(props: {
   reported: ReportedChannel[];
   levels: TankLevelView[];
   editing?: boolean;
+  /** Elevation and azimuth. Null keeps the daytime rig. */
+  sun?: { elevation: number; azimuth: number } | null;
   focusId?: string | null;
   selectedId?: string | null;
+  /** Called when the compass is clicked. The control is shown only while editing. */
+  onRotateNorth?: () => void;
   onSelect?: (id: string | null) => void;
   onMoveObject?: (id: string, position: GridPoint) => void;
   onChangeObject?: (object: SceneObject) => void;
@@ -107,6 +112,8 @@ export function YardView(props: {
             highlightedObjectIds(current.selected, current.layout.objects, current.bindings),
           ),
           selectedId: current.editing === true ? current.selected : null,
+          sun: current.sun ?? null,
+          north: current.layout.north ?? 0,
         });
         if (model.current.editing === true && model.current.selected !== null) {
           const selectedBlock = blocks.find((item) => item.id === model.current.selected);
@@ -355,12 +362,15 @@ export function YardView(props: {
 
   useLayoutEffect(() => {
     view.current?.rebuild();
-  }, [props.layout, props.bindings, props.reported, props.levels, props.editing, selected]);
+  }, [props.layout, props.bindings, props.reported, props.levels, props.editing, props.sun, selected]);
 
   return (
     <section className="yard">
       {failed ? <p className="warn yard-fail">The yard view could not start in this browser.</p> : null}
       <div ref={hostRef} className="yard-view" />
+      {props.editing === true && props.onRotateNorth !== undefined ? (
+        <Compass north={props.layout.north ?? 0} onRotate={props.onRotateNorth} />
+      ) : null}
     </section>
   );
 }

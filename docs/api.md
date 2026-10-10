@@ -18,8 +18,8 @@ Authenticated writes: everything that mutates, including pump reset and immediat
 | `GET /api/session` | no | `{authenticated: bool}`. |
 | `GET /api/health` | no | `{ok, mqtt_connected}`. No tank readings. |
 | `GET /api/bootstrap` | no | Layout, bindings, site, live snapshot. First paint. |
-| `GET /api/layout` | no | `{revision, objects}`. |
-| `PUT /api/layout` | yes | Body includes `revision`. 409 with the current document on conflict. 409 `schedule_ref` if a delete is still referenced. |
+| `GET /api/layout` | no | `{revision, north, objects}`. `north` is degrees clockwise from -Z: 0, 45, 90, 135, 180, 225, 270, or 315. A missing `north` on a write is stored as 0. |
+| `PUT /api/layout` | yes | Body includes `revision`. Optional `north` as above. Any other heading is 400 `bad_body`. 409 with the current document on conflict. 409 `schedule_ref` if a delete is still referenced. |
 | `GET /api/bindings` | no | Binding rows plus the single `binding_set.revision`. |
 | `PUT /api/bindings` | yes | Body includes that integer. 409 `binding_revision_conflict` returns the current integer and the current rows. |
 | `GET /api/controllers` | no | Registered prefixes plus discovered slots and channels. |
@@ -32,7 +32,7 @@ Authenticated writes: everything that mutates, including pump reset and immediat
 | `POST /api/pumps/{id}/command` `{state: on\|off\|reset\|schedule}` | yes | `on` while fault is 409 `pump_fault` and publishes nothing new except the continuing `off` heartbeat. `reset` while not fault is 409. Success publishes `off` then `reset`. |
 | `POST /api/sensors/{id}/read` | yes | One `P/sensor/read`. 204. The firmware queue of four is documented in the UI and not tracked here. |
 | `GET /api/history` | no | `object_id`, `from`, `to`. 400 `bad_query` when either instant is missing or naive, or when `to` is not after `from`. 404 `not_found` for an unknown object. Ranges of 24 hours or less return stored points. Longer ranges are at most 500 points. Tank litres use the current calibration. Detail is in `docs/history.md`. |
-| `GET /api/live` | no | Snapshot: reported, desired, stale, fill, `mqtt_connected`, active schedule ids, and `cutoff_unprotected` slots. |
+| `GET /api/live` | no | Snapshot: reported, desired, stale, fill, `mqtt_connected`, active schedule ids, `cutoff_unprotected` slots, and `sun`. `sun` is `{elevation, azimuth}` in degrees, or null when a coordinate is missing. |
 | `GET /api/ws` | no | Upgrade. If `Origin` is present, its host must equal the request `Host`. Otherwise 403 and the socket is not taken. A missing `Origin` is allowed. First message is a snapshot. Later messages are snapshots on change and on the 30-second stale sweep. |
 
 Session cookie: name `wd_session`, httpOnly, SameSite=Lax, Path=/, no Domain attribute (host-only), Max-Age 30 days. `Secure` when the request is HTTPS or `cookie_secure` is true. The token is 32 random bytes, stored as a SHA-256 hash. Login failures are generic. After 5 failures in the process, each further attempt waits 2 seconds. There is no permanent lockout.
@@ -51,7 +51,7 @@ Bootstrap, `GET /api/bootstrap`:
 
 ```json
 {
-  "layout": {"revision": 3, "objects": []},
+  "layout": {"revision": 3, "north": 0, "objects": []},
   "bindings": {"revision": 1, "items": []},
   "site": {"timezone": "UTC", "latitude": null, "longitude": null},
   "live": {
@@ -83,14 +83,15 @@ Live snapshot and the WebSocket frame use the same `live` object, with `"type": 
     {"prefix": "watering", "slot": 1, "kind": "solenoid", "channel": 1, "on": false, "manual_hold": false}
   ],
   "active_schedule_ids": [],
-  "cutoff_unprotected": [{"prefix": "watering", "slot": 2}]
+  "cutoff_unprotected": [{"prefix": "watering", "slot": 2}],
+  "sun": null
 }
 ```
 
 Layout write, `PUT /api/layout`:
 
 ```json
-{"revision": 3, "objects": [{"id": "z1", "type": "zone", "name": "Front", "position": {"x": 1, "y": 0, "z": 2}, "size": {"x": 2, "y": 1, "z": 1}, "facing": 0, "colour": "green"}]}
+{"revision": 3, "north": 0, "objects": [{"id": "z1", "type": "zone", "name": "Front", "position": {"x": 1, "y": 0, "z": 2}, "size": {"x": 2, "y": 1, "z": 1}, "facing": 0, "colour": "green"}]}
 ```
 
 Binding write, `PUT /api/bindings`. `revision` is `binding_set.revision`, one integer for the whole set:

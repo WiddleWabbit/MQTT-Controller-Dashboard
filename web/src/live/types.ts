@@ -42,6 +42,11 @@ export interface WatchSnapshot {
   desired: DesiredBit[];
   active_schedule_ids: string[];
   cutoff_unprotected: { prefix: string; slot: number }[];
+  /**
+   * Solar elevation and azimuth in degrees.
+   * Null when the site has no coordinates. Absent on an older snapshot.
+   */
+  sun?: { elevation: number; azimuth: number } | null;
   /** Tank fills computed by the server. Absent on an older snapshot. */
   levels?: {
     object_id: string;

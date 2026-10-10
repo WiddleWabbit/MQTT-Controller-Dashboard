@@ -32,6 +32,11 @@ export interface SceneObject {
 export interface YardLayout {
   revision: number;
   objects: SceneObject[];
+  /**
+   * Degrees clockwise from scene north (-Z).
+   * Omitted on an older document, which means 0.
+   */
+  north?: number;
 }
 
 /** One link from an object to hardware. */

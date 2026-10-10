@@ -43,6 +43,48 @@ function blocks(): BoxDescriptor[] {
 }
 
 describe("buildYard", () => {
+  it("puts an easterly sun on +X and turns the shadow off below 8 degrees", () => {
+    const scene = new THREE.Scene();
+    buildYard(scene, {
+      blocks: blocks(),
+      fillById: new Map(),
+      activeIds: new Set(),
+      highlightedIds: new Set(),
+      selectedId: null,
+      north: 0,
+      sun: { elevation: 0, azimuth: 90 },
+    });
+    const sun = scene.children.find((child) => child instanceof THREE.DirectionalLight);
+    const ground = scene.getObjectByName("ground");
+    if (!(sun instanceof THREE.DirectionalLight) || !(ground instanceof THREE.Mesh)) {
+      throw new Error("sun");
+    }
+    expect(sun.position.x).toBeCloseTo(ground.position.x + 40);
+    expect(sun.position.y).toBeCloseTo(0);
+    expect(sun.position.z).toBeCloseTo(ground.position.z);
+    expect(sun.castShadow).toBe(false);
+    expect(sun.intensity).toBeCloseTo(Math.PI * 0.85);
+  });
+
+  it("drops the directional light at night", () => {
+    const scene = new THREE.Scene();
+    buildYard(scene, {
+      blocks: blocks(),
+      fillById: new Map(),
+      activeIds: new Set(),
+      highlightedIds: new Set(),
+      selectedId: null,
+      north: 0,
+      sun: { elevation: -90, azimuth: 0 },
+    });
+    const lights = scene.children.filter((child) => child instanceof THREE.Light);
+    const ambient = lights.find((light) => light instanceof THREE.AmbientLight);
+    const sun = lights.find((light) => light instanceof THREE.DirectionalLight);
+    expect(ambient?.intensity).toBeCloseTo(Math.PI * 0.45);
+    expect(sun?.intensity).toBe(0);
+    expect(sun?.castShadow).toBe(false);
+  });
+
   it("adds the ground and every block with shared boxes and a soft sun shadow", () => {
     const scene = new THREE.Scene();
     buildYard(scene, {
@@ -62,6 +104,7 @@ describe("buildYard", () => {
     const sun = lights.find((light) => light instanceof THREE.DirectionalLight);
     expect(ambient?.intensity).toBeCloseTo(Math.PI * 0.62);
     expect(sun?.castShadow).toBe(true);
+    expect(sun?.position.y).toBe(28);
     const ground = scene.getObjectByName("ground");
     expect(ground instanceof THREE.Mesh && ground.receiveShadow).toBe(true);
     const bodies: THREE.Mesh[] = [];

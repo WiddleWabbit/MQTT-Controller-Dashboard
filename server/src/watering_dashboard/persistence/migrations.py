@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import sqlite3
 
-from watering_dashboard.domain.yard import layout_document, starter_layout
+from watering_dashboard.domain.yard import layout_blob, starter_layout
 
 _YARD = """
 CREATE TABLE layout (
@@ -45,10 +45,9 @@ def migrate_to_2(connection: sqlite3.Connection) -> None:
     existing = connection.execute("SELECT id FROM layout WHERE id = 1").fetchone()
     if existing is None:
         layout = starter_layout()
-        document = layout_document(layout)
         connection.execute(
             "INSERT INTO layout (id, revision, document) VALUES (1, ?, ?)",
-            (layout.revision, json.dumps(document["objects"])),
+            (layout.revision, json.dumps(layout_blob(layout))),
         )
         connection.execute("INSERT INTO binding_set (id, revision) VALUES (1, 1)")
     connection.commit()

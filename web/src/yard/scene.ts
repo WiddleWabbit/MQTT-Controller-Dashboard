@@ -1,8 +1,15 @@
 import * as THREE from "three";
 import { COLOURS, FILL_COLOUR, GROUND_COLOUR, HIGHLIGHT_COLOUR } from "./colours";
 import { daylight } from "./daylight";
+import { SUN_DISTANCE, sunDirection } from "./frame";
 import { facingRadians, groundSize } from "./poses";
 import type { BoxDescriptor, CameraPose } from "./types";
+
+/** Elevation and azimuth from the live snapshot, in degrees. */
+export interface SunView {
+  elevation: number;
+  azimuth: number;
+}
 
 /** What the yard draws on top of the layout boxes. */
 export interface YardModel {
@@ -15,6 +22,10 @@ export interface YardModel {
   highlightedIds: ReadonlySet<string>;
   /** Block drawn at half opacity. Null leaves every block solid. */
   selectedId: string | null;
+  /** Solar position. Null or omitted keeps the fixed daytime rig. */
+  sun?: SunView | null;
+  /** Degrees clockwise from -Z. Omitted means 0. */
+  north?: number;
 }
 
 /**
@@ -74,14 +85,23 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
   scene.add(groundMesh);
 
   // Lambert multiplies irradiance by 1/π. The ambient term is a fraction of π
-  // so shadowed faces stay a light gray. The sun restores the lit faces and
-  // throws the contact shadow. Null elevation is the v1 sun stub.
-  const light = daylight(null);
+  // so shadowed faces stay a light gray. A known sun sits along azimuth and
+  // elevation. An unknown sun keeps the fixed rig and the daytime pair.
+  const light = daylight(model.sun == null ? null : model.sun.elevation);
   const ambient = new THREE.AmbientLight(light.ambientColor, light.ambientIntensity);
   const sun = new THREE.DirectionalLight(light.sunColor, light.sunIntensity);
-  sun.position.set(ground.centerX - 16, 28, ground.centerZ + 10);
+  if (model.sun == null) {
+    sun.position.set(ground.centerX - 16, 28, ground.centerZ + 10);
+  } else {
+    const direction = sunDirection(model.north ?? 0, model.sun.azimuth, model.sun.elevation);
+    sun.position.set(
+      ground.centerX + direction[0] * SUN_DISTANCE,
+      direction[1] * SUN_DISTANCE,
+      ground.centerZ + direction[2] * SUN_DISTANCE,
+    );
+  }
   sun.target.position.set(ground.centerX, 0, ground.centerZ);
-  sun.castShadow = true;
+  sun.castShadow = light.castShadow;
   const shadowSpan = Math.max(ground.width, ground.depth);
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.radius = 3;

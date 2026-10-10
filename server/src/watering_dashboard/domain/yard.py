@@ -14,6 +14,7 @@ from dataclasses import dataclass
 _TYPES = frozenset({"decor", "plant", "tank", "pump", "zone", "controller"})
 _COLOURS = frozenset({"slate", "royal", "green", "blue", "amber", "soil"})
 _FACINGS = frozenset({0, 90, 180, 270})
+_NORTH = frozenset({0, 45, 90, 135, 180, 225, 270, 315})
 _MAX_OBJECTS = 200
 _MAX_NAME = 80
 _MAX_ID = 64
@@ -89,10 +90,14 @@ class YardLayout:
     Args:
         revision: Optimistic concurrency integer.
         objects: Boxes in document order.
+        north: Degrees clockwise from the default scene north, which is
+            -Z. One of 0, 45, 90, 135, 180, 225, 270, 315. An older
+            document that omits it means 0.
     """
 
     revision: int
     objects: tuple[SceneObject, ...]
+    north: int = 0
 
 
 @dataclass(frozen=True)
@@ -113,15 +118,16 @@ def layout_from_document(document: Mapping[str, object]) -> YardLayout:
     """Snap and validate a layout document.
 
     Args:
-        document: ``revision`` and ``objects``. Position and size components
-            are rounded to integers. Facing is not rounded.
+        document: ``revision``, optional ``north``, and ``objects``.
+            Position and size components are rounded to integers. Facing
+            is not rounded. A missing ``north`` is 0.
 
     Returns:
         The snapped layout. ``revision`` is unchanged.
 
     Raises:
-        ValueError: The revision, a type, a facing, a size, a colour, an
-            id, a name, or the object count is illegal.
+        ValueError: The revision, north, a type, a facing, a size, a
+            colour, an id, a name, or the object count is illegal.
     """
     revision = document.get("revision")
     if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
@@ -141,7 +147,7 @@ def layout_from_document(document: Mapping[str, object]) -> YardLayout:
             raise ValueError("duplicate id")
         seen.add(obj.id)
         objects.append(obj)
-    return YardLayout(revision=revision, objects=tuple(objects))
+    return YardLayout(revision=revision, objects=tuple(objects), north=_north(document))
 
 
 def layout_document(layout: YardLayout) -> dict:
@@ -151,11 +157,12 @@ def layout_document(layout: YardLayout) -> dict:
         layout: Snapped layout.
 
     Returns:
-        ``revision`` and ``objects``. Tank calibration fields are present
-        on tanks and absent on other types.
+        ``revision``, ``north``, and ``objects``. Tank calibration fields
+        are present on tanks and absent on other types.
     """
     return {
         "revision": layout.revision,
+        "north": layout.north,
         "objects": [_object_document(item) for item in layout.objects],
     }
 
@@ -180,7 +187,7 @@ def save_layout(current: YardLayout, proposed: YardLayout) -> YardLayout:
     if proposed.revision != current.revision:
         raise RevisionConflict(current)
     checked = layout_from_document(layout_document(proposed))
-    return YardLayout(revision=current.revision + 1, objects=checked.objects)
+    return YardLayout(revision=current.revision + 1, objects=checked.objects, north=checked.north)
 
 
 def layout_delete_conflicts(
@@ -278,6 +285,71 @@ def starter_layout() -> YardLayout:
             ],
         }
     )
+
+
+def layout_blob(layout: YardLayout) -> dict:
+    """Return the object stored in the layout text column.
+
+    Args:
+        layout: Snapped layout. The revision lives in its own column.
+
+    Returns:
+        ``north`` and ``objects``. An older database row is a bare list
+        of objects and is read by ``layout_from_blob``.
+    """
+    document = layout_document(layout)
+    return {"north": document["north"], "objects": document["objects"]}
+
+
+def layout_from_blob(revision: int, stored: object) -> YardLayout:
+    """Read one layout row.
+
+    Args:
+        revision: The revision column. It wins over anything in the JSON.
+        stored: Parsed JSON. A list is an older row and means north 0.
+            A mapping carries ``objects`` and optional ``north``.
+
+    Returns:
+        The snapped layout.
+
+    Raises:
+        ValueError: The JSON is not a list or a layout object, or a field
+            inside it is illegal.
+    """
+    if isinstance(stored, list):
+        body: dict[str, object] = {"revision": revision, "objects": stored}
+    elif isinstance(stored, Mapping) and isinstance(stored.get("objects"), list):
+        body = {"revision": revision, "objects": stored["objects"]}
+        if "north" in stored:
+            body["north"] = stored["north"]
+    else:
+        raise ValueError("bad layout blob")
+    return layout_from_document(body)
+
+
+def _north(document: Mapping[str, object]) -> int:
+    """Read the yard heading.
+
+    Args:
+        document: Layout mapping. A missing ``north`` is 0.
+
+    Returns:
+        Degrees clockwise from -Z, one of the eight allowed steps.
+
+    Raises:
+        ValueError: The value is present and is not one of those steps.
+    """
+    if "north" not in document:
+        return 0
+    value = document.get("north")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("bad north")
+    if isinstance(value, float) and not value.is_integer():
+        raise ValueError("bad north")
+    north = int(value)
+    if north not in _NORTH:
+        raise ValueError("bad north")
+    return north
 
 
 def _object(raw: Mapping[str, object]) -> SceneObject:

@@ -15,6 +15,7 @@ from watering_dashboard.domain.repeater import (
     cutoff_unprotected,
     solenoid_masks_due,
 )
+from watering_dashboard.domain.sun import solar_position
 from watering_dashboard.domain.yard import YardLayout
 
 
@@ -27,6 +28,8 @@ def compose_snapshot(
     layout: YardLayout | None = None,
     bindings: Sequence[Binding] = (),
     active_schedule_ids: Sequence[str] = (),
+    latitude: float | None = None,
+    longitude: float | None = None,
 ) -> dict:
     """Build the document ``GET /api/live`` and the WebSocket send.
 
@@ -35,16 +38,20 @@ def compose_snapshot(
         desired: Desired bits, including schedule-on rows.
         discovery: Poll cycles. An online solenoid that would not be
             published is ``cutoff_unprotected``.
-        now: Instant used for the stale predicate. It does not confirm
-            a solenoid count.
+        now: Instant used for the stale predicate and the sun. It does
+            not confirm a solenoid count.
         mqtt_connected: Whether the MQTT session is up.
         layout: Stored yard. None before the database is open.
         bindings: Binding rows used to attach a tank to a sensor.
         active_schedule_ids: Schedules whose phase is starting, running,
             or stopping.
+        latitude: Site latitude. None leaves ``sun`` null.
+        longitude: Site longitude. None leaves ``sun`` null.
 
     Returns:
-        The live document. ``levels`` is one row per tank.
+        The live document. ``levels`` is one row per tank. ``sun`` is
+        elevation and azimuth in degrees, or null when a coordinate is
+        missing.
     """
     document = live.snapshot(now, mqtt_connected)
     document["desired"] = desired.snapshot_rows()
@@ -53,6 +60,12 @@ def compose_snapshot(
     masks = solenoid_masks_due(discovery, desired.solenoid_bits(), conflicts, now)
     document["cutoff_unprotected"] = cutoff_unprotected(discovery, masks)
     document["levels"] = [] if layout is None else tank_levels(layout, bindings, document["reported"])
+    position = solar_position(now, latitude, longitude)
+    document["sun"] = (
+        None
+        if position is None
+        else {"elevation": position.elevation, "azimuth": position.azimuth}
+    )
     return document
 
 

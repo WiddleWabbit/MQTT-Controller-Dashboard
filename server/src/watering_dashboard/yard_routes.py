@@ -177,7 +177,7 @@ def install_yard_routes(
         """Replace the yard document.
 
         Args:
-            request: JSON ``revision`` and ``objects``.
+            request: JSON ``revision``, optional ``north``, and ``objects``.
 
         Returns:
             204 when the document is stored. 409 ``revision_conflict``

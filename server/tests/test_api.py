@@ -956,6 +956,42 @@ def test_site_coordinates_are_stored_as_a_pair() -> None:
         assert client.get("/api/site").json()["latitude"] == -33.5
 
 
+def test_live_sun_is_null_until_coordinates_are_stored() -> None:
+    """The live document carries a sun only after both coordinates are saved."""
+    app = _client_app()
+    with TestClient(app) as client:
+        assert client.get("/api/live").json()["sun"] is None
+        _setup(client)
+        stored = client.put(
+            "/api/site",
+            json={"timezone": "UTC", "latitude": 39.742476, "longitude": -105.1786},
+        )
+        assert stored.status_code == 204
+        sun = client.get("/api/live").json()["sun"]
+        assert -90 <= sun["elevation"] <= 90
+        assert 0 <= sun["azimuth"] < 360
+
+
+def test_layout_north_survives_reopen(tmp_path: Path) -> None:
+    """North is part of the yard document and is still there after a restart."""
+    database = str(tmp_path / "dashboard.sqlite")
+    app = _client_app(database)
+    with TestClient(app) as client:
+        _setup(client)
+        layout = client.get("/api/layout").json()
+        assert layout["north"] == 0
+        layout["north"] = 90
+        assert client.put("/api/layout", json=layout).status_code == 204
+        assert client.get("/api/layout").json()["north"] == 90
+        rejected = client.get("/api/layout").json()
+        rejected["north"] = 10
+        assert client.put("/api/layout", json=rejected).status_code == 400
+        assert client.get("/api/layout").json()["north"] == 90
+    reopened = _client_app(database)
+    with TestClient(reopened) as client:
+        assert client.get("/api/layout").json()["north"] == 90
+
+
 def _later_schedule() -> dict:
     """Return a schedule whose weekday is not today.
 

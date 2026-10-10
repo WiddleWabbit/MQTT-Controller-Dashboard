@@ -227,12 +227,16 @@ def create_app(
         """Build the current live document.
 
         Returns:
-            Reported state, desired bits, tank levels, and cutoff alarms.
-            The yard comes from memory so a sync read does not touch SQLite.
+            Reported state, desired bits, tank levels, the sun, and
+            cutoff alarms. The yard and the site come from memory so a
+            sync read does not touch SQLite.
         """
         layout = yard_box.get("layout")
         items = yard_box.get("items")
         active = plan_box.get("active")
+        site = plan_box.get("site")
+        latitude = site.latitude if isinstance(site, Site) else None
+        longitude = site.longitude if isinstance(site, Site) else None
         return compose_snapshot(
             cache,
             desired,
@@ -242,6 +246,8 @@ def create_app(
             layout if isinstance(layout, YardLayout) else None,
             items if isinstance(items, list) else [],
             active if isinstance(active, list) else [],
+            latitude,
+            longitude,
         )
 
     app = build_api(cache, now, connection.get, hub, document)
