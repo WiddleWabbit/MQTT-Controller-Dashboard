@@ -4,6 +4,10 @@ import { Editor, EditorFrame } from "./Editor";
 import type { HardwareChoice } from "./edit";
 import type { SceneObject, YardLayout } from "../yard/types";
 
+function panelTag(html: string, name: string): string {
+  return new RegExp(`<div[^>]*data-panel="${name}"[^>]*>`).exec(html)?.[0] ?? "";
+}
+
 const tank: SceneObject = {
   id: "tank-1",
   type: "tank",
@@ -129,5 +133,155 @@ describe("Editor", () => {
     );
     expect(html).toContain("bed solenoid");
     expect(html).not.toContain("watering sensor 1.2");
+  });
+
+  it("puts appearance third and keeps add-block on the yard tab", () => {
+    const html = renderToStaticMarkup(
+      <Editor
+        draft={layout}
+        selectedId="tank-1"
+        choices={choices}
+        bindings={[]}
+        notice=""
+        onAdd={() => undefined}
+        onChange={() => undefined}
+        onDelete={() => undefined}
+        onBind={() => undefined}
+        onSave={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    const yard = html.indexOf('aria-label="Yard"');
+    const place = html.indexOf('aria-label="Place"');
+    const appearance = html.indexOf('aria-label="Appearance"');
+    const link = html.indexOf('aria-label="Link"');
+    expect(yard).toBeGreaterThan(-1);
+    expect(yard).toBeLessThan(place);
+    expect(place).toBeLessThan(appearance);
+    expect(appearance).toBeLessThan(link);
+    const placePanel = html.slice(html.indexOf('data-panel="place"'), html.indexOf('data-panel="appearance"'));
+    expect(panelTag(html, "place")).not.toContain("hidden");
+    expect(placePanel).toContain("Block type");
+    expect(placePanel).toContain('aria-label="Position X"');
+    expect(placePanel).toContain('aria-label="Size X"');
+    expect(placePanel).toContain("Rotate 90°");
+    const yardPanel = html.slice(html.indexOf('data-panel="yard"'), html.indexOf('data-panel="place"'));
+    expect(panelTag(html, "yard")).toContain("hidden");
+    expect(yardPanel).toContain("Add block");
+    const look = html.slice(html.indexOf('data-panel="appearance"'), html.indexOf('data-panel="link"'));
+    expect(panelTag(html, "appearance")).toContain("hidden");
+    expect(look).toContain("Rectangle");
+    expect(look).toContain("Cylinder");
+    expect(look).toContain("Rounded cylinder");
+    expect(look).toContain("Fence");
+    expect(look).toContain("Cross");
+    expect(look).not.toContain("Custom Orb");
+    expect(look).not.toContain("A thin sheet");
+    expect(look).toContain('aria-label="blue"');
+  });
+
+  it("shows fence flutes and groove measurements on the appearance tab", () => {
+    const fence = renderToStaticMarkup(
+      <Editor
+        draft={{
+          revision: 1,
+          objects: [{ ...tank, profile: { kind: "fence", flute: "trapezoid" } }],
+        }}
+        selectedId="tank-1"
+        choices={choices}
+        bindings={[]}
+        notice=""
+        onAdd={() => undefined}
+        onChange={() => undefined}
+        onDelete={() => undefined}
+        onBind={() => undefined}
+        onSave={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    const look = fence.slice(fence.indexOf('data-panel="appearance"'), fence.indexOf('data-panel="link"'));
+    expect(look).toContain("Sawtooth");
+    expect(look).toContain("Square");
+    expect(look).not.toContain('aria-label="Groove depth"');
+    expect(look).not.toContain("A thin sheet");
+
+    const grooves = renderToStaticMarkup(
+      <Editor
+        draft={{
+          revision: 1,
+          objects: [
+            {
+              ...tank,
+              profile: { kind: "grooves", form: "trapezoid", depth: 0.06, width: 0.12, spacing: 0.4 },
+            },
+          ],
+        }}
+        selectedId="tank-1"
+        choices={choices}
+        bindings={[]}
+        notice=""
+        onAdd={() => undefined}
+        onChange={() => undefined}
+        onDelete={() => undefined}
+        onBind={() => undefined}
+        onSave={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    const groovePanel = grooves.slice(
+      grooves.indexOf('data-panel="appearance"'),
+      grooves.indexOf('data-panel="link"'),
+    );
+    expect(groovePanel).toContain('aria-label="Groove depth"');
+    expect(groovePanel).toContain('aria-label="Groove width"');
+    expect(groovePanel).toContain('aria-label="Groove spacing"');
+    expect(groovePanel).not.toContain("Sawtooth");
+  });
+
+  it("disables the block tabs until something is selected", () => {
+    const html = renderToStaticMarkup(
+      <Editor
+        draft={layout}
+        selectedId={null}
+        choices={choices}
+        bindings={[]}
+        notice=""
+        onAdd={() => undefined}
+        onChange={() => undefined}
+        onDelete={() => undefined}
+        onBind={() => undefined}
+        onSave={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    expect(html).toMatch(/aria-label="Place"[^>]*disabled=""/);
+    expect(html).toMatch(/aria-label="Appearance"[^>]*disabled=""/);
+    expect(html).toMatch(/aria-label="Link"[^>]*disabled=""/);
+    expect(html).toContain("Add block");
+    expect(html).not.toContain("Block type");
+    expect(html).toContain("Select a block, or add one.");
+  });
+
+  it("says when the selected block cannot link", () => {
+    const html = renderToStaticMarkup(
+      <Editor
+        draft={{
+          revision: 1,
+          objects: [{ ...tank, id: "path", type: "decor", name: "Path", colour: "soil" }],
+        }}
+        selectedId="path"
+        choices={choices}
+        bindings={[]}
+        notice=""
+        onAdd={() => undefined}
+        onChange={() => undefined}
+        onDelete={() => undefined}
+        onBind={() => undefined}
+        onSave={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    const link = html.slice(html.indexOf('data-panel="link"'));
+    expect(link).toContain("This block does not link to hardware.");
   });
 });

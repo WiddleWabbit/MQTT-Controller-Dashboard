@@ -46,7 +46,11 @@ describe("blocksFromLayout", () => {
       "size",
       "facing",
       "colour",
+      "shape",
+      "profile",
     ]);
+    expect(blocks[0]?.shape).toBe("box");
+    expect(blocks[0]?.profile).toEqual({ kind: "flat" });
     expect(JSON.stringify(blocks)).not.toContain("http");
     expect(blocks[1]?.position).toEqual([6, 0, 0]);
   });

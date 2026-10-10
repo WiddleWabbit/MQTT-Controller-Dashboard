@@ -231,4 +231,81 @@ describe("buildYard", () => {
     expect(other.transparent).toBe(false);
     expect(other).not.toBe(picked);
   });
+
+  it("shares a box for a flat rectangle and draws a fence as its own thin mesh", () => {
+    const scene = new THREE.Scene();
+    const green = blocks().find((block) => block.id === "zone-garden");
+    if (green === undefined) {
+      throw new Error("zone");
+    }
+    buildYard(scene, {
+      blocks: [
+        { ...green, id: "plain" },
+        { ...green, id: "other", position: [8, 0, 0] },
+        {
+          ...green,
+          id: "fence",
+          position: [12, 0, 0],
+          profile: { kind: "fence", flute: "trapezoid" },
+        },
+      ],
+      fillById: new Map(),
+      activeIds: new Set(),
+      highlightedIds: new Set(),
+      selectedId: "fence",
+    });
+    const bodies = new Map<string, THREE.Mesh>();
+    scene.traverse((object) => {
+      if (object instanceof THREE.Mesh && object.name === "body" && typeof object.userData.objectId === "string") {
+        bodies.set(object.userData.objectId, object);
+      }
+    });
+    const plain = bodies.get("plain");
+    const other = bodies.get("other");
+    const fence = bodies.get("fence");
+    if (plain === undefined || other === undefined || fence === undefined) {
+      throw new Error("bodies");
+    }
+    expect(plain.geometry).toBe(other.geometry);
+    expect(plain.geometry.type).toBe("BoxGeometry");
+    expect(fence.geometry).not.toBe(plain.geometry);
+    fence.geometry.computeBoundingBox();
+    const bounds = fence.geometry.boundingBox;
+    if (bounds === null) {
+      throw new Error("bounds");
+    }
+    expect(bounds.max.z - bounds.min.z).toBeGreaterThan(0.15);
+    expect(bounds.max.z - bounds.min.z).toBeLessThan(0.5);
+    expect(fence.scale.x).toBe(1);
+    const group = scene.getObjectByName("block:fence");
+    const hit = group?.getObjectByName("hit");
+    expect(hit).toBeInstanceOf(THREE.Mesh);
+    if (hit instanceof THREE.Mesh) {
+      expect(hit.scale.z).toBe(green.size[2]);
+      const material = hit.material;
+      expect(material instanceof THREE.Material && material.opacity).toBe(0);
+    }
+    const faded = fence.material;
+    expect(faded instanceof THREE.MeshLambertMaterial && faded.opacity).toBeCloseTo(0.5);
+  });
+
+  it("fills a round tank with a cylinder", () => {
+    const scene = new THREE.Scene();
+    const tank = blocks().find((block) => block.id === "tank-main");
+    if (tank === undefined) {
+      throw new Error("tank");
+    }
+    buildYard(scene, {
+      blocks: [{ ...tank, shape: "cylinder" }],
+      fillById: new Map([["tank-main", 0.5]]),
+      activeIds: new Set(),
+      highlightedIds: new Set(),
+      selectedId: null,
+    });
+    const group = scene.getObjectByName("block:tank-main");
+    const body = group?.children.find((child) => child.name === "body");
+    const fill = group?.children.find((child) => child.name === "fill");
+    expect(body instanceof THREE.Mesh && body.geometry.type).toBe("CylinderGeometry");
+    expect(fill instanceof THREE.Mesh && fill.geometry.type).toBe("CylinderGeometry");
+  });
 });

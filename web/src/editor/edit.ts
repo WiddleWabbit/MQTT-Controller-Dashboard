@@ -91,6 +91,25 @@ export function dragPosition(
 }
 
 /**
+ * Set one component of the minimum corner.
+ *
+ * @param object - Block being edited.
+ * @param axis - `x`, `y`, or `z`.
+ * @param value - Requested component before the grid snap.
+ * @returns A copy with that component snapped. A non-finite value
+ *   returns the same block.
+ */
+export function setPosition(object: SceneObject, axis: "x" | "y" | "z", value: number): SceneObject {
+  if (!Number.isFinite(value)) {
+    return object;
+  }
+  return {
+    ...object,
+    position: { ...object.position, [axis]: snapComponent(value) },
+  };
+}
+
+/**
  * Set one edge length.
  *
  * @param object - Block being edited.

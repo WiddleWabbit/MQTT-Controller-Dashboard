@@ -7,6 +7,22 @@ export type ColourToken = "slate" | "royal" | "green" | "blue" | "amber" | "soil
 /** Object kinds the yard can draw. */
 export type ObjectType = "decor" | "plant" | "tank" | "pump" | "zone" | "controller";
 
+/** Solid the block fills. A missing value means a rectangle. */
+export type BlockShape = "box" | "cylinder" | "rounded-cylinder";
+
+/** Fence rib. */
+export type FenceFlute = "trapezoid" | "square" | "sawtooth";
+
+/** Groove cut. */
+export type GrooveForm = "rectangle" | "trapezoid";
+
+/** Surface treatment. A missing value means a flat face. */
+export type SurfaceProfile =
+  | { kind: "flat" }
+  | { kind: "fence"; flute: FenceFlute }
+  | { kind: "grooves"; form: GrooveForm; depth: number; width: number; spacing: number }
+  | { kind: "cross"; form: GrooveForm; depth: number; width: number; spacing: number };
+
 /** One integer grid point. */
 export interface GridPoint {
   x: number;
@@ -23,6 +39,10 @@ export interface SceneObject {
   size: GridPoint;
   facing: Facing;
   colour: ColourToken;
+  /** Omitted on an older block, which means a rectangle. */
+  shape?: BlockShape;
+  /** Omitted on an older block, which means a flat face. */
+  profile?: SurfaceProfile;
   capacity_litres?: number | null;
   raw_empty?: number | null;
   raw_full?: number | null;
@@ -63,6 +83,10 @@ export interface BoxDescriptor {
   size: [number, number, number];
   facing: Facing;
   colour: ColourToken;
+  /** Omitted when the caller only needs the size box. */
+  shape?: BlockShape;
+  /** Omitted when the caller only needs the size box. */
+  profile?: SurfaceProfile;
 }
 
 /**

@@ -1,9 +1,11 @@
 import * as THREE from "three";
+import { buildBody } from "./body";
 import { COLOURS, FILL_COLOUR, GROUND_COLOUR, HIGHLIGHT_COLOUR } from "./colours";
 import { daylight } from "./daylight";
 import { SUN_DISTANCE, sunDirection } from "./frame";
+import { isSheet } from "./profile";
 import { facingRadians, groundSize } from "./poses";
-import type { BoxDescriptor, CameraPose } from "./types";
+import type { BlockShape, BoxDescriptor, CameraPose, SurfaceProfile } from "./types";
 
 /** Elevation and azimuth from the live snapshot, in degrees. */
 export interface SunView {
@@ -31,16 +33,24 @@ export interface YardModel {
 /**
  * Replace the scene with the ground, two lights, and one group per block.
  *
- * Meshes share one box. Each colour token has one Lambert material, plus
- * the fill, the highlight, and the pulsing pump. The sun casts a soft
- * shadow onto the ground.
+ * A flat rectangle shares one box. A flat cylinder shares one cylinder.
+ * Any other body has its own mesh. Each colour token has one Lambert
+ * material, plus the fill, the highlight, and the pulsing pump. The sun
+ * casts a soft shadow onto the ground.
  *
  * @param scene - Scene to rebuild. Previous children are removed.
  * @param model - Boxes and the live flags that change their colour.
  */
 export function buildYard(scene: THREE.Scene, model: YardModel): void {
   disposeContents(scene);
-  const geometry = new THREE.BoxGeometry(1, 1, 1);
+  const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
+  const cylinderGeometry = new THREE.CylinderGeometry(0.5, 0.5, 1, 24);
+  const hitMaterial = new THREE.MeshBasicMaterial({
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    colorWrite: false,
+  });
   const byToken = new Map<string, THREE.MeshLambertMaterial>();
   const tokenMaterial = (token: string): THREE.MeshLambertMaterial => {
     const existing = byToken.get(token);
@@ -126,25 +136,38 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
       block.position[2] + sz / 2,
     );
     group.rotation.y = facingRadians(block.facing);
-    const body = new THREE.Mesh(
-      geometry,
+    const shape = block.shape ?? "box";
+    const profile = block.profile ?? { kind: "flat" };
+    const bodyMesh = new THREE.Mesh(
+      bodyGeometry(boxGeometry, cylinderGeometry, shape, [sx, sy, sz], profile),
       shownMaterial(
         materialFor(block, model, tokenMaterial, highlightMaterial, pumpMaterial),
         block.id === model.selectedId,
       ),
     );
-    body.name = "body";
-    body.scale.set(sx, sy, sz);
-    body.castShadow = true;
-    body.receiveShadow = true;
-    body.userData.objectId = block.id;
-    group.add(body);
+    bodyMesh.name = "body";
+    const fitted = bodyMesh.geometry !== boxGeometry && bodyMesh.geometry !== cylinderGeometry;
+    bodyMesh.scale.set(fitted ? 1 : sx, fitted ? 1 : sy, fitted ? 1 : sz);
+    bodyMesh.castShadow = true;
+    bodyMesh.receiveShadow = true;
+    bodyMesh.userData.objectId = block.id;
+    group.add(bodyMesh);
+    if (isSheet(profile)) {
+      const hit = new THREE.Mesh(boxGeometry, hitMaterial);
+      hit.name = "hit";
+      hit.scale.set(sx, sy, sz);
+      hit.castShadow = false;
+      hit.receiveShadow = false;
+      hit.userData.objectId = block.id;
+      group.add(hit);
+    }
     if (block.type === "tank") {
       const fraction = model.fillById.get(block.id) ?? 0;
       if (fraction > 0) {
         const inset = 0.08;
         const height = sy * (1 - inset * 2) * Math.min(fraction, 1);
-        const fill = new THREE.Mesh(geometry, shownMaterial(fillMaterial, block.id === model.selectedId));
+        const fillGeometry = shape === "box" ? boxGeometry : cylinderGeometry;
+        const fill = new THREE.Mesh(fillGeometry, shownMaterial(fillMaterial, block.id === model.selectedId));
         fill.name = "fill";
         fill.scale.set(sx * (1 - inset), height, sz * (1 - inset));
         fill.position.y = -sy / 2 + sy * inset + height / 2;
@@ -202,6 +225,41 @@ export function applyPose(
   camera.position.set(pose.position[0], pose.position[1], pose.position[2]);
   camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
   camera.updateProjectionMatrix();
+}
+
+/**
+ * Choose the geometry for one block.
+ *
+ * A flat rectangle returns the shared box. A flat cylinder returns the
+ * shared cylinder. The caller scales those. Any other plan is a mesh
+ * already sized in local space.
+ *
+ * @param box - Shared unit box.
+ * @param cylinder - Shared unit cylinder.
+ * @param shape - Solid named on the block.
+ * @param size - Edge lengths.
+ * @param profile - Surface treatment.
+ * @returns Geometry for the body mesh.
+ */
+function bodyGeometry(
+  box: THREE.BoxGeometry,
+  cylinder: THREE.CylinderGeometry,
+  shape: BlockShape,
+  size: [number, number, number],
+  profile: SurfaceProfile,
+): THREE.BufferGeometry {
+  const plan = buildBody(shape, size, profile);
+  if (plan.mode === "box") {
+    return box;
+  }
+  if (plan.mode === "cylinder") {
+    return cylinder;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(plan.positions, 3));
+  geometry.setAttribute("normal", new THREE.BufferAttribute(plan.normals, 3));
+  geometry.setIndex(new THREE.BufferAttribute(plan.indices, 1));
+  return geometry;
 }
 
 function materialFor(

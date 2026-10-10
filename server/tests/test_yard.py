@@ -123,6 +123,60 @@ def test_older_layout_blob_has_no_north() -> None:
     assert layout_from_blob(8, stored).revision == 8
 
 
+def test_shape_and_profile_default_to_a_flat_box_and_round_trip() -> None:
+    """A missing look is a flat box. A fence, a groove, and a cross are stored."""
+    plain = layout_from_document({"revision": 1, "objects": [_zone()]})
+    assert plain.objects[0].shape == "box"
+    assert plain.objects[0].profile.kind == "flat"
+    assert "shape" not in layout_document(plain)["objects"][0]
+    assert "profile" not in layout_document(plain)["objects"][0]
+    fence = layout_from_document(
+        {
+            "revision": 1,
+            "objects": [
+                _zone(shape="cylinder", profile={"kind": "fence", "flute": "sawtooth"})
+            ],
+        }
+    )
+    saved = save_layout(plain, fence)
+    stored = layout_document(saved)["objects"][0]
+    assert stored["shape"] == "cylinder"
+    assert stored["profile"] == {"kind": "fence", "flute": "sawtooth"}
+    grooves = {
+        "kind": "grooves",
+        "form": "rectangle",
+        "depth": 0.08,
+        "width": 0.1,
+        "spacing": 0.4,
+    }
+    loaded = layout_from_document({"revision": 0, "objects": [_zone(profile=grooves)]})
+    assert loaded.objects[0].profile.depth == 0.08
+    assert layout_from_blob(4, layout_blob(loaded)).objects[0].profile.form == "rectangle"
+    cross = {
+        "kind": "cross",
+        "form": "trapezoid",
+        "depth": 0.06,
+        "width": 0.12,
+        "spacing": 0.4,
+    }
+    crossed = layout_from_document({"revision": 0, "objects": [_zone(profile=cross)]})
+    assert layout_document(crossed)["objects"][0]["profile"] == cross
+    rejected = [
+        {"kind": "fence", "flute": "wave"},
+        {"kind": "fence"},
+        {"kind": "grooves", "form": "rectangle", "depth": 2, "width": 0.1, "spacing": 0.4},
+        {"kind": "grooves", "form": "rectangle", "depth": 0.08, "width": 0.5, "spacing": 0.4},
+        {"kind": "grooves", "form": "wave", "depth": 0.08, "width": 0.1, "spacing": 0.4},
+        {"kind": "nope"},
+        "flat",
+    ]
+    for profile in rejected:
+        with pytest.raises(ValueError):
+            layout_from_document({"revision": 0, "objects": [_zone(profile=profile)]})
+    with pytest.raises(ValueError):
+        layout_from_document({"revision": 0, "objects": [_zone(shape="capsule")]})
+
+
 def test_layout_delete_conflicts_names_schedules_and_save_does_not() -> None:
     """Schedule references are reported beside save, which ignores them."""
     conflicts = layout_delete_conflicts(["z1", "p1"], {"z1": ["morning"]})

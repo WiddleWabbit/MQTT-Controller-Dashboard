@@ -53,8 +53,37 @@ class Vec3:
 
 
 @dataclass(frozen=True)
+class SurfaceProfile:
+    """How the outside of a block is drawn.
+
+    Args:
+        kind: ``flat``, ``fence``, ``grooves``, or ``cross``.
+        flute: Fence rib. ``trapezoid``, ``square``, or ``sawtooth``.
+            Empty unless the kind is ``fence``.
+        form: Cut shape. ``rectangle`` or ``trapezoid``. Empty unless
+            the kind is ``grooves`` or ``cross``.
+        depth: Groove depth in yard units.
+        width: Groove width in yard units.
+        spacing: Groove pitch in yard units. Wider than ``width``.
+    """
+
+    kind: str
+    flute: str = ""
+    form: str = ""
+    depth: float = 0.0
+    width: float = 0.0
+    spacing: float = 0.0
+
+
+_FLAT = SurfaceProfile("flat")
+_SHAPES = frozenset({"box", "cylinder", "rounded-cylinder"})
+_FLUTES = frozenset({"trapezoid", "square", "sawtooth"})
+_GROOVE_FORMS = frozenset({"rectangle", "trapezoid"})
+
+
+@dataclass(frozen=True)
 class SceneObject:
-    """One box in the yard.
+    """One block in the yard.
 
     Args:
         id: Stable id, 1..64 characters, unique in the document.
@@ -69,6 +98,10 @@ class SceneObject:
         raw_empty: Raw count that means empty. Tanks only.
         raw_full: Raw count that means full. Tanks only. May be below
             ``raw_empty``.
+        shape: ``box``, ``cylinder``, or ``rounded-cylinder``. An older
+            object that omits it means ``box``.
+        profile: Surface treatment. An older object that omits it means
+            a flat face.
     """
 
     id: str
@@ -81,6 +114,8 @@ class SceneObject:
     capacity_litres: float | None = None
     raw_empty: int | None = None
     raw_full: int | None = None
+    shape: str = "box"
+    profile: SurfaceProfile = _FLAT
 
 
 @dataclass(frozen=True)
@@ -387,6 +422,8 @@ def _object(raw: Mapping[str, object]) -> SceneObject:
         capacity_litres=capacity,
         raw_empty=raw_empty,
         raw_full=raw_full,
+        shape=_shape(raw),
+        profile=_profile(raw),
     )
 
 
@@ -408,11 +445,104 @@ def _object_document(item: SceneObject) -> dict:
         "facing": item.facing,
         "colour": item.colour,
     }
+    if item.shape != "box":
+        document["shape"] = item.shape
+    if item.profile.kind == "fence":
+        document["profile"] = {"kind": "fence", "flute": item.profile.flute}
+    elif item.profile.kind in ("grooves", "cross"):
+        document["profile"] = {
+            "kind": item.profile.kind,
+            "form": item.profile.form,
+            "depth": item.profile.depth,
+            "width": item.profile.width,
+            "spacing": item.profile.spacing,
+        }
     if item.type == "tank":
         document["capacity_litres"] = item.capacity_litres
         document["raw_empty"] = item.raw_empty
         document["raw_full"] = item.raw_full
     return document
+
+
+def _shape(raw: Mapping[str, object]) -> str:
+    """Read the solid, treating a missing field as a rectangle.
+
+    Args:
+        raw: One object mapping.
+
+    Returns:
+        ``box``, ``cylinder``, or ``rounded-cylinder``.
+
+    Raises:
+        ValueError: The field is present and not one of those solids.
+    """
+    if "shape" not in raw:
+        return "box"
+    value = raw.get("shape")
+    if value not in _SHAPES:
+        raise ValueError("bad shape")
+    return str(value)
+
+
+def _profile(raw: Mapping[str, object]) -> SurfaceProfile:
+    """Read the surface treatment, treating a missing field as flat.
+
+    Args:
+        raw: One object mapping.
+
+    Returns:
+        A flat face, a fence flute, a groove, or a cross.
+
+    Raises:
+        ValueError: The field is present and not one of those treatments,
+            or a groove measurement is out of range.
+    """
+    if "profile" not in raw:
+        return _FLAT
+    value = raw.get("profile")
+    if not isinstance(value, Mapping):
+        raise ValueError("bad profile")
+    kind = value.get("kind")
+    if kind == "flat":
+        return _FLAT
+    if kind == "fence":
+        flute = value.get("flute")
+        if flute not in _FLUTES:
+            raise ValueError("bad profile")
+        return SurfaceProfile(kind="fence", flute=str(flute))
+    if kind not in ("grooves", "cross"):
+        raise ValueError("bad profile")
+    form = value.get("form")
+    if form not in _GROOVE_FORMS:
+        raise ValueError("bad profile")
+    depth = _unit(value.get("depth"), 0.01, 0.5)
+    width = _unit(value.get("width"), 0.02, 2.0)
+    spacing = _unit(value.get("spacing"), 0.04, 4.0)
+    if spacing <= width:
+        raise ValueError("bad profile")
+    return SurfaceProfile(kind=str(kind), form=str(form), depth=depth, width=width, spacing=spacing)
+
+
+def _unit(value: object, low: float, high: float) -> float:
+    """Read one groove measurement.
+
+    Args:
+        value: Candidate number.
+        low: Smallest allowed value.
+        high: Largest allowed value.
+
+    Returns:
+        The number.
+
+    Raises:
+        ValueError: The value is not a finite number in range.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("bad profile")
+    number = float(value)
+    if not math.isfinite(number) or number < low or number > high:
+        raise ValueError("bad profile")
+    return number
 
 
 def _text(value: object, limit: int, message: str) -> str:

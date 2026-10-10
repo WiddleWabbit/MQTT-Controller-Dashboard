@@ -60,6 +60,8 @@ export function blocksFromLayout(layout: YardLayout): BoxDescriptor[] {
     size: [object.size.x, object.size.y, object.size.z],
     facing: object.facing,
     colour: object.colour,
+    shape: object.shape ?? "box",
+    profile: object.profile ?? { kind: "flat" },
   }));
 }
 

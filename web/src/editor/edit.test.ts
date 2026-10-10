@@ -4,6 +4,7 @@ import {
   channelsFor,
   dragPosition,
   resizeAxis,
+  setPosition,
   rotateQuarter,
   rotateQuarterBack,
 } from "./edit";
@@ -59,6 +60,14 @@ describe("rotateQuarter", () => {
   });
 });
 
+describe("setPosition", () => {
+  it("snaps one axis and leaves a non-finite value alone", () => {
+    expect(setPosition(zone, "x", 3.5).position).toEqual({ x: 4, y: 0, z: 4 });
+    expect(setPosition(zone, "z", 4.5).position.z).toBe(4);
+    expect(setPosition(zone, "y", Number.NaN)).toBe(zone);
+  });
+});
+
 describe("changeObjectType", () => {
   it("keeps the block and drops calibration when it stops being a tank", () => {
     const decor = changeObjectType(
@@ -103,6 +112,16 @@ describe("changeObjectType", () => {
     expect(tank).not.toHaveProperty("raw_empty");
     expect(tank).not.toHaveProperty("raw_full");
     expect(changeObjectType(zone, "zone")).toBe(zone);
+  });
+
+  it("keeps a shape and a profile when the type changes", () => {
+    const next = changeObjectType(
+      { ...zone, shape: "cylinder", profile: { kind: "fence", flute: "square" } },
+      "decor",
+    );
+    expect(next.shape).toBe("cylinder");
+    expect(next.profile).toEqual({ kind: "fence", flute: "square" });
+    expect(next.type).toBe("decor");
   });
 });
 

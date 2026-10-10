@@ -1,8 +1,19 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { COLOURS } from "../yard/colours";
+import { grooveProfile } from "../yard/profile";
+import type {
+  BindingItem,
+  BlockShape,
+  ColourToken,
+  FenceFlute,
+  GrooveForm,
+  ObjectType,
+  SceneObject,
+  SurfaceProfile,
+  YardLayout,
+} from "../yard/types";
 import { assignHardware, editModeAvailable } from "../yard/poses";
-import type { BindingItem, ColourToken, ObjectType, SceneObject, YardLayout } from "../yard/types";
-import { bindingKind, changeObjectType, channelsFor, hardwareKey, rotateQuarter } from "./edit";
+import { bindingKind, changeObjectType, channelsFor, hardwareKey, rotateQuarter, setPosition } from "./edit";
 import type { HardwareChoice } from "./edit";
 import { resizeFromAxisDrag } from "./handles";
 
@@ -16,6 +27,14 @@ const PALETTE: { type: ObjectType; label: string }[] = [
 ];
 
 const COLOUR_TOKENS: ColourToken[] = ["slate", "royal", "green", "blue", "amber", "soil"];
+
+const SHAPES: { shape: BlockShape; label: string }[] = [
+  { shape: "box", label: "Rectangle" },
+  { shape: "cylinder", label: "Cylinder" },
+  { shape: "rounded-cylinder", label: "Rounded cylinder" },
+];
+
+type EditorTab = "yard" | "place" | "appearance" | "link";
 
 /**
  * Render editor children only when edit mode is available.
@@ -43,6 +62,9 @@ export function EditorFrame(props: {
 /**
  * Palette, selection inspector, and save for the yard draft.
  *
+ * Save and Cancel stay above four tabs. Yard adds a block. Place, Appearance,
+ * and Link edit the selected block. Appearance is the third tab.
+ *
  * @param props - Draft document and the handlers that change it.
  * @returns The floating editor card.
  */
@@ -60,12 +82,29 @@ export function Editor(props: {
   onCancel: () => void;
 }) {
   const selected = props.draft.objects.find((object) => object.id === props.selectedId) ?? null;
+  const [tab, setTab] = useState<EditorTab>(selected === null ? "yard" : "place");
   const [addType, setAddType] = useState<ObjectType>(selected?.type ?? "zone");
+  const selectionId = selected?.id ?? null;
+  const previousSelection = useRef(selectionId);
+  useEffect(() => {
+    if (selectionId === null) {
+      setTab("yard");
+    } else if (previousSelection.current === null) {
+      setTab("place");
+    }
+    previousSelection.current = selectionId;
+  }, [selectionId]);
   useEffect(() => {
     if (selected !== null) {
       setAddType(selected.type);
     }
   }, [selected?.id, selected?.type]);
+  const tabs: { id: EditorTab; label: string; icon: ReactNode }[] = [
+    { id: "yard", label: "Yard", icon: <PlusIcon /> },
+    { id: "place", label: "Place", icon: <MoveIcon /> },
+    { id: "appearance", label: "Appearance", icon: <SwatchIcon /> },
+    { id: "link", label: "Link", icon: <LinkIcon /> },
+  ];
   return (
     <aside className="editor" aria-label="Edit yard">
       <div className="row">
@@ -77,56 +116,74 @@ export function Editor(props: {
         </button>
       </div>
       {props.notice !== "" ? <p className="notice">{props.notice}</p> : null}
-      <div className="add-block">
-        <label>
-          Type
-          <select aria-label="Type" value={addType} onChange={(event) => setAddType(event.target.value as ObjectType)}>
-            {PALETTE.map((item) => (
-              <option key={item.type} value={item.type}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button type="button" onClick={() => props.onAdd(addType)}>
-          Add block
-        </button>
+      <div className="editor-tabs" role="tablist" aria-label="Editor sections">
+        {tabs.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-label={item.label}
+            aria-selected={tab === item.id}
+            disabled={item.id !== "yard" && selected === null}
+            onClick={() => setTab(item.id)}
+          >
+            {item.icon}
+            <span>{item.label}</span>
+          </button>
+        ))}
       </div>
-      {selected === null ? (
-        <p className="meta">Select a block, or add one.</p>
-      ) : (
-        <ObjectFields
-          object={selected}
-          choices={props.choices}
-          bindings={props.bindings}
-          onChange={props.onChange}
-          onDelete={props.onDelete}
-          onBind={props.onBind}
-        />
+      <div data-panel="yard" hidden={tab !== "yard"} role="tabpanel">
+        <div className="add-block">
+          <label>
+            Type
+            <select aria-label="Type" value={addType} onChange={(event) => setAddType(event.target.value as ObjectType)}>
+              {PALETTE.map((item) => (
+                <option key={item.type} value={item.type}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="button" onClick={() => props.onAdd(addType)}>
+            Add block
+          </button>
+        </div>
+        {selected === null ? <p className="meta">Select a block, or add one.</p> : null}
+      </div>
+      {selected === null ? null : (
+        <>
+          <div data-panel="place" hidden={tab !== "place"} role="tabpanel">
+            <PlaceFields object={selected} onChange={props.onChange} onDelete={props.onDelete} />
+          </div>
+          <div data-panel="appearance" hidden={tab !== "appearance"} role="tabpanel">
+            <AppearanceFields object={selected} onChange={props.onChange} />
+          </div>
+          <div data-panel="link" hidden={tab !== "link"} role="tabpanel">
+            <LinkFields
+              object={selected}
+              choices={props.choices}
+              bindings={props.bindings}
+              onBind={props.onBind}
+            />
+          </div>
+        </>
       )}
     </aside>
   );
 }
 
 /**
- * Fields for the selected block.
+ * Name, type, position, size, facing, and delete for one block.
  *
  * @param props - The block and the handlers for its fields.
- * @returns Type, name, size, facing, colour, link, and delete.
+ * @returns The place panel.
  */
-function ObjectFields(props: {
+function PlaceFields(props: {
   object: SceneObject;
-  choices: HardwareChoice[];
-  bindings: BindingItem[];
   onChange: (object: SceneObject) => void;
   onDelete: (id: string) => void;
-  onBind: (items: BindingItem[]) => void;
 }) {
   const { object } = props;
-  const kind = bindingKind(object.type);
-  const stored = props.bindings.find((item) => item.object_id === object.id);
-  const current = stored !== undefined && stored.kind === kind ? stored : undefined;
-  const options = linkOptions(object, props.choices, current);
   return (
     <div className="inspector">
       <label>
@@ -134,9 +191,7 @@ function ObjectFields(props: {
         <select
           aria-label="Block type"
           value={object.type}
-          onChange={(event) =>
-            props.onChange(changeObjectType(object, event.target.value as ObjectType))
-          }
+          onChange={(event) => props.onChange(changeObjectType(object, event.target.value as ObjectType))}
         >
           {PALETTE.map((item) => (
             <option key={item.type} value={item.type}>
@@ -153,9 +208,34 @@ function ObjectFields(props: {
           onChange={(event) => props.onChange({ ...object, name: event.target.value })}
         />
       </label>
-      <SizeField object={object} axis="x" label="X" onChange={props.onChange} />
-      <SizeField object={object} axis="y" label="Y" onChange={props.onChange} />
-      <SizeField object={object} axis="z" label="Z" onChange={props.onChange} />
+      <AxisField object={object} axis="x" label="Position X" kind="position" onChange={props.onChange} />
+      <AxisField object={object} axis="y" label="Position Y" kind="position" onChange={props.onChange} />
+      <AxisField object={object} axis="z" label="Position Z" kind="position" onChange={props.onChange} />
+      <AxisField object={object} axis="x" label="Size X" kind="size" onChange={props.onChange} />
+      <AxisField object={object} axis="y" label="Size Y" kind="size" onChange={props.onChange} />
+      <AxisField object={object} axis="z" label="Size Z" kind="size" onChange={props.onChange} />
+      <button type="button" onClick={() => props.onChange(rotateQuarter(object))}>
+        Rotate 90°
+      </button>
+      <button type="button" onClick={() => props.onDelete(object.id)}>
+        Delete
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Colour, solid, and surface for one block.
+ *
+ * @param props - The block and the change handler.
+ * @returns The appearance panel.
+ */
+function AppearanceFields(props: { object: SceneObject; onChange: (object: SceneObject) => void }) {
+  const { object } = props;
+  const shape = object.shape ?? "box";
+  const profile = object.profile ?? { kind: "flat" };
+  return (
+    <div className="inspector">
       <div className="swatches" role="group" aria-label="Colour">
         {COLOUR_TOKENS.map((token) => (
           <button
@@ -168,61 +248,227 @@ function ObjectFields(props: {
           />
         ))}
       </div>
-      <button type="button" onClick={() => props.onChange(rotateQuarter(object))}>
-        Rotate 90°
-      </button>
-      {kind !== null ? (
-        <label>
-          Link
-          <select
-            aria-label={`Link ${object.name}`}
-            value={current === undefined ? "" : hardwareKey(current)}
-            onChange={(event) => changeLink(event.target.value, object, options, current, props)}
+      <div className="choice-row" role="group" aria-label="Shape">
+        {SHAPES.map((item) => (
+          <button
+            key={item.shape}
+            type="button"
+            aria-pressed={shape === item.shape}
+            onClick={() => props.onChange({ ...object, shape: item.shape })}
           >
-            <option value="">Not linked</option>
-            {options.map((choice) => (
-              <option key={hardwareKey(choice)} value={hardwareKey(choice)}>
-                {choice.label}
-              </option>
-            ))}
-          </select>
-        </label>
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <div className="choice-row" role="group" aria-label="Surface">
+        <button type="button" aria-pressed={profile.kind === "flat"} onClick={() => chooseProfile(object, "flat", props.onChange)}>
+          Flat
+        </button>
+        <button type="button" aria-pressed={profile.kind === "fence"} onClick={() => chooseProfile(object, "fence", props.onChange)}>
+          Fence
+        </button>
+        <button
+          type="button"
+          aria-pressed={profile.kind === "grooves"}
+          onClick={() => chooseProfile(object, "grooves", props.onChange)}
+        >
+          Grooves
+        </button>
+        <button type="button" aria-pressed={profile.kind === "cross"} onClick={() => chooseProfile(object, "cross", props.onChange)}>
+          Cross
+        </button>
+      </div>
+      {profile.kind === "fence" ? (
+        <div className="choice-row" role="group" aria-label="Flute">
+          {(["trapezoid", "square", "sawtooth"] as FenceFlute[]).map((flute) => (
+            <button
+              key={flute}
+              type="button"
+              aria-pressed={profile.flute === flute}
+              onClick={() => props.onChange({ ...object, profile: { kind: "fence", flute } })}
+            >
+              {flute === "trapezoid" ? "Trapezoid" : flute === "square" ? "Square" : "Sawtooth"}
+            </button>
+          ))}
+        </div>
       ) : null}
-      <button type="button" onClick={() => props.onDelete(object.id)}>
-        Delete
-      </button>
+      {profile.kind === "grooves" || profile.kind === "cross" ? (
+        <GrooveFields object={object} profile={profile} onChange={props.onChange} />
+      ) : null}
     </div>
   );
 }
 
 /**
- * One size field. The value is snapped and kept between 1 and 64.
+ * Depth, width, and spacing for a groove or a cross.
  *
- * @param props - Axis and the block.
+ * @param props - The block, its cut, and the change handler.
+ * @returns Three number fields and the cut shape.
+ */
+function GrooveFields(props: {
+  object: SceneObject;
+  profile: Extract<SurfaceProfile, { kind: "grooves" | "cross" }>;
+  onChange: (object: SceneObject) => void;
+}) {
+  const set = (form: GrooveForm, depth: number, width: number, spacing: number) => {
+    props.onChange({ ...props.object, profile: grooveProfile(props.profile.kind, form, depth, width, spacing) });
+  };
+  return (
+    <>
+      <div className="choice-row" role="group" aria-label="Groove form">
+        {(["rectangle", "trapezoid"] as GrooveForm[]).map((form) => (
+          <button key={form} type="button" aria-pressed={props.profile.form === form} onClick={() => set(form, props.profile.depth, props.profile.width, props.profile.spacing)}>
+            {form === "rectangle" ? "Rectangle" : "Trapezoid"}
+          </button>
+        ))}
+      </div>
+      <GrooveNumber
+        label="Groove depth"
+        value={props.profile.depth}
+        onChange={(value) => set(props.profile.form, value, props.profile.width, props.profile.spacing)}
+      />
+      <GrooveNumber
+        label="Groove width"
+        value={props.profile.width}
+        onChange={(value) => set(props.profile.form, props.profile.depth, value, props.profile.spacing)}
+      />
+      <GrooveNumber
+        label="Groove spacing"
+        value={props.profile.spacing}
+        onChange={(value) => set(props.profile.form, props.profile.depth, props.profile.width, value)}
+      />
+    </>
+  );
+}
+
+/**
+ * Hardware link for one block.
+ *
+ * Decor and plant have nothing to bind. The other types keep the channel
+ * list they had on the old card.
+ *
+ * @param props - The block, the discovered channels, and the bind handler.
+ * @returns The link panel.
+ */
+function LinkFields(props: {
+  object: SceneObject;
+  choices: HardwareChoice[];
+  bindings: BindingItem[];
+  onBind: (items: BindingItem[]) => void;
+}) {
+  const { object } = props;
+  const kind = bindingKind(object.type);
+  const stored = props.bindings.find((item) => item.object_id === object.id);
+  const current = stored !== undefined && stored.kind === kind ? stored : undefined;
+  const options = linkOptions(object, props.choices, current);
+  if (kind === null) {
+    return <p className="meta">This block does not link to hardware.</p>;
+  }
+  return (
+    <div className="inspector">
+      <label>
+        Link
+        <select
+          aria-label={`Link ${object.name}`}
+          value={current === undefined ? "" : hardwareKey(current)}
+          onChange={(event) => changeLink(event.target.value, object, options, current, props)}
+        >
+          <option value="">Not linked</option>
+          {options.map((choice) => (
+            <option key={hardwareKey(choice)} value={hardwareKey(choice)}>
+              {choice.label}
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
+  );
+}
+
+/**
+ * One position or size field.
+ *
+ * @param props - Axis, whether it moves or resizes, and the block.
  * @returns A number input.
  */
-function SizeField(props: {
+function AxisField(props: {
   object: SceneObject;
   axis: "x" | "y" | "z";
   label: string;
+  kind: "position" | "size";
   onChange: (object: SceneObject) => void;
 }) {
+  const value = props.kind === "position" ? props.object.position[props.axis] : props.object.size[props.axis];
   return (
     <label>
       {props.label}
       <input
         aria-label={props.label}
         type="number"
-        min={1}
-        max={64}
-        value={props.object.size[props.axis]}
+        min={props.kind === "size" ? 1 : undefined}
+        max={props.kind === "size" ? 64 : undefined}
+        value={value}
         onChange={(event) => {
           const next = Number(event.target.value);
+          if (props.kind === "position") {
+            props.onChange(setPosition(props.object, props.axis, next));
+            return;
+          }
           props.onChange(resizeFromAxisDrag(props.object, props.axis, next - props.object.size[props.axis]));
         }}
       />
     </label>
   );
+}
+
+/**
+ * One groove measurement.
+ *
+ * @param props - Label, current value, and the change handler.
+ * @returns A number input.
+ */
+function GrooveNumber(props: { label: string; value: number; onChange: (value: number) => void }) {
+  return (
+    <label>
+      {props.label}
+      <input
+        aria-label={props.label}
+        type="number"
+        step={0.01}
+        value={props.value}
+        onChange={(event) => props.onChange(Number(event.target.value))}
+      />
+    </label>
+  );
+}
+
+/**
+ * Switch the surface, keeping a fence flute and a cut's measurements.
+ *
+ * @param object - Block being edited.
+ * @param kind - Treatment the operator picked.
+ * @param onChange - Receives the updated block.
+ */
+function chooseProfile(
+  object: SceneObject,
+  kind: SurfaceProfile["kind"],
+  onChange: (object: SceneObject) => void,
+): void {
+  if (kind === "flat") {
+    onChange({ ...object, profile: { kind: "flat" } });
+    return;
+  }
+  if (kind === "fence") {
+    const flute = object.profile?.kind === "fence" ? object.profile.flute : "trapezoid";
+    onChange({ ...object, profile: { kind: "fence", flute } });
+    return;
+  }
+  const kept = object.profile?.kind === "grooves" || object.profile?.kind === "cross" ? object.profile : null;
+  const next =
+    kept === null
+      ? grooveProfile(kind, "trapezoid", 0.06, 0.12, 0.4)
+      : grooveProfile(kind, kept.form, kept.depth, kept.width, kept.spacing);
+  onChange({ ...object, profile: next });
 }
 
 /**
@@ -283,4 +529,54 @@ function changeLink(
   if (choice !== undefined) {
     props.onBind(assignHardware(props.bindings, object.id, choice));
   }
+}
+
+/** Plus drawn for the Yard tab. */
+function PlusIcon(): ReactNode {
+  return (
+    <svg viewBox="0 0 18 18" aria-hidden="true">
+      <path d="M9 3.5v11M3.5 9h11" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Move cross drawn for the Place tab. */
+function MoveIcon(): ReactNode {
+  return (
+    <svg viewBox="0 0 18 18" aria-hidden="true">
+      <path
+        d="M9 2.5v13M2.5 9h13M9 2.5 7 4.5M9 2.5 11 4.5M9 15.5 7 13.5M9 15.5 11 13.5M2.5 9 4.5 7M2.5 9 4.5 11M15.5 9 13.5 7M15.5 9 13.5 11"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** Swatch drawn for the Appearance tab. */
+function SwatchIcon(): ReactNode {
+  return (
+    <svg viewBox="0 0 18 18" aria-hidden="true">
+      <circle cx="9" cy="9" r="5.2" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      <circle cx="9" cy="9" r="2" fill="currentColor" />
+    </svg>
+  );
+}
+
+/** Chain drawn for the Link tab. */
+function LinkIcon(): ReactNode {
+  return (
+    <svg viewBox="0 0 18 18" aria-hidden="true">
+      <path
+        d="M7.2 10.8 5.6 12.4a2.4 2.4 0 0 1-3.4-3.4L4.6 6.6a2.4 2.4 0 0 1 3.4 0M10.8 7.2l1.6-1.6a2.4 2.4 0 0 1 3.4 3.4L13.4 11.4a2.4 2.4 0 0 1-3.4 0"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
 }
