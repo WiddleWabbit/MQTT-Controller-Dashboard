@@ -6,9 +6,9 @@ import { axisPlaneNormal, dragAlongAxis, rayPlanePoint, resizeFromAxisDrag } fro
 import { dragPosition } from "../editor/edit";
 import type { ReportedChannel } from "../live/types";
 import { activeObjectIds } from "./activity";
-import type { YardStyle } from "./appearance";
+import { skyBackground, type YardStyle } from "./appearance";
 import { Compass } from "./Compass";
-import { LIVE_WEATHER } from "./daylight";
+import { LIVE_WEATHER, skyBand } from "./daylight";
 import { applyNudge, emptyNudge, navigationAllowed, orbitByPixels, panByPixels } from "./navigate";
 import { blocksFromLayout, frontPose, highlightedObjectIds, homePose, lerpPose } from "./poses";
 import { applyPose, buildYard, pulsePumps } from "./scene";
@@ -110,6 +110,11 @@ export function YardView(props: {
         const blocks = blocksFromLayout(current.layout);
         const fillById = new Map(current.levels.map((level) => [level.object_id, level.fill_fraction]));
         const style = current.style ?? "infographic";
+        // Paint the field on the elements. A custom property does not
+        // repaint the WebGL canvas when the style changes.
+        const field = skyBackground(style, skyBand(current.sun ?? null));
+        host.style.background = field;
+        canvas.style.background = field;
         drawing.setClearColor(0x000000, 0);
         buildYard(scene, {
           blocks,

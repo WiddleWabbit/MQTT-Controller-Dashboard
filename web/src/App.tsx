@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useState } from "react";
 import { Editor, EditorFrame } from "./editor/Editor";
 import { createObject, hardwareChoices, nextPlacement } from "./editor/edit";
 import { applySnapshot } from "./live/applySnapshot";
@@ -510,7 +510,7 @@ export function App() {
     <div
       className={shellClass}
       data-yard-style={style}
-      style={{ "--yard-sky": skyBackground(style, skyBand(sun)) } as CSSProperties}
+      style={{ background: skyBackground(style, skyBand(sun)) }}
     >
       {yardReady && shownLayout !== null ? (
         <YardView

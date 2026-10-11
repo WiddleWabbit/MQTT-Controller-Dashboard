@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { AccountPanel } from "../AccountPanel";
 import type { WalkType } from "../yard/walk";
 
@@ -17,8 +17,10 @@ const ITEMS: readonly { id: "yard" | WalkType | "hardware" | "schedules" | "sett
 /**
  * Icon rail for the yard pages.
  *
- * Hover or keyboard focus widens it and shows the names. The account
- * control sits above the broker dot. The rail itself stays opaque.
+ * Hover or keyboard focus widens it and shows the names. A pointer
+ * click shuts it until the pointer leaves, so the open card stays
+ * visible. The account control sits above the broker dot. The rail
+ * itself stays opaque.
  *
  * @param props - The open page, the broker, and the account handlers.
  * @returns The left rail.
@@ -35,8 +37,13 @@ export function MenuRail(props: {
   onLogout: () => void;
 }) {
   const broker = props.connected === null ? "Waiting for the dashboard." : props.connected ? "Broker connected" : "Broker disconnected";
+  const [shut, setShut] = useState(false);
   return (
-    <aside className="sidebar" aria-label="Watering">
+    <aside
+      className={shut ? "sidebar sidebar-shut" : "sidebar"}
+      aria-label="Watering"
+      onMouseLeave={() => setShut(false)}
+    >
       <p className="brand">
         <span className="mark" aria-hidden="true">
           <MarkIcon />
@@ -50,7 +57,11 @@ export function MenuRail(props: {
             type="button"
             aria-label={item.label}
             aria-current={props.page === item.id ? "page" : undefined}
-            onClick={() => props.onSelect(item.id)}
+            onClick={(event) => {
+              props.onSelect(item.id);
+              event.currentTarget.blur();
+              setShut(true);
+            }}
           >
             <span className="ico" aria-hidden="true">
               <ItemIcon id={item.id} />

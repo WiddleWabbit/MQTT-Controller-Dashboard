@@ -217,7 +217,16 @@ button {
 }
 
 .sidebar:hover,
-.sidebar:focus-within {
+.sidebar:has(:focus-visible) {
+  width: 240px;
+}
+
+.sidebar.sidebar-shut,
+.sidebar.sidebar-shut:hover {
+  width: 68px;
+}
+
+.sidebar.sidebar-shut:has(:focus-visible) {
   width: 240px;
 }
 
@@ -278,7 +287,17 @@ button {
 }
 
 .sidebar:hover .rail-label,
-.sidebar:focus-within .rail-label {
+.sidebar:has(:focus-visible) .rail-label {
+  max-width: 180px;
+  opacity: 1;
+}
+
+.sidebar.sidebar-shut:hover .rail-label {
+  max-width: 0;
+  opacity: 0;
+}
+
+.sidebar.sidebar-shut:has(:focus-visible) .rail-label {
   max-width: 180px;
   opacity: 1;
 }
@@ -332,12 +351,19 @@ button {
 }
 
 .sidebar:hover .account .rail-extra,
-.sidebar:focus-within .account .rail-extra,
+.sidebar:has(:focus-visible) .account .rail-extra,
 .sidebar:hover .account .rail-extra form,
-.sidebar:focus-within .account .rail-extra form {
+.sidebar:has(:focus-visible) .account .rail-extra form {
   max-height: 280px;
   opacity: 1;
   pointer-events: auto;
+}
+
+.sidebar.sidebar-shut:hover .account .rail-extra,
+.sidebar.sidebar-shut:hover .account .rail-extra form {
+  max-height: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .sidebar input,
@@ -434,7 +460,7 @@ button {
 .yard,
 .yard-view,
 .yard-view canvas {
-  background: var(--yard-sky, transparent);
+  background: transparent;
 }
 
 .yard-view {
@@ -808,7 +834,9 @@ button {
 
   .sidebar,
   .sidebar:hover,
-  .sidebar:focus-within {
+  .sidebar:has(:focus-visible),
+  .sidebar.sidebar-shut,
+  .sidebar.sidebar-shut:hover {
     top: 12px;
     left: 12px;
     right: 12px;
@@ -819,7 +847,7 @@ button {
     align-items: center;
   }
 
-  .sidebar:focus-within {
+  .sidebar:has(:focus-visible) {
     height: auto;
   }
 
@@ -860,7 +888,7 @@ button {
     display: none;
   }
 
-  .sidebar:focus-within .account .rail-extra {
+  .sidebar:has(:focus-visible) .account .rail-extra {
     display: flex;
   }
 
