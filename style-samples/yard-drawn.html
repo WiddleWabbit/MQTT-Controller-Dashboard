@@ -138,29 +138,101 @@
 
     .fx[data-weather="clear"] { display: none; }
 
-    .fx[data-weather="rain"] { background: rgba(140, 162, 184, 0.08); }
+    .sample[data-look="infographic"] .sky[data-weather="fog"] { background: rgba(186, 206, 220, 0.22); }
+    .sample[data-look="pale"] .sky[data-weather="fog"] { background: rgba(226, 232, 236, 0.28); }
 
-    .fx[data-weather="storm"] { background: rgba(8, 16, 36, 0.36); }
+    .fx[data-weather="rain"] { background: rgba(140, 162, 184, 0.06); }
 
-    .sample[data-look="infographic"] .fx[data-weather="fog"] {
-      background: rgba(186, 214, 232, 0.42);
-      backdrop-filter: blur(1.6px);
+    .fx[data-weather="storm"] { background: rgba(8, 16, 36, 0.4); }
+
+    .rain {
+      position: absolute;
+      left: -40%;
+      top: -35%;
+      width: 180%;
+      height: 180%;
+      transform: rotate(-18deg);
     }
 
-    .sample[data-look="pale"] .fx[data-weather="fog"] {
-      background: rgba(232, 236, 240, 0.52);
-      backdrop-filter: blur(1.6px);
+    .rain.back { opacity: 0.42; }
+
+    .drop {
+      position: absolute;
+      top: -150px;
+      width: 14px;
+      height: 128px;
+      animation-name: drop;
+      animation-timing-function: linear;
+      animation-iteration-count: infinite;
     }
 
-    .rain { position: absolute; inset: -40% 0; width: 100%; height: 180%; }
+    .rain.heavy .drop { height: 156px; }
 
-    .rain g { animation: fall 1.35s linear infinite; }
+    .stem {
+      width: 1.25px;
+      height: 72%;
+      margin-left: 6px;
+      background: linear-gradient(to bottom, rgba(255, 255, 255, 0), rgba(150, 176, 198, 0.2) 35%, rgba(62, 96, 128, 0.62));
+      animation-name: stem;
+      animation-timing-function: linear;
+      animation-iteration-count: infinite;
+    }
 
-    .fx[data-weather="storm"] .rain g { animation-duration: 0.62s; }
+    .rain.heavy .stem {
+      width: 1.5px;
+      height: 78%;
+      background: linear-gradient(to bottom, rgba(255, 255, 255, 0), rgba(248, 250, 255, 0.95));
+    }
 
-    @keyframes fall {
-      from { transform: translateY(-12%); }
-      to { transform: translateY(18%); }
+    .flash {
+      position: absolute;
+      inset: 0;
+      background: #f4f7ff;
+      opacity: 0;
+      animation: strike 11s linear infinite;
+    }
+
+    .fogbank {
+      position: absolute;
+      left: 0;
+      width: 200%;
+      height: 150%;
+      display: flex;
+      animation: drift linear infinite;
+    }
+
+    .fogbank i {
+      flex: 0 0 50%;
+      height: 100%;
+      background-size: cover;
+      background-repeat: no-repeat;
+    }
+
+    @keyframes drop {
+      0% { transform: translateY(-8vh); }
+      100% { transform: translateY(112vh); }
+    }
+
+    @keyframes stem {
+      0%, 82% { opacity: 1; }
+      100% { opacity: 0; }
+    }
+
+    @keyframes strike {
+      0%, 14%, 16.4%, 38%, 39.6%, 63%, 66.2%, 100% { opacity: 0; }
+      14.35% { opacity: 0.58; }
+      15% { opacity: 0.08; }
+      15.55% { opacity: 0.46; }
+      38.45% { opacity: 0.34; }
+      63.3% { opacity: 0.64; }
+      64.1% { opacity: 0.06; }
+      64.7% { opacity: 0.42; }
+      65.4% { opacity: 0.1; }
+    }
+
+    @keyframes drift {
+      from { transform: translateX(0); }
+      to { transform: translateX(-50%); }
     }
 
     .float {
@@ -614,8 +686,8 @@
       clear: { blurb: "Clear." },
       cloud: { blurb: "Cloudy. Soft light and a faint shadow." },
       rain: { blurb: "Rain." },
-      storm: { blurb: "Storm." },
-      fog: { blurb: "Fog." }
+      storm: { blurb: "Storm. Heavier rain, with uneven flashes." },
+      fog: { blurb: "Fog. Soft light, mist drifting across." }
     };
 
     const params = new URLSearchParams(location.search);
@@ -772,12 +844,12 @@
         next.deep = "#5c6e86";
         next.deepMix = Math.min(0.8, time.deepMix + 0.28);
       } else if (weather === "fog") {
-        next.blur = 24;
-        next.shadow = fadeShadow(time.shadow, 0.22);
-        next.ambient = 0.92;
-        next.sunMix *= 0.15;
-        next.shadeMix *= 0.25;
-        next.deepMix *= 0.15;
+        next.blur = 8;
+        next.shadow = fadeShadow(time.shadow, 0.3);
+        next.ambient = 0.9;
+        next.sunMix *= 0.22;
+        next.shadeMix *= 0.4;
+        next.deepMix *= 0.22;
       }
       return next;
     }
@@ -1118,7 +1190,91 @@
     }
 
     /**
-     * Show the weather veil and, for rain or storm, the streaks.
+     * One falling stem, timed on its own so the drops do not stay in step.
+     *
+     * @param {HTMLElement} layer - Front or back row.
+     * @param {number} left - Horizontal position, in percent of the row.
+     * @param {number} delay - Start offset in seconds.
+     * @param {number} duration - Fall length in seconds.
+     * @returns {void}
+     */
+    function addDrop(layer, left, delay, duration) {
+      const drop = document.createElement("div");
+      drop.className = "drop";
+      drop.style.left = left.toFixed(2) + "%";
+      drop.style.animationDelay = delay.toFixed(2) + "s";
+      drop.style.animationDuration = duration.toFixed(2) + "s";
+      const stem = document.createElement("div");
+      stem.className = "stem";
+      stem.style.animationDelay = drop.style.animationDelay;
+      stem.style.animationDuration = drop.style.animationDuration;
+      drop.appendChild(stem);
+      layer.appendChild(drop);
+    }
+
+    /**
+     * Rain as separate stems. Storm uses more of them, faster.
+     *
+     * @param {HTMLElement} fx - Weather overlay.
+     * @param {boolean} storm - Heavier rain when true.
+     * @returns {void}
+     */
+    function paintRain(fx, storm) {
+      ["front", "back"].forEach((row, index) => {
+        const layer = document.createElement("div");
+        layer.className = "rain " + row + (storm ? " heavy" : "");
+        const rand = unitRandom((storm ? 11 : 5) + index * 17);
+        let cursor = -6;
+        const span = storm ? 1.25 : 2.15;
+        while (cursor < 108) {
+          cursor += span * (0.55 + rand() * 0.9);
+          const duration = (storm ? 0.34 : 0.52) + rand() * (storm ? 0.22 : 0.38);
+          addDrop(layer, cursor, -rand() * duration, duration);
+        }
+        fx.appendChild(layer);
+      });
+    }
+
+    /**
+     * A tile of soft white mist. Two copies make the drift loop seamless.
+     *
+     * @param {number} seed - Noise seed.
+     * @returns {string} CSS background image.
+     */
+    function fogTile(seed) {
+      const svg = "<svg xmlns='http://www.w3.org/2000/svg' width='720' height='420'>"
+        + "<filter id='n' x='0' y='0' width='100%' height='100%'>"
+        + "<feTurbulence type='fractalNoise' baseFrequency='0.008 0.02' numOctaves='4' seed='" + seed + "'/>"
+        + "<feColorMatrix type='matrix' values='0 0 0 0 0.86  0 0 0 0 0.91  0 0 0 0 0.95  0 0 0 1 -0.22'/>"
+        + "</filter><rect width='100%' height='100%' filter='url(#n)'/></svg>";
+      return "url(\"data:image/svg+xml," + encodeURIComponent(svg) + "\")";
+    }
+
+    /**
+     * Three mist banks drifting across at different speeds.
+     *
+     * @param {HTMLElement} fx - Weather overlay.
+     * @returns {void}
+     */
+    function paintFog(fx) {
+      [2, 9, 15].forEach((seed, index) => {
+        const bank = document.createElement("div");
+        bank.className = "fogbank";
+        bank.style.animationDuration = ["32s", "21s", "44s"][index];
+        bank.style.opacity = ["0.62", "0.78", "0.5"][index];
+        bank.style.top = [-18, -6, 4][index] + "%";
+        const image = fogTile(seed);
+        [0, 1].forEach(() => {
+          const tile = document.createElement("i");
+          tile.style.backgroundImage = image;
+          bank.appendChild(tile);
+        });
+        fx.appendChild(bank);
+      });
+    }
+
+    /**
+     * Show rain, storm light, or drifting fog for the selected weather.
      *
      * @param {string} weather - Selected weather.
      * @returns {void}
@@ -1128,37 +1284,17 @@
       fx.dataset.weather = weather;
       document.getElementById("sky").dataset.weather = weather;
       fx.replaceChildren();
-      if (weather !== "rain" && weather !== "storm") return;
-      const svg = document.createElementNS(NS, "svg");
-      svg.setAttribute("class", "rain");
-      svg.setAttribute("viewBox", "0 0 100 200");
-      svg.setAttribute("preserveAspectRatio", "none");
-      const rand = unitRandom(weather === "storm" ? 11 : 5);
-      const count = weather === "storm" ? 120 : 100;
-      const group = document.createElementNS(NS, "g");
-      for (let i = 0; i < count; i += 1) {
-        const x = rand() * 118 - 8;
-        const y = rand() * 200;
-        const len = (weather === "storm" ? 14 : 9) + rand() * (weather === "storm" ? 8 : 6);
-        const alpha = (weather === "storm" ? 0.42 : 0.32) + rand() * 0.38;
-        const line = document.createElementNS(NS, "line");
-        line.setAttribute("x1", x.toFixed(2));
-        line.setAttribute("y1", y.toFixed(2));
-        line.setAttribute("x2", (x - len * 0.22).toFixed(2));
-        line.setAttribute("y2", (y + len).toFixed(2));
-        line.setAttribute("stroke", weather === "storm"
-          ? "rgba(232,240,250," + alpha.toFixed(2) + ")"
-          : "rgba(255,255,255," + alpha.toFixed(2) + ")");
-        line.setAttribute("stroke-width", weather === "storm" ? "0.18" : "0.11");
-        line.setAttribute("stroke-linecap", "round");
-        group.appendChild(line);
+      if (weather === "rain" || weather === "storm") paintRain(fx, weather === "storm");
+      if (weather === "storm") {
+        const flash = document.createElement("div");
+        flash.className = "flash";
+        fx.appendChild(flash);
       }
-      svg.appendChild(group);
-      fx.appendChild(svg);
+      if (weather === "fog") paintFog(fx);
     }
 
     /**
-     * Move the pump toward deep blue, and the front lawn a very small amount.
+     * Fade the pump toward the UI blue, and the front lawn a very small amount.
      *
      * @param {number} now - Animation time in milliseconds.
      * @returns {void}
@@ -1168,8 +1304,8 @@
         const wave = (Math.sin(now / 3600 * Math.PI * 2) + 1) / 2;
         document.querySelectorAll("[data-pulse]").forEach((face) => {
           const pump = face.dataset.pulse === "pump";
-          const amount = pump ? 0.28 + 0.64 * wave : 0.06 + 0.28 * wave;
-          const target = pump ? "#14357f" : "#8eb8e0";
+          const amount = pump ? 0.34 + 0.66 * wave : 0.06 + 0.28 * wave;
+          const target = pump ? "#2f5bff" : "#8eb8e0";
           face.setAttribute("fill", mix(face.dataset.base, target, amount));
         });
       }
