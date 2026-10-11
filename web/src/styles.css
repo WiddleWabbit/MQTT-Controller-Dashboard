@@ -476,32 +476,10 @@ button {
   display: block;
 }
 
-.compass {
-  position: absolute;
-  z-index: 2;
-  left: 96px;
-  bottom: 24px;
-  width: 40px;
-  height: 40px;
-  padding: 4px;
-  border: none;
-  border-radius: 999px;
-  background: transparent;
-  color: #5c6778;
-  opacity: 0.28;
-  cursor: pointer;
-  transition: opacity 0.15s ease;
-}
-
-.compass:hover,
-.compass:focus-visible {
-  opacity: 1;
-}
-
-.compass svg {
+.yard-tools .compass svg {
   display: block;
-  width: 100%;
-  height: 100%;
+  width: 22px;
+  height: 22px;
 }
 
 .link select {
@@ -656,7 +634,10 @@ button {
   top: 16px;
   right: 16px;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
+  max-width: 280px;
 }
 
 .yard-tools button {
@@ -674,6 +655,14 @@ button {
 .yard-tools button[aria-pressed="true"] {
   background: var(--blue);
   color: #fff;
+}
+
+.tool-note {
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  text-align: right;
 }
 
 .shell.editing .yard-tools {
@@ -704,10 +693,6 @@ button {
 .shell.schedules-open .sheet,
 .shell.schedules-open .editor {
   bottom: 172px;
-}
-
-.shell.schedules-open .compass {
-  bottom: 180px;
 }
 
 .weather-veil {
@@ -911,17 +896,9 @@ button {
     right: 12px;
   }
 
-  .compass,
   .yard-fail {
     left: 16px;
-  }
-
-  .yard-fail {
     top: 92px;
     bottom: auto;
-  }
-
-  .shell.schedules-open .compass {
-    bottom: 168px;
   }
 }

@@ -1,21 +1,28 @@
+import { Compass } from "../yard/Compass";
+
 /**
- * Schedule toggle and the edit pencil, fixed at the top right.
+ * North, the schedule toggle, and the edit pencil, fixed at the top right.
  *
- * The pencil is the only edit control. It is mounted when the operator
- * can edit and is not already editing.
+ * North is always shown. The pencil is mounted when the operator can edit
+ * and is not already editing.
  *
- * @param props - Whether editing is available and whether the bar is open.
- * @returns The two tool buttons, or the schedule button alone.
+ * @param props - Heading, whether editing is available, and whether the bar is open.
+ * @param props.notice - Sentence under the buttons. Empty hides it.
+ * @returns The tool buttons.
  */
 export function YardTools(props: {
   canEdit: boolean;
   editing: boolean;
   schedulesOpen: boolean;
+  north: number;
+  notice?: string;
   onEdit: () => void;
   onToggleSchedules: () => void;
+  onRotateNorth: () => void;
 }) {
   return (
     <div className="yard-tools">
+      <Compass north={props.north} onRotate={props.onRotateNorth} />
       <button
         type="button"
         aria-label="Schedules"
@@ -29,6 +36,7 @@ export function YardTools(props: {
           <PencilIcon />
         </button>
       ) : null}
+      {props.notice ? <p className="tool-note">{props.notice}</p> : null}
     </div>
   );
 }

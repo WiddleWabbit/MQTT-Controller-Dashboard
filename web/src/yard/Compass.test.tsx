@@ -18,27 +18,13 @@ describe("Compass", () => {
 });
 
 describe("YardView compass", () => {
-  it("shows the compass while editing and leaves it off otherwise", () => {
+  it("leaves the compass to the corner tools", () => {
     const editing = renderToStaticMarkup(
-      <YardView
-        layout={layout}
-        bindings={[]}
-        reported={[]}
-        levels={[]}
-        editing
-        onRotateNorth={() => undefined}
-      />,
+      <YardView layout={layout} bindings={[]} reported={[]} levels={[]} editing />,
     );
-    expect(editing).toContain('aria-label="North"');
+    expect(editing).not.toContain('aria-label="North"');
     const viewing = renderToStaticMarkup(
-      <YardView
-        layout={layout}
-        bindings={[]}
-        reported={[]}
-        levels={[]}
-        editing={false}
-        onRotateNorth={() => undefined}
-      />,
+      <YardView layout={layout} bindings={[]} reported={[]} levels={[]} editing={false} />,
     );
     expect(viewing).not.toContain('aria-label="North"');
   });

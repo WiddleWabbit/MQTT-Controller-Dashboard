@@ -7,7 +7,6 @@ import { dragPosition } from "../editor/edit";
 import type { ReportedChannel } from "../live/types";
 import { activeObjectIds } from "./activity";
 import { skyBackground, type YardStyle } from "./appearance";
-import { Compass } from "./Compass";
 import { LIVE_WEATHER, skyBand } from "./daylight";
 import { applyNudge, emptyNudge, navigationAllowed, orbitByPixels, panByPixels } from "./navigate";
 import { blocksFromLayout, frontPose, highlightedObjectIds, homePose, lerpPose } from "./poses";
@@ -52,8 +51,6 @@ export function YardView(props: {
   style?: YardStyle;
   focusId?: string | null;
   selectedId?: string | null;
-  /** Called when the compass is clicked. The control is shown only while editing. */
-  onRotateNorth?: () => void;
   onSelect?: (id: string | null) => void;
   onMoveObject?: (id: string, position: GridPoint) => void;
   onChangeObject?: (object: SceneObject) => void;
@@ -446,9 +443,6 @@ export function YardView(props: {
     <section className="yard">
       {failed ? <p className="warn yard-fail">The yard view could not start in this browser.</p> : null}
       <div ref={hostRef} className="yard-view" />
-      {props.editing === true && props.onRotateNorth !== undefined ? (
-        <Compass north={props.layout.north ?? 0} onRotate={props.onRotateNorth} />
-      ) : null}
     </section>
   );
 }

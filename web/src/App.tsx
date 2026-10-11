@@ -15,7 +15,7 @@ import { ScheduleBar } from "./shell/ScheduleBar";
 import { YardTools } from "./shell/YardTools";
 import { skyBackground, type YardStyle } from "./yard/appearance";
 import { LIVE_WEATHER, skyBand } from "./yard/daylight";
-import { rotateNorth } from "./yard/frame";
+import { northClick } from "./yard/north";
 import { ObjectPage } from "./yard/ObjectPage";
 import { editModeAvailable } from "./yard/poses";
 import { useSolarPosition } from "./yard/solar";
@@ -224,7 +224,12 @@ export function App() {
     });
   };
 
-  const commitLayout = (document: YardLayout, closeEditor: boolean) => {
+  const commitLayout = (document: YardLayout, closeEditor: boolean, revert?: YardLayout) => {
+    const restore = () => {
+      if (revert !== undefined) {
+        setLayout(revert);
+      }
+    };
     void fetch("/api/layout", {
       method: "PUT",
       credentials: "same-origin",
@@ -255,6 +260,7 @@ export function App() {
       if (response.status === 409) {
         const body = (await response.json()) as { error?: string; layout?: YardLayout };
         if (body.error === "schedule_ref") {
+          restore();
           setNotice("A schedule still uses a block you removed. Change that schedule before deleting the block.");
           return;
         }
@@ -263,6 +269,8 @@ export function App() {
           if (closeEditor) {
             setDraft(body.layout);
           }
+        } else {
+          restore();
         }
         setNotice("The yard was changed in another window. Showing the saved yard.");
         return;
@@ -273,9 +281,11 @@ export function App() {
           setEditing(false);
           setDraft(null);
         }
+        restore();
         setNotice("Log in to edit the yard.");
         return;
       }
+      restore();
       setNotice("That yard was not accepted.");
     });
   };
@@ -443,12 +453,18 @@ export function App() {
   };
 
   const turnNorth = () => {
-    setDraft((current) => {
-      if (current === null) {
-        return current;
-      }
-      return { ...current, north: rotateNorth(current.north ?? 0) };
-    });
+    const result = northClick({ authenticated, editing, layout, draft });
+    if (result.notice !== "") {
+      setNotice(result.notice);
+      return;
+    }
+    if (result.draft !== null && result.draft !== draft) {
+      setDraft(result.draft);
+    }
+    if (result.save && result.layout !== null && layout !== null) {
+      setLayout(result.layout);
+      commitLayout(result.layout, false, layout);
+    }
   };
 
   const yardReady = layout !== null && snapshot !== null && bindings !== null;
@@ -522,7 +538,6 @@ export function App() {
           sun={sun}
           style={style}
           focusId={canEdit && editing ? null : focusId}
-          onRotateNorth={canEdit && editing ? turnNorth : undefined}
           selectedId={selectedId}
           onSelect={(id) => {
             setSelectedId(id);
@@ -606,6 +621,11 @@ export function App() {
         canEdit={canEdit}
         editing={editing}
         schedulesOpen={schedulesOpen}
+        north={shownLayout?.north ?? layout?.north ?? 0}
+        notice={
+          editing || page === "hardware" || page === "schedules" || page === "settings" ? "" : notice
+        }
+        onRotateNorth={turnNorth}
         onEdit={() => {
           if (layout === null) {
             return;

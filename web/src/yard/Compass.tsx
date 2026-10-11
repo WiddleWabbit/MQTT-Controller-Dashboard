@@ -1,11 +1,10 @@
 import { compassNeedleDegrees } from "./frame";
 
 /**
- * North control shown while the yard is being edited.
+ * North button for the top-right tools.
  *
- * The mark is faint until the pointer is over it. A click turns the
- * stored north 45 degrees clockwise. The needle points at world north
- * as the home camera sees it.
+ * A click turns the stored north 45 degrees clockwise. The needle points
+ * at world north as the home camera sees it.
  *
  * @param props - Heading and the click handler.
  * @param props.north - Degrees clockwise from -Z.
