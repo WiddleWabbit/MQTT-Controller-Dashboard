@@ -48,7 +48,7 @@ describe("daylight", () => {
     expect(south).toEqual(east);
   });
 
-  it("warms sunrise and sunset differently and leaves the horizon shadow off", () => {
+  it("keeps a low sun warm, with a dim fill and a shadow held at 8°", () => {
     const sunrise = daylight({ elevation: 0, azimuth: 90 });
     const sunset = daylight({ elevation: 0, azimuth: 270 });
     expect(sunrise.sunColor).not.toBe(sunset.sunColor);
@@ -56,10 +56,15 @@ describe("daylight", () => {
     expect(sunset.sunColor).not.toBe("#ffffff");
     expect(sunrise.sunIntensity).toBeGreaterThan(MOON_SUN);
     expect(sunrise.sunIntensity).toBeLessThan(DAY_SUN);
-    expect(sunrise.castShadow).toBe(false);
-    expect(sunset.castShadow).toBe(false);
-    expect(daylight({ elevation: 1.9, azimuth: 90 }).castShadow).toBe(false);
-    expect(daylight({ elevation: 2, azimuth: 90 }).castShadow).toBe(true);
+    expect(sunrise.ambientIntensity).toBeLessThan(MOON_AMBIENT);
+    expect(sunrise.sunIntensity).toBeGreaterThan(sunrise.ambientIntensity * 2);
+    expect(sunrise.castShadow).toBe(true);
+    expect(sunset.castShadow).toBe(true);
+    expect(sunrise.aim).toEqual({ elevation: 8, azimuth: 90 });
+    expect(sunset.aim).toEqual({ elevation: 8, azimuth: 270 });
+    expect(daylight({ elevation: 7.9, azimuth: 90 }).aim).toEqual({ elevation: 8, azimuth: 90 });
+    expect(daylight({ elevation: 8, azimuth: 90 }).aim).toBeNull();
+    expect(daylight({ elevation: 8, azimuth: 90 }).castShadow).toBe(true);
   });
 
   it("uses a dim moon opposite the sun once the sun is fully down", () => {

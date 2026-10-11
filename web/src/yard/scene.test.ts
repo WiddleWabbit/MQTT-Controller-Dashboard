@@ -63,7 +63,7 @@ function channelGap(left: string, right: string): number {
 }
 
 describe("buildYard", () => {
-  it("puts an easterly sun on +X and turns the shadow off on the horizon", () => {
+  it("holds an easterly horizon sun at 8° so its shadow stays on the ground", () => {
     const scene = new THREE.Scene();
     const sunSample = { elevation: 0, azimuth: 90 };
     buildYard(scene, {
@@ -81,10 +81,12 @@ describe("buildYard", () => {
       throw new Error("sun");
     }
     const grade = daylight(sunSample);
-    expect(sun.position.x).toBeCloseTo(ground.position.x + 40);
-    expect(sun.position.y).toBeCloseTo(0);
-    expect(sun.position.z).toBeCloseTo(ground.position.z);
-    expect(sun.castShadow).toBe(false);
+    const direction = sunDirection(0, 90, 8);
+    expect(sun.position.x).toBeCloseTo(ground.position.x + direction[0] * SUN_DISTANCE);
+    expect(sun.position.y).toBeCloseTo(direction[1] * SUN_DISTANCE);
+    expect(sun.position.z).toBeCloseTo(ground.position.z + direction[2] * SUN_DISTANCE);
+    expect(sun.position.y).toBeGreaterThan(4);
+    expect(sun.castShadow).toBe(true);
     expect(sun.intensity).toBeCloseTo(grade.sunIntensity);
     expect(sun.intensity).not.toBeCloseTo(Math.PI * 0.85);
   });

@@ -45,10 +45,17 @@ const DAY_SUN_INTENSITY = Math.PI * 0.85;
 const MOON_SUN_INTENSITY = Math.PI * 0.34;
 const DAY_SHADOW_RADIUS = 3;
 const MOON_SHADOW_RADIUS = 12;
-/** Shadows stay off at the horizon so a light at elevation 0 does not skim the ground. */
-const SHADOW_ELEVATION = 2;
 /** Below this the sun is fully down and the moon grade takes over. */
 const NIGHT_ELEVATION = -8;
+/**
+ * Below this the shadow light is lifted to this elevation.
+ * A light on the horizon skims the ground and the shadow disappears.
+ */
+const LOW_SUN_ELEVATION = 8;
+/** How far the fill drops through the middle of sunrise and sunset. */
+const HORIZON_AMBIENT_DIP = Math.PI * 0.28;
+/** Extra directional light at the warmest part of sunrise and sunset. */
+const HORIZON_SUN_LIFT = Math.PI * 0.4;
 /** Eastern sunrise holds until the sun is this far up. */
 const SUNRISE_ELEVATION = 18;
 /** Western sunset has already finished once the sun is this far up. */
@@ -77,9 +84,11 @@ const DAY: Daylight = {
  * sun, `sin(azimuth) >= 0`, blends from the moon at -8° to day at 18°.
  * A western sun reaches day at 15°, so sunrise lasts longer than sunset.
  * Due south is the eastern side, which keeps a winter noon out of the
- * sunset grade. The blend is continuous in colour and intensity. At and
- * below -8° a dim cool light aims opposite the sun. That moon is a
- * stand-in, not a lunar ephemeris.
+ * sunset grade. The blend is continuous in colour and intensity. Through
+ * that blend the fill drops and the directional light stays stronger, so
+ * the faces separate. Below 8° the light is aimed at 8° and the shadow
+ * stays on. At and below -8° a dim cool light aims opposite the sun.
+ * That moon is a stand-in, not a lunar ephemeris.
  *
  * @param sun - Elevation and azimuth, or null when the site has no coordinates.
  * @returns Ambient and directional colours, intensities, shadow, and an optional aim.
@@ -96,18 +105,23 @@ export function daylight(sun: SunSample | null): Daylight {
   const t = (sun.elevation - NIGHT_ELEVATION) / (top - NIGHT_ELEVATION);
   const warmth = Math.sin(t * Math.PI);
   const eastern = isEastern(sun.azimuth);
+  const ambientShare = t * t * t;
   return {
     ambientColor: mixHex(
       mixHex(moon.ambientColor, DAY.ambientColor, t),
       eastern ? SUNRISE_AMBIENT : SUNSET_AMBIENT,
       warmth,
     ),
-    ambientIntensity: moon.ambientIntensity + (DAY.ambientIntensity - moon.ambientIntensity) * t,
+    ambientIntensity:
+      moon.ambientIntensity +
+      (DAY.ambientIntensity - moon.ambientIntensity) * ambientShare -
+      HORIZON_AMBIENT_DIP * warmth,
     sunColor: mixHex(mixHex(moon.sunColor, DAY.sunColor, t), eastern ? SUNRISE_SUN : SUNSET_SUN, warmth),
-    sunIntensity: moon.sunIntensity + (DAY.sunIntensity - moon.sunIntensity) * t,
-    castShadow: sun.elevation >= SHADOW_ELEVATION,
+    sunIntensity:
+      moon.sunIntensity + (DAY.sunIntensity - moon.sunIntensity) * t + HORIZON_SUN_LIFT * warmth * warmth,
+    castShadow: true,
     shadowRadius: moon.shadowRadius + (DAY.shadowRadius - moon.shadowRadius) * t,
-    aim: null,
+    aim: sun.elevation < LOW_SUN_ELEVATION ? { elevation: LOW_SUN_ELEVATION, azimuth: sun.azimuth } : null,
   };
 }
 
