@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { gradeColour, groundColour, skyColour } from "./appearance";
+import { blockColour, groundColour } from "./appearance";
 import { COLOURS } from "./colours";
 import { daylight } from "./daylight";
 import { SUN_DISTANCE, sunDirection } from "./frame";
@@ -162,9 +162,7 @@ describe("buildYard", () => {
     expect(ambient?.intensity).toBeCloseTo(Math.PI * 0.62);
     expect(sun?.castShadow).toBe(true);
     expect(sun?.position.y).toBe(28);
-    expect(scene.background instanceof THREE.Color && scene.background.getHexString()).toBe(
-      skyColour("infographic").slice(1),
-    );
+    expect(scene.background).toBeNull();
     const ground = scene.getObjectByName("ground");
     const groundMaterial = ground instanceof THREE.Mesh ? ground.material : null;
     expect(groundMaterial instanceof THREE.MeshLambertMaterial && groundMaterial.color.getHexString()).toBe(
@@ -239,7 +237,7 @@ describe("buildYard", () => {
     expect(highlighted).toBe("ff8d8d");
   });
 
-  it("paints an idle block with its own token", () => {
+  it("paints an idle block the plain face, not its stored token", () => {
     const scene = new THREE.Scene();
     const green = blocks().find((block) => block.id === "zone-garden");
     if (green === undefined) {
@@ -261,12 +259,11 @@ describe("buildYard", () => {
         }
       }
     });
-    expect(painted).toBe(gradeColour(COLOURS.green, "infographic").slice(1));
+    expect(painted).toBe(blockColour("infographic").slice(1));
     expect(painted).not.toBe(COLOURS.green.slice(1));
-    expect(new Set(Object.values(COLOURS)).size).toBe(6);
   });
 
-  it("keeps an open zone royal under pale and grades a stored royal block", () => {
+  it("keeps an open zone royal and paints a stored royal block the plain face", () => {
     const scene = new THREE.Scene();
     const green = blocks().find((block) => block.id === "zone-garden");
     if (green === undefined) {
@@ -293,8 +290,8 @@ describe("buildYard", () => {
       }
     });
     expect(painted.get("open")).toBe(COLOURS.royal.slice(1));
-    expect(painted.get("stored-royal")).toBe(gradeColour(COLOURS.royal, "pale").slice(1));
-    expect(scene.background instanceof THREE.Color && scene.background.getHexString()).toBe(skyColour("pale").slice(1));
+    expect(painted.get("stored-royal")).toBe(blockColour("pale").slice(1));
+    expect(scene.background).toBeNull();
   });
 
   it("draws only the selected block at half opacity", () => {
@@ -330,7 +327,7 @@ describe("buildYard", () => {
     expect(picked.transparent).toBe(true);
     expect(picked.opacity).toBeCloseTo(0.5);
     expect(picked.depthWrite).toBe(false);
-    expect(picked.color.getHexString()).toBe(gradeColour(COLOURS.green, "infographic").slice(1));
+    expect(picked.color.getHexString()).toBe(blockColour("infographic").slice(1));
     expect(other.color.getHexString()).toBe(picked.color.getHexString());
     expect(other.opacity).toBe(1);
     expect(other.transparent).toBe(false);

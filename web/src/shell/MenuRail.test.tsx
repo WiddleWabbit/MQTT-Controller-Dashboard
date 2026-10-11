@@ -29,8 +29,9 @@ describe("MenuRail", () => {
     const html = renderToStaticMarkup(
       <MenuRail page="yard" connected={false} authenticated={true} message="" {...handlers} />,
     );
-    expect(html).toContain("Signed in");
+    expect(html).toContain('class="account account-in"');
+    expect(html).not.toContain("Signed in");
     expect(html).toContain("Log out");
-    expect(html.indexOf("Signed in")).toBeLessThan(html.indexOf('title="Broker disconnected"'));
+    expect(html.indexOf("Log out")).toBeLessThan(html.indexOf('title="Broker disconnected"'));
   });
 });

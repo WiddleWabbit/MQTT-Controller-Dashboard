@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { Editor, EditorFrame } from "./editor/Editor";
 import { createObject, hardwareChoices, nextPlacement } from "./editor/edit";
 import { applySnapshot } from "./live/applySnapshot";
@@ -13,8 +13,8 @@ import type { SiteRequest } from "./settings/site";
 import { MenuRail } from "./shell/MenuRail";
 import { ScheduleBar } from "./shell/ScheduleBar";
 import { YardTools } from "./shell/YardTools";
-import type { YardStyle } from "./yard/appearance";
-import { LIVE_WEATHER } from "./yard/daylight";
+import { skyBackground, type YardStyle } from "./yard/appearance";
+import { LIVE_WEATHER, skyBand } from "./yard/daylight";
 import { rotateNorth } from "./yard/frame";
 import { ObjectPage } from "./yard/ObjectPage";
 import { editModeAvailable } from "./yard/poses";
@@ -507,7 +507,11 @@ export function App() {
   };
 
   return (
-    <div className={shellClass} data-yard-style={style}>
+    <div
+      className={shellClass}
+      data-yard-style={style}
+      style={{ "--yard-sky": skyBackground(style, skyBand(sun)) } as CSSProperties}
+    >
       {yardReady && shownLayout !== null ? (
         <YardView
           layout={shownLayout}

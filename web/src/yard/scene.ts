@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { gradeColour, groundColour, skyColour, type YardStyle } from "./appearance";
+import { blockColour, groundColour, type YardStyle } from "./appearance";
 import { buildBody } from "./body";
 import { COLOURS, FILL_COLOUR, HIGHLIGHT_COLOUR, mixHex } from "./colours";
 import { applyWeather, daylight, type WeatherName } from "./daylight";
@@ -63,9 +63,7 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
     if (existing !== undefined) {
       return existing;
     }
-    const created = new THREE.MeshLambertMaterial({
-      color: gradeColour(COLOURS[token as keyof typeof COLOURS] ?? COLOURS.slate, style),
-    });
+    const created = new THREE.MeshLambertMaterial({ color: blockColour(style) });
     byToken.set(token, created);
     return created;
   };
@@ -78,7 +76,7 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
     if (existing !== undefined) {
       return existing;
     }
-    const color = gradeColour(COLOURS[token as keyof typeof COLOURS] ?? COLOURS.amber, style);
+    const color = blockColour(style);
     const created = new THREE.MeshLambertMaterial({
       color,
       emissive: color,
@@ -91,7 +89,7 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
   };
 
   const ground = groundSize(model.blocks);
-  scene.background = new THREE.Color(skyColour(style));
+  scene.background = null;
   const groundMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(ground.width, ground.depth),
     new THREE.MeshLambertMaterial({ color: groundColour(style) }),

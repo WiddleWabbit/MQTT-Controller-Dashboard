@@ -205,4 +205,30 @@ function isEastern(azimuth: number): boolean {
   return Math.sin((azimuth * Math.PI) / 180) >= 0;
 }
 
+/** Which mockup sky to show. */
+export type SkyBand = "sunrise" | "sun" | "sunset" | "night";
+
+/**
+ * Pick the sky band for a sun position.
+ *
+ * Unknown coordinates and a high sun are day. The eastern half stays in
+ * sunrise until 18°, and the western half until 15°. At and below -8° the
+ * sky is night.
+ *
+ * @param sun - Elevation and azimuth, or null when coordinates are missing.
+ * @returns The band the field background uses.
+ */
+export function skyBand(sun: SunSample | null): SkyBand {
+  if (sun == null) {
+    return "sun";
+  }
+  if (sun.elevation <= NIGHT_ELEVATION) {
+    return "night";
+  }
+  if (sun.elevation >= dayElevation(sun.azimuth)) {
+    return "sun";
+  }
+  return isEastern(sun.azimuth) ? "sunrise" : "sunset";
+}
+
 

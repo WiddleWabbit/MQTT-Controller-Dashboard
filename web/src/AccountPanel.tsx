@@ -20,7 +20,7 @@ export function AccountPanel(props: {
   onLogout: () => void;
 }) {
   return (
-    <div className="account">
+    <div className={props.authenticated ? "account account-in" : "account"}>
       <span className="account-mark" aria-hidden="true">
         {props.authenticated ? <PersonIcon /> : <LoginIcon />}
       </span>
@@ -32,7 +32,6 @@ export function AccountPanel(props: {
             props.onLogout();
           }}
         >
-          <p className="ok">Signed in</p>
           <button type="submit">Log out</button>
         </form>
       ) : (

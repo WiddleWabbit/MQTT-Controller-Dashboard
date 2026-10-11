@@ -6,7 +6,7 @@ import { axisPlaneNormal, dragAlongAxis, rayPlanePoint, resizeFromAxisDrag } fro
 import { dragPosition } from "../editor/edit";
 import type { ReportedChannel } from "../live/types";
 import { activeObjectIds } from "./activity";
-import { skyColour, type YardStyle } from "./appearance";
+import type { YardStyle } from "./appearance";
 import { Compass } from "./Compass";
 import { LIVE_WEATHER } from "./daylight";
 import { applyNudge, emptyNudge, navigationAllowed, orbitByPixels, panByPixels } from "./navigate";
@@ -86,7 +86,7 @@ export function YardView(props: {
         return;
       }
       try {
-        renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
       } catch {
         setFailed(true);
         return;
@@ -96,7 +96,7 @@ export function YardView(props: {
       host.appendChild(canvas);
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-      renderer.setClearColor(skyColour(model.current.style ?? "infographic"));
+      renderer.setClearColor(0x000000, 0);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       const scene = new THREE.Scene();
       const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 4000);
@@ -110,7 +110,7 @@ export function YardView(props: {
         const blocks = blocksFromLayout(current.layout);
         const fillById = new Map(current.levels.map((level) => [level.object_id, level.fill_fraction]));
         const style = current.style ?? "infographic";
-        drawing.setClearColor(skyColour(style));
+        drawing.setClearColor(0x000000, 0);
         buildYard(scene, {
           blocks,
           fillById,
