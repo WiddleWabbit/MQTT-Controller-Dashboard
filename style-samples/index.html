@@ -1,0 +1,1315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Watering dashboard — style samples</title>
+  <style>
+    :root {
+      color: #1c1f26;
+      font-family: "Segoe UI", sans-serif;
+      line-height: 1.4;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #121418;
+    }
+
+    button, input { font: inherit; }
+
+    .picker {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      height: 52px;
+      padding: 0 16px;
+      color: #eceff4;
+      background: #121418;
+    }
+
+    .picker p {
+      margin: 0;
+      font-size: 13px;
+      letter-spacing: 0.01em;
+    }
+
+    .picker p span,
+    .picker a {
+      color: #9aa3b2;
+    }
+
+    .picker a:hover { color: #eceff4; }
+
+    .picker nav {
+      display: flex;
+      gap: 6px;
+      margin-left: auto;
+    }
+
+    .picker button {
+      border: 0;
+      border-radius: 999px;
+      padding: 6px 12px;
+      background: #2a2e36;
+      color: #eceff4;
+      cursor: pointer;
+    }
+
+    .picker button[aria-pressed="true"] {
+      background: #f4f6f8;
+      color: #121418;
+    }
+
+    .stage {
+      height: calc(100% - 52px);
+      min-height: 640px;
+    }
+
+    .sample {
+      display: none;
+      height: 100%;
+      min-width: 1180px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    body[data-theme="atlas"] .atlas,
+    body[data-theme="paper"] .paper,
+    body[data-theme="instrument"] .instrument,
+    body[data-theme="orchard"] .orchard {
+      display: block;
+    }
+
+    body.shot .picker { display: none; }
+    body.shot .stage { height: 100%; }
+
+    .yard-svg {
+      position: absolute;
+      left: 0;
+      top: 0;
+      display: block;
+      z-index: 1;
+    }
+
+    /* ---------- Atlas: the reference ---------- */
+
+    .atlas {
+      background: #e8edf2;
+      color: #1c1f26;
+    }
+
+    .atlas .float {
+      position: absolute;
+      z-index: 2;
+      background: #fff;
+      border-radius: 20px;
+      box-shadow: 0 12px 36px rgba(28, 39, 58, 0.08);
+    }
+
+    .atlas .rail {
+      top: 16px;
+      left: 16px;
+      bottom: 16px;
+      width: 68px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 12px 0;
+    }
+
+    .atlas .mark {
+      width: 36px;
+      height: 36px;
+      margin-bottom: 8px;
+      border-radius: 12px;
+      background: #2f5bff;
+      color: #fff;
+      display: grid;
+      place-items: center;
+    }
+
+    .atlas .rail button {
+      width: 40px;
+      height: 40px;
+      border: 0;
+      border-radius: 12px;
+      background: transparent;
+      color: #8b93a1;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+
+    .atlas .rail button[aria-current="page"] {
+      background: #1b1e24;
+      color: #fff;
+    }
+
+    .atlas .rail .spacer { flex: 1; }
+
+    .atlas .rail .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #1f9d55;
+      margin-bottom: 8px;
+    }
+
+    .atlas .list {
+      top: 16px;
+      left: 100px;
+      width: 332px;
+      padding: 16px 14px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .atlas .list h1,
+    .atlas .detail h2,
+    .atlas .timeline h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 650;
+      letter-spacing: -0.03em;
+    }
+
+    .atlas .kicker {
+      margin: 2px 0 0;
+      color: #8b93a1;
+      font-size: 12px;
+    }
+
+    .atlas .row {
+      border: 1px solid #eef0f4;
+      border-radius: 16px;
+      padding: 12px 12px 10px;
+    }
+
+    .atlas .row header,
+    .atlas .split,
+    .atlas .timeline header,
+    .atlas .detail header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .atlas .row strong {
+      font-size: 13px;
+      letter-spacing: 0.04em;
+    }
+
+    .atlas .pill {
+      border-radius: 999px;
+      background: #f2f4f7;
+      color: #5d6573;
+      font-size: 11px;
+      padding: 3px 8px;
+    }
+
+    .atlas .pill.live {
+      background: #e8eeff;
+      color: #2f5bff;
+    }
+
+    .atlas .meta {
+      margin: 4px 0 8px;
+      color: #8b93a1;
+      font-size: 12px;
+    }
+
+    .atlas .facts {
+      display: flex;
+      gap: 16px;
+      color: #3c4250;
+      font-size: 12px;
+    }
+
+    .atlas .facts b {
+      display: block;
+      font-size: 13px;
+    }
+
+    .atlas .band {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 10px -12px -10px;
+      padding: 10px 12px;
+      border-radius: 0 0 16px 16px;
+      background: #2f5bff;
+      color: #fff;
+    }
+
+    .atlas .band button,
+    .atlas .black {
+      border: 0;
+      border-radius: 10px;
+      background: #1b1e24;
+      color: #fff;
+      padding: 7px 12px;
+      cursor: pointer;
+    }
+
+    .atlas .detail {
+      top: 72px;
+      right: 16px;
+      width: 280px;
+      padding: 16px;
+    }
+
+    .atlas .tools {
+      top: 16px;
+      right: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px;
+    }
+
+    .atlas .tools button {
+      width: 36px;
+      height: 36px;
+      border: 0;
+      border-radius: 12px;
+      background: #f3f5f8;
+      color: #3c4250;
+      cursor: pointer;
+    }
+
+    .atlas .tools button.primary {
+      background: #2f5bff;
+      color: #fff;
+    }
+
+    .atlas dl {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px 12px;
+      margin: 14px 0;
+      font-size: 13px;
+    }
+
+    .atlas dt { color: #8b93a1; }
+    .atlas dd { margin: 0; font-weight: 600; }
+
+    .atlas .actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .atlas .actions button {
+      border: 0;
+      border-radius: 12px;
+      padding: 10px 12px;
+      cursor: pointer;
+    }
+
+    .atlas .actions .off { flex: 0 0 72px; }
+    .atlas .actions .ghost { flex: 1; }
+
+    .atlas .actions .off {
+      background: #1b1e24;
+      color: #fff;
+    }
+
+    .atlas .actions .ghost {
+      background: #f3f5f8;
+      color: #1c1f26;
+    }
+
+    .atlas .note {
+      margin: 10px 0 0;
+      color: #8b93a1;
+      font-size: 12px;
+    }
+
+    .atlas .timeline {
+      left: 100px;
+      right: 312px;
+      bottom: 16px;
+      padding: 14px 16px 16px;
+    }
+
+    .atlas .track {
+      position: relative;
+      margin: 22px 8px 8px;
+      height: 2px;
+      background: #e4e8ee;
+    }
+
+    .atlas .track i {
+      position: absolute;
+      top: -5px;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #fff;
+      border: 2px solid #c5ccd6;
+    }
+
+    .atlas .track i.on {
+      background: #2f5bff;
+      border-color: #2f5bff;
+    }
+
+    .atlas .stops {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-top: 12px;
+      font-size: 12px;
+    }
+
+    .atlas .stops b { display: block; }
+    .atlas .stops span { color: #8b93a1; }
+
+    /* ---------- Paper ---------- */
+
+    .paper {
+      background: #f3eee6;
+      color: #241f1a;
+      font-family: Georgia, "Palatino Linotype", serif;
+    }
+
+    .paper .margin {
+      position: absolute;
+      z-index: 2;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: 280px;
+      padding: 36px 28px;
+      border-right: 1px solid #e2d9cc;
+    }
+
+    .paper .eyebrow {
+      margin: 0;
+      font-family: "Segoe UI", sans-serif;
+      font-size: 11px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: #8a7d6e;
+    }
+
+    .paper h1 {
+      margin: 10px 0 28px;
+      font-weight: 500;
+      font-size: 42px;
+      letter-spacing: -0.03em;
+      line-height: 0.95;
+    }
+
+    .paper nav {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .paper nav button {
+      text-align: left;
+      border: 0;
+      background: transparent;
+      padding: 7px 0;
+      color: #241f1a;
+      cursor: pointer;
+      font-family: Georgia, serif;
+      font-size: 18px;
+    }
+
+    .paper nav button[aria-current="page"] {
+      color: #9a3f24;
+    }
+
+    .paper .status {
+      position: absolute;
+      left: 28px;
+      bottom: 28px;
+      margin: 0;
+      font-family: "Segoe UI", sans-serif;
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      color: #6d6256;
+    }
+
+    .paper .sheet {
+      position: absolute;
+      z-index: 2;
+      top: 28px;
+      right: 28px;
+      width: 320px;
+      padding: 22px 22px 18px;
+      background: #fffaf3;
+      border: 1px solid #e4d9c8;
+    }
+
+    .paper .sheet h2 {
+      margin: 8px 0 0;
+      font-weight: 500;
+      font-size: 32px;
+      letter-spacing: -0.03em;
+    }
+
+    .paper .sheet .eyebrow { color: #9a3f24; }
+
+    .paper .sheet dl {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 9px 12px;
+      margin: 18px 0;
+      font-family: "Segoe UI", sans-serif;
+      font-size: 13px;
+    }
+
+    .paper dt { color: #8a7d6e; }
+    .paper dd { margin: 0; }
+
+    .paper .sheet p {
+      margin: 0 0 14px;
+      font-family: "Segoe UI", sans-serif;
+      font-size: 13px;
+      color: #6d6256;
+    }
+
+    .paper .sheet button {
+      width: 100%;
+      margin-top: 8px;
+      border: 1px solid #241f1a;
+      background: transparent;
+      padding: 9px 12px;
+      font-family: "Segoe UI", sans-serif;
+      cursor: pointer;
+    }
+
+    .paper .sheet button.fill {
+      background: #241f1a;
+      color: #fffaf3;
+    }
+
+    .paper .caption {
+      position: absolute;
+      z-index: 2;
+      left: 308px;
+      bottom: 24px;
+      margin: 0;
+      font-family: "Segoe UI", sans-serif;
+      font-size: 12px;
+      color: #8a7d6e;
+    }
+
+    /* ---------- Instrument ---------- */
+
+    .instrument {
+      background: #f4f5f2;
+      color: #1a1c19;
+      font-family: "Segoe UI", sans-serif;
+    }
+
+    .instrument .topbar,
+    .instrument .index,
+    .instrument .spec {
+      position: absolute;
+      z-index: 2;
+      background: rgba(244, 245, 242, 0.92);
+      border: 1px solid #d5d8d0;
+    }
+
+    .instrument .topbar {
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      height: 40px;
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      padding: 0 12px;
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .instrument .topbar b { letter-spacing: 0.14em; }
+    .instrument .topbar span { color: #6d726b; }
+    .instrument .topbar .live { color: #0c6b52; letter-spacing: 0.12em; }
+
+    .instrument .index {
+      top: 64px;
+      left: 12px;
+      bottom: 12px;
+      width: 220px;
+      padding: 8px 0;
+    }
+
+    .instrument .index button {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      border: 0;
+      border-bottom: 1px solid #e3e6df;
+      background: transparent;
+      padding: 10px 12px;
+      text-align: left;
+      cursor: pointer;
+      font-size: 14px;
+    }
+
+    .instrument .index button em {
+      font-style: normal;
+      color: #8b9088;
+      font-variant-numeric: tabular-nums;
+      font-size: 12px;
+    }
+
+    .instrument .index button[aria-current="page"] {
+      background: #fff;
+      box-shadow: inset 3px 0 0 #0c6b52;
+    }
+
+    .instrument .spec {
+      top: 64px;
+      right: 12px;
+      width: 300px;
+      padding: 12px;
+    }
+
+    .instrument .spec h2 {
+      margin: 0 0 8px;
+      font-size: 13px;
+      font-weight: 650;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+
+    .instrument table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .instrument th,
+    .instrument td {
+      padding: 7px 0;
+      border-bottom: 1px solid #e3e6df;
+      text-align: left;
+      font-weight: 500;
+    }
+
+    .instrument th { color: #6d726b; font-weight: 500; }
+
+    .instrument td:last-child,
+    .instrument th:last-child { text-align: right; }
+
+    .instrument .spec p {
+      margin: 10px 0;
+      color: #6d726b;
+      font-size: 12px;
+    }
+
+    .instrument .spec .row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .instrument .spec button {
+      flex: 1;
+      border: 1px solid #1a1c19;
+      background: #fff;
+      padding: 8px 6px;
+      cursor: pointer;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+
+    .instrument .spec button.fill {
+      background: #0c6b52;
+      border-color: #0c6b52;
+      color: #fff;
+    }
+
+    .instrument .legend {
+      position: absolute;
+      z-index: 2;
+      left: 248px;
+      bottom: 16px;
+      display: flex;
+      gap: 14px;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #6d726b;
+    }
+
+    .instrument .legend i {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      margin-right: 6px;
+    }
+
+    /* ---------- Orchard ---------- */
+
+    .orchard {
+      background: #e5f0e8;
+      color: #1c2b22;
+    }
+
+    .orchard .dock {
+      position: absolute;
+      z-index: 2;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 4px;
+      padding: 6px;
+      background: rgba(255, 255, 255, 0.92);
+      border-radius: 999px;
+      box-shadow: 0 10px 30px rgba(30, 60, 40, 0.08);
+    }
+
+    .orchard .dock button {
+      border: 0;
+      background: transparent;
+      border-radius: 999px;
+      padding: 8px 14px;
+      color: #3d5346;
+      cursor: pointer;
+    }
+
+    .orchard .dock button[aria-current="page"] {
+      background: #1f6b45;
+      color: #fff;
+    }
+
+    .orchard .hero,
+    .orchard .side {
+      position: absolute;
+      z-index: 2;
+      background: rgba(255, 255, 255, 0.94);
+      border-radius: 28px;
+      box-shadow: 0 16px 40px rgba(30, 60, 40, 0.08);
+    }
+
+    .orchard .hero {
+      left: 20px;
+      bottom: 20px;
+      width: 360px;
+      padding: 22px 22px 18px;
+    }
+
+    .orchard .hero p {
+      margin: 0;
+      color: #5d7466;
+      font-size: 13px;
+    }
+
+    .orchard .hero h2 {
+      margin: 4px 0 12px;
+      font-size: 36px;
+      font-weight: 650;
+      letter-spacing: -0.04em;
+    }
+
+    .orchard .chips {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    .orchard .chips span {
+      background: #e7f5ec;
+      color: #1f6b45;
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 12px;
+    }
+
+    .orchard .hero .actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .orchard .hero button {
+      border: 0;
+      border-radius: 999px;
+      padding: 10px 16px;
+      cursor: pointer;
+    }
+
+    .orchard .hero .fill {
+      background: #1f6b45;
+      color: #fff;
+    }
+
+    .orchard .hero .ghost {
+      background: #eef3ef;
+      color: #1c2b22;
+    }
+
+    .orchard .side {
+      top: 78px;
+      right: 20px;
+      width: 260px;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .orchard .side article {
+      padding: 12px 12px 10px;
+      border-radius: 20px;
+    }
+
+    .orchard .side article.on { background: #f3faf5; }
+
+    .orchard .side h3 {
+      margin: 0;
+      font-size: 15px;
+    }
+
+    .orchard .side p {
+      margin: 2px 0 0;
+      color: #5d7466;
+      font-size: 12px;
+    }
+
+    .orchard .level {
+      margin-top: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: #e3eee7;
+      overflow: hidden;
+    }
+
+    .orchard .level i {
+      display: block;
+      width: 70%;
+      height: 100%;
+      background: #7eadd4;
+    }
+  </style>
+</head>
+<body data-theme="atlas">
+  <header class="picker">
+    <p>Style samples <span>Same yard, four treatments. Nothing here is wired to the app.</span></p>
+    <a href="yard-views.html">Yard views</a>
+    <nav>
+      <button type="button" data-pick="atlas" aria-pressed="true">Atlas</button>
+      <button type="button" data-pick="paper">Paper</button>
+      <button type="button" data-pick="instrument">Instrument</button>
+      <button type="button" data-pick="orchard">Orchard</button>
+    </nav>
+  </header>
+
+  <main class="stage">
+    <section class="sample atlas" aria-label="Atlas">
+      <svg class="yard-svg" data-palette="atlas"></svg>
+      <aside class="float rail">
+        <div class="mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
+            <path d="M9 2.2l6 3.2v7.2L9 15.8 3 12.6V5.4L9 2.2z" stroke="currentColor" stroke-width="1.6"/>
+          </svg>
+        </div>
+        <button type="button" aria-current="page" aria-label="Yard">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M3 12.5l6-8 6 8" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M5 12.5V15h8v-2.5" stroke="currentColor" stroke-width="1.6"/></svg>
+        </button>
+        <button type="button" aria-label="Tanks">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="4" y="3" width="10" height="12" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M4 9h10" stroke="currentColor" stroke-width="1.6"/></svg>
+        </button>
+        <button type="button" aria-label="Zones">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="3" y="3" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="10" y="3" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="10" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="10" y="10" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/></svg>
+        </button>
+        <button type="button" aria-label="Pumps">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><circle cx="9" cy="9" r="3" stroke="currentColor" stroke-width="1.6"/><path d="M9 2.5v2.2M9 13.3v2.2M2.5 9h2.2M13.3 9h2.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+        <button type="button" aria-label="Controllers">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="3" y="4" width="12" height="10" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M6 8h.01M6 11h.01M9 8h3M9 11h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+        <button type="button" aria-label="Hardware">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M4 13V5h6l4 4v4H4z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        </button>
+        <button type="button" aria-label="Schedules">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.6"/><path d="M9 6v3.2L11.2 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+        <button type="button" aria-label="Settings">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><circle cx="9" cy="9" r="2.2" stroke="currentColor" stroke-width="1.6"/><path d="M9 2.8v1.6M9 13.6v1.6M2.8 9h1.6M13.6 9h1.6M4.4 4.4l1.1 1.1M12.5 12.5l1.1 1.1M13.6 4.4l-1.1 1.1M5.5 12.5l-1.1 1.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+        <div class="spacer"></div>
+        <div class="dot" title="Broker connected"></div>
+      </aside>
+
+      <section class="float list">
+        <div>
+          <h1>Yard</h1>
+          <p class="kicker">Broker connected · Signed in</p>
+        </div>
+        <article class="row">
+          <header>
+            <strong>FRONT LAWN</strong>
+            <span class="pill live">Watering</span>
+          </header>
+          <p class="meta">Zone · Morning · 15 min</p>
+          <div class="facts">
+            <span>Reported<b>On</b></span>
+            <span>Wanted<b>On</b></span>
+            <span>Starts<b>06:00</b></span>
+          </div>
+          <div class="band">
+            <span>Pump follows this zone</span>
+            <button type="button">Off</button>
+          </div>
+        </article>
+        <article class="row">
+          <header>
+            <strong>VEGGIE BEDS</strong>
+            <span class="pill">Off</span>
+          </header>
+          <p class="meta">Zone · Evening · 20 min</p>
+          <div class="facts">
+            <span>Reported<b>Off</b></span>
+            <span>Next<b>18:30</b></span>
+          </div>
+        </article>
+        <article class="row">
+          <header>
+            <strong>HOUSE TANK</strong>
+            <span class="pill">8,400 L</span>
+          </header>
+          <p class="meta">Tank · 12,000 L full</p>
+        </article>
+      </section>
+
+      <div class="float tools">
+        <button type="button" class="primary" aria-label="Edit yard">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M3 11.5V13h1.5l7-7L10 4.5l-7 7z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+        </button>
+        <button type="button" aria-label="North">N</button>
+        <button type="button" aria-label="Schedules">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="5" stroke="currentColor" stroke-width="1.4"/><path d="M8 5.2V8l2 1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+
+      <section class="float detail">
+        <header>
+          <h2>Front lawn</h2>
+          <span class="pill live">Zone</span>
+        </header>
+        <dl>
+          <dt>Reported</dt><dd>On</dd>
+          <dt>Wanted</dt><dd>On</dd>
+          <dt>Schedule</dt><dd>Morning</dd>
+          <dt>Duration</dt><dd>15 min</dd>
+          <dt>Pump</dt><dd>On</dd>
+        </dl>
+        <div class="actions">
+          <button type="button" class="off">Off</button>
+          <button type="button" class="ghost">Return to schedule</button>
+        </div>
+        <p class="note">Turning the zone off does not stop the pump by itself.</p>
+      </section>
+
+      <section class="float timeline">
+        <header>
+          <h2>Today</h2>
+          <span class="pill">Local time</span>
+        </header>
+        <div class="track">
+          <i class="on" style="left: 8%"></i>
+          <i class="on" style="left: 28%"></i>
+          <i style="left: 62%"></i>
+          <i style="left: 84%"></i>
+        </div>
+        <div class="stops">
+          <div><b>06:00</b><span>Front lawn on</span></div>
+          <div><b>06:15</b><span>Pump off, zone closes</span></div>
+          <div><b>18:30</b><span>Veggie beds</span></div>
+          <div><b>18:50</b><span>Evening ends</span></div>
+        </div>
+      </section>
+    </section>
+
+    <section class="sample paper" aria-label="Paper">
+      <svg class="yard-svg" data-palette="paper"></svg>
+      <aside class="margin">
+        <p class="eyebrow">Household</p>
+        <h1>Watering</h1>
+        <nav>
+          <button type="button" aria-current="page">Yard</button>
+          <button type="button">Tanks</button>
+          <button type="button">Zones</button>
+          <button type="button">Pumps</button>
+          <button type="button">Controllers</button>
+          <button type="button">Hardware</button>
+          <button type="button">Schedules</button>
+          <button type="button">Settings</button>
+        </nav>
+        <p class="status">Broker connected · Signed in</p>
+      </aside>
+      <article class="sheet">
+        <p class="eyebrow">Now watering</p>
+        <h2>Front lawn</h2>
+        <dl>
+          <dt>Reported</dt><dd>On</dd>
+          <dt>Wanted</dt><dd>On</dd>
+          <dt>Schedule</dt><dd>Morning, 15 min</dd>
+          <dt>House tank</dt><dd>8,400 of 12,000 L</dd>
+          <dt>Next</dt><dd>Veggie beds, 18:30</dd>
+        </dl>
+        <p>The pump starts only after this zone reports on, and it stops before the zone closes.</p>
+        <button type="button" class="fill">Turn zone off</button>
+        <button type="button">Return to schedule</button>
+      </article>
+      <p class="caption">Edit yard stays on the map. This page is the overview.</p>
+    </section>
+
+    <section class="sample instrument" aria-label="Instrument">
+      <svg class="yard-svg" data-palette="instrument"></svg>
+      <header class="topbar">
+        <b>Watering</b>
+        <span class="live">Broker connected</span>
+        <span>Signed in</span>
+        <span>Front lawn · on</span>
+      </header>
+      <nav class="index">
+        <button type="button" aria-current="page">Yard <em>01</em></button>
+        <button type="button">Tanks <em>02</em></button>
+        <button type="button">Zones <em>03</em></button>
+        <button type="button">Pumps <em>04</em></button>
+        <button type="button">Controllers <em>05</em></button>
+        <button type="button">Hardware <em>06</em></button>
+        <button type="button">Schedules <em>07</em></button>
+        <button type="button">Settings <em>08</em></button>
+      </nav>
+      <section class="spec">
+        <h2>Front lawn</h2>
+        <table>
+          <tr><th>Reported</th><td>On</td></tr>
+          <tr><th>Wanted</th><td>On</td></tr>
+          <tr><th>Schedule</th><td>Morning</td></tr>
+          <tr><th>Start</th><td>06:00</td></tr>
+          <tr><th>Duration</th><td>15 min</td></tr>
+          <tr><th>Pump</th><td>On</td></tr>
+          <tr><th>Tank</th><td>8,400 L</td></tr>
+        </table>
+        <p>Zone off does not stop the pump. The pump stops on its own edge.</p>
+        <div class="row">
+          <button type="button">Off</button>
+          <button type="button" class="fill">Return to schedule</button>
+        </div>
+      </section>
+      <div class="legend">
+        <span><i style="background:#4f7cff"></i>Open zone</span>
+        <span><i style="background:#f5b06a"></i>Pump</span>
+        <span><i style="background:#6aaee6"></i>Tank</span>
+        <span><i style="background:#6fbf7a"></i>Idle zone</span>
+      </div>
+    </section>
+
+    <section class="sample orchard" aria-label="Orchard">
+      <svg class="yard-svg" data-palette="orchard"></svg>
+      <nav class="dock">
+        <button type="button" aria-current="page">Yard</button>
+        <button type="button">Tanks</button>
+        <button type="button">Zones</button>
+        <button type="button">Pumps</button>
+        <button type="button">Controllers</button>
+        <button type="button">Hardware</button>
+        <button type="button">Schedules</button>
+        <button type="button">Settings</button>
+      </nav>
+      <section class="hero">
+        <p>Watering now · Morning</p>
+        <h2>Front lawn</h2>
+        <div class="chips">
+          <span>On</span>
+          <span>15 min</span>
+          <span>Pump is on</span>
+        </div>
+        <div class="actions">
+          <button type="button" class="fill">Turn off</button>
+          <button type="button" class="ghost">Return to schedule</button>
+        </div>
+      </section>
+      <aside class="side">
+        <article class="on">
+          <h3>Front lawn</h3>
+          <p>On since 06:00</p>
+        </article>
+        <article>
+          <h3>Veggie beds</h3>
+          <p>Next at 18:30</p>
+        </article>
+        <article>
+          <h3>House tank</h3>
+          <p>8,400 of 12,000 L</p>
+          <div class="level"><i></i></div>
+        </article>
+        <article>
+          <h3>Pump</h3>
+          <p>On, following the lawn</p>
+        </article>
+      </aside>
+    </section>
+  </main>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const initial = params.get("theme");
+    if (initial) {
+      document.body.dataset.theme = initial;
+      document.body.classList.add("shot");
+    }
+
+    document.querySelectorAll("[data-pick]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const theme = button.getAttribute("data-pick");
+        document.body.dataset.theme = theme;
+        document.querySelectorAll("[data-pick]").forEach((other) => {
+          other.setAttribute("aria-pressed", other === button ? "true" : "false");
+        });
+      });
+    });
+
+    const palettes = {
+      atlas: {
+        page: "#e8edf2",
+        ground: "#fbfcfe",
+        edge: "#e3e8ef",
+        grid: null,
+        blocks: {
+          tank: ["#d7e4f6", "#b9ccea", "#9eb6dc"],
+          shed: ["#f4f6f8", "#e3e7ee", "#d0d5de"],
+          path: ["#eef1f5", "#dde2ea", "#cfd5df"],
+          lawn: ["#6e92ff", "#4f74f2", "#3d62e4"],
+          bed: ["#d9f0dc", "#b7ddbf", "#96c9a4"],
+          soil: ["#f3e2cc", "#e4c9a8", "#d4b48e"],
+          pump: ["#ffd3a0", "#f5b06a", "#e09645"]
+        },
+        label: "#66707e"
+      },
+      paper: {
+        page: "#f3eee6",
+        ground: "#f7f1e6",
+        edge: "#e4d9c8",
+        grid: null,
+        blocks: {
+          tank: ["#d5e0ea", "#b7c6d6", "#9aafc4"],
+          shed: ["#f6f0e6", "#e6dccb", "#d4c6b0"],
+          path: ["#efe6d8", "#e0d3c0", "#cfc0a8"],
+          lawn: ["#4f7cff", "#3e68e0", "#3358c4"],
+          bed: ["#d7e6c8", "#b7d0a4", "#96b884"],
+          soil: ["#ecd3b0", "#d7b48a", "#c29a6e"],
+          pump: ["#f6c9a2", "#e0a36c", "#c4844e"]
+        },
+        label: "#8a7d6e"
+      },
+      instrument: {
+        page: "#f4f5f2",
+        ground: "#fbfcfa",
+        edge: "#d5d8d0",
+        grid: "#e3e6df",
+        blocks: {
+          tank: ["#c5daf0", "#6aaee6", "#4e92cc"],
+          shed: ["#e6e8e4", "#9aa3b2", "#7d8796"],
+          path: ["#eceee9", "#c5cad3", "#9aa3b2"],
+          lawn: ["#d5e0ff", "#4f7cff", "#3a63d6"],
+          bed: ["#dff3e2", "#6fbf7a", "#4ea15c"],
+          soil: ["#f3e6d4", "#d7b48a", "#c09a6c"],
+          pump: ["#ffe3c4", "#f5b06a", "#d8923e"]
+        },
+        label: "#5e645c"
+      },
+      orchard: {
+        page: "#e5f0e8",
+        ground: "#f4faf6",
+        edge: "#d5e6da",
+        grid: null,
+        blocks: {
+          tank: ["#d5e6f6", "#9eb6e8", "#7e9ed4"],
+          shed: ["#eef4ef", "#c9d5cc", "#aebcb2"],
+          path: ["#e7f2ea", "#cfe0d4", "#b7cfc0"],
+          lawn: ["#7ea2ff", "#4f7cff", "#3c66e0"],
+          bed: ["#c8ebc4", "#6fbf7a", "#4ea86a"],
+          soil: ["#f0ddc4", "#d7b48a", "#c4a06e"],
+          pump: ["#ffd7ad", "#f5b06a", "#e09640"]
+        },
+        label: "#5d7466"
+      }
+    };
+
+    const layouts = {
+      atlas: { scale: 48, origin: [860, 96] },
+      paper: { scale: 50, origin: [900, 150] },
+      instrument: { scale: 48, origin: [860, 168] },
+      orchard: { scale: 50, origin: [700, 188] }
+    };
+
+    const blocks = [
+      { id: "shed", name: "Controller", x: 1.1, z: 0.8, w: 2.4, d: 2.0, h: 1.15 },
+      { id: "tank", name: "House tank", x: 4.2, z: 0.7, w: 3.1, d: 3.0, h: 2.05 },
+      { id: "soil", name: "Beds", x: 8.2, z: 0.9, w: 4.4, d: 2.5, h: 0.28 },
+      { id: "path", name: "", x: 1.1, z: 4.3, w: 11.6, d: 1.15, h: 0.12 },
+      { id: "pump", name: "Pump", x: 11.6, z: 3.55, w: 1.45, d: 1.45, h: 1.05 },
+      { id: "lawn", name: "Front lawn", x: 1.0, z: 6.0, w: 6.2, d: 4.3, h: 0.42 },
+      { id: "bed", name: "Veggie beds", x: 7.7, z: 6.0, w: 5.0, d: 4.3, h: 0.36 }
+    ];
+
+    function project(x, y, z, scale, origin) {
+      const c = Math.cos(Math.PI / 6);
+      const s = Math.sin(Math.PI / 6);
+      return [
+        origin[0] + (x - z) * c * scale,
+        origin[1] + (x + z) * s * scale - y * scale
+      ];
+    }
+
+    function polygon(points, fill, stroke) {
+      const el = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+      el.setAttribute("points", points.map((p) => p.join(",")).join(" "));
+      el.setAttribute("fill", fill);
+      if (stroke) {
+        el.setAttribute("stroke", stroke);
+        el.setAttribute("stroke-width", "1");
+        el.setAttribute("stroke-linejoin", "round");
+      }
+      return el;
+    }
+
+    function drawYard(svg, width, height) {
+      const palette = palettes[svg.dataset.palette];
+      const layout = layouts[svg.dataset.palette];
+      svg.setAttribute("width", String(width));
+      svg.setAttribute("height", String(height));
+      svg.style.width = width + "px";
+      svg.style.height = height + "px";
+      svg.setAttribute("viewBox", "0 0 " + width + " " + height);
+      svg.replaceChildren();
+      const scale = layout.scale;
+      const origin = layout.origin;
+      const ground = [
+        [0, 0],
+        [14.2, 0],
+        [14.2, 11.2],
+        [0, 11.2]
+      ].map(([x, z]) => project(x, 0, z, scale, origin));
+
+      const shadow = document.createElementNS("http://www.w3.org/2000/svg", "ellipse");
+      const midX = (ground[0][0] + ground[2][0]) / 2;
+      const midY = (ground[0][1] + ground[2][1]) / 2 + 28;
+      shadow.setAttribute("cx", String(midX));
+      shadow.setAttribute("cy", String(midY));
+      shadow.setAttribute("rx", "390");
+      shadow.setAttribute("ry", "78");
+      shadow.setAttribute("fill", svg.dataset.palette === "paper" ? "rgba(80,50,20,0.08)" : "rgba(40,55,80,0.10)");
+      svg.appendChild(shadow);
+      svg.appendChild(polygon(ground, palette.ground, palette.edge));
+
+      if (palette.grid) {
+        for (let i = 1; i < 14; i += 1) {
+          const a = project(i, 0, 0, scale, origin);
+          const b = project(i, 0, 11.2, scale, origin);
+          const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+          line.setAttribute("x1", String(a[0]));
+          line.setAttribute("y1", String(a[1]));
+          line.setAttribute("x2", String(b[0]));
+          line.setAttribute("y2", String(b[1]));
+          line.setAttribute("stroke", palette.grid);
+          line.setAttribute("stroke-width", "1");
+          svg.appendChild(line);
+        }
+        for (let i = 1; i < 11; i += 1) {
+          const a = project(0, 0, i, scale, origin);
+          const b = project(14.2, 0, i, scale, origin);
+          const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+          line.setAttribute("x1", String(a[0]));
+          line.setAttribute("y1", String(a[1]));
+          line.setAttribute("x2", String(b[0]));
+          line.setAttribute("y2", String(b[1]));
+          line.setAttribute("stroke", palette.grid);
+          line.setAttribute("stroke-width", "1");
+          svg.appendChild(line);
+        }
+      }
+
+      const ordered = blocks.slice().sort((a, b) => (a.x + a.z) - (b.x + b.z));
+      ordered.forEach((block) => {
+        const colours = palette.blocks[block.id];
+        const x = block.x;
+        const z = block.z;
+        const w = block.w;
+        const d = block.d;
+        const h = block.h;
+        const faceZ = [
+          project(x, 0, z + d, scale, origin),
+          project(x + w, 0, z + d, scale, origin),
+          project(x + w, h, z + d, scale, origin),
+          project(x, h, z + d, scale, origin)
+        ];
+        const faceX = [
+          project(x + w, 0, z, scale, origin),
+          project(x + w, 0, z + d, scale, origin),
+          project(x + w, h, z + d, scale, origin),
+          project(x + w, h, z, scale, origin)
+        ];
+        const top = [
+          project(x, h, z, scale, origin),
+          project(x + w, h, z, scale, origin),
+          project(x + w, h, z + d, scale, origin),
+          project(x, h, z + d, scale, origin)
+        ];
+        svg.appendChild(polygon(faceZ, colours[2]));
+        svg.appendChild(polygon(faceX, colours[1]));
+        svg.appendChild(polygon(top, colours[0], "rgba(255,255,255,0.35)"));
+        if (block.name) {
+          const labelAt = project(x + w / 2, h + 0.35, z + d / 2, scale, origin);
+          const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+          text.setAttribute("x", String(labelAt[0]));
+          text.setAttribute("y", String(labelAt[1]));
+          text.setAttribute("text-anchor", "middle");
+          text.setAttribute("fill", palette.label);
+          text.setAttribute("font-size", "13");
+          text.setAttribute("font-family", "Segoe UI, sans-serif");
+          text.setAttribute("stroke", "rgba(255,255,255,0.9)");
+          text.setAttribute("stroke-width", "4");
+          text.setAttribute("paint-order", "stroke");
+          text.setAttribute("stroke-linejoin", "round");
+          text.textContent = block.name;
+          svg.appendChild(text);
+        }
+      });
+    }
+
+    function drawVisible() {
+      const shown = document.querySelector(".sample." + document.body.dataset.theme);
+      if (!shown) {
+        document.body.dataset.debug = "missing";
+        return;
+      }
+      const svg = shown.querySelector(".yard-svg");
+      const width = window.innerWidth;
+      const height = document.body.classList.contains("shot")
+        ? window.innerHeight
+        : window.innerHeight - 52;
+      drawYard(svg, width, height);
+    }
+
+    document.querySelectorAll("[data-pick]").forEach((button) => {
+      button.addEventListener("click", () => {
+        requestAnimationFrame(drawVisible);
+      });
+    });
+
+    window.addEventListener("resize", drawVisible);
+    drawVisible();
+  </script>
+</body>
+</html>

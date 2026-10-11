@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Watering dashboard — yard views</title>
+  <style>
+    :root {
+      color: #1c1f26;
+      font-family: "Segoe UI", sans-serif;
+      line-height: 1.4;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #121418;
+    }
+
+    button { font: inherit; }
+
+    .picker {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      height: 52px;
+      padding: 0 16px;
+      color: #eceff4;
+      background: #121418;
+    }
+
+    .picker p {
+      margin: 0;
+      font-size: 13px;
+    }
+
+    .picker p span,
+    .picker a { color: #9aa3b2; }
+
+    .picker a:hover { color: #eceff4; }
+
+    .picker nav {
+      display: flex;
+      gap: 6px;
+      margin-left: auto;
+    }
+
+    .picker button {
+      border: 0;
+      border-radius: 999px;
+      padding: 6px 12px;
+      background: #2a2e36;
+      color: #eceff4;
+      cursor: pointer;
+    }
+
+    .picker button[aria-pressed="true"] {
+      background: #f4f6f8;
+      color: #121418;
+    }
+
+    body.shot .picker { display: none; }
+
+    .stage {
+      height: calc(100% - 52px);
+      min-height: 640px;
+    }
+
+    body.shot .stage { height: 100%; }
+
+    .sample {
+      height: 100%;
+      min-width: 1180px;
+      position: relative;
+      overflow: hidden;
+      background: #e8edf2;
+      color: #1c1f26;
+    }
+
+    .yard-svg {
+      position: absolute;
+      left: 0;
+      top: 0;
+      display: block;
+      z-index: 1;
+    }
+
+    .float {
+      position: absolute;
+      z-index: 2;
+      background: #fff;
+      border-radius: 20px;
+      box-shadow: 0 12px 36px rgba(28, 39, 58, 0.08);
+    }
+
+    .rail {
+      top: 16px;
+      left: 16px;
+      bottom: 16px;
+      width: 68px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 12px 0;
+    }
+
+    .mark {
+      width: 36px;
+      height: 36px;
+      margin-bottom: 8px;
+      border-radius: 12px;
+      background: #2f5bff;
+      color: #fff;
+      display: grid;
+      place-items: center;
+    }
+
+    .rail button {
+      width: 40px;
+      height: 40px;
+      border: 0;
+      border-radius: 12px;
+      background: transparent;
+      color: #8b93a1;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+
+    .rail button[aria-current="page"] {
+      background: #1b1e24;
+      color: #fff;
+    }
+
+    .rail .spacer { flex: 1; }
+
+    .rail .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #1f9d55;
+      margin-bottom: 8px;
+    }
+
+    .list {
+      top: 16px;
+      left: 100px;
+      width: 332px;
+      padding: 16px 14px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .list h1,
+    .detail h2,
+    .timeline h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 650;
+      letter-spacing: -0.03em;
+    }
+
+    .kicker {
+      margin: 2px 0 0;
+      color: #8b93a1;
+      font-size: 12px;
+    }
+
+    .row {
+      border: 1px solid #eef0f4;
+      border-radius: 16px;
+      padding: 12px 12px 10px;
+    }
+
+    .row header,
+    .timeline header,
+    .detail header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .row strong {
+      font-size: 13px;
+      letter-spacing: 0.04em;
+    }
+
+    .pill {
+      border-radius: 999px;
+      background: #f2f4f7;
+      color: #5d6573;
+      font-size: 11px;
+      padding: 3px 8px;
+    }
+
+    .pill.live {
+      background: #e8eeff;
+      color: #2f5bff;
+    }
+
+    .meta {
+      margin: 4px 0 8px;
+      color: #8b93a1;
+      font-size: 12px;
+    }
+
+    .facts {
+      display: flex;
+      gap: 16px;
+      color: #3c4250;
+      font-size: 12px;
+    }
+
+    .facts b {
+      display: block;
+      font-size: 13px;
+    }
+
+    .band {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 10px -12px -10px;
+      padding: 10px 12px;
+      border-radius: 0 0 16px 16px;
+      background: #2f5bff;
+      color: #fff;
+    }
+
+    .band button {
+      border: 0;
+      border-radius: 10px;
+      background: #1b1e24;
+      color: #fff;
+      padding: 7px 12px;
+      cursor: pointer;
+    }
+
+    .detail {
+      top: 72px;
+      right: 16px;
+      width: 280px;
+      padding: 16px;
+    }
+
+    .tools {
+      top: 16px;
+      right: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px;
+    }
+
+    .tools button {
+      width: 36px;
+      height: 36px;
+      border: 0;
+      border-radius: 12px;
+      background: #f3f5f8;
+      color: #3c4250;
+      cursor: pointer;
+    }
+
+    .tools button.primary {
+      background: #2f5bff;
+      color: #fff;
+    }
+
+    dl {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px 12px;
+      margin: 14px 0;
+      font-size: 13px;
+    }
+
+    dt { color: #8b93a1; }
+    dd { margin: 0; font-weight: 600; }
+
+    .actions { display: flex; gap: 8px; }
+
+    .actions button {
+      border: 0;
+      border-radius: 12px;
+      padding: 10px 12px;
+      cursor: pointer;
+    }
+
+    .actions .off {
+      flex: 0 0 72px;
+      background: #1b1e24;
+      color: #fff;
+    }
+
+    .actions .ghost {
+      flex: 1;
+      background: #f3f5f8;
+      color: #1c1f26;
+    }
+
+    .note {
+      margin: 10px 0 0;
+      color: #8b93a1;
+      font-size: 12px;
+    }
+
+    .timeline {
+      left: 100px;
+      right: 312px;
+      bottom: 16px;
+      padding: 14px 16px 16px;
+    }
+
+    .track {
+      position: relative;
+      margin: 22px 8px 8px;
+      height: 2px;
+      background: #e4e8ee;
+    }
+
+    .track i {
+      position: absolute;
+      top: -5px;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #fff;
+      border: 2px solid #c5ccd6;
+    }
+
+    .track i.on {
+      background: #2f5bff;
+      border-color: #2f5bff;
+    }
+
+    .stops {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-top: 12px;
+      font-size: 12px;
+    }
+
+    .stops b { display: block; }
+    .stops span { color: #8b93a1; }
+  </style>
+</head>
+<body data-view="model">
+  <header class="picker">
+    <p>Atlas chrome. <span id="blurb">White model. Soft masses, and the open zone is the strong colour.</span></p>
+    <a href="index.html">UI samples</a>
+    <a href="yard-styles.html">Yard styles</a>
+    <nav>
+      <button type="button" data-pick="model" aria-pressed="true">Model</button>
+      <button type="button" data-pick="blocks">Blocks</button>
+      <button type="button" data-pick="plan">Plan</button>
+      <button type="button" data-pick="low">Low</button>
+    </nav>
+  </header>
+  <main class="stage">
+    <section class="sample" aria-label="Atlas yard">
+      <svg class="yard-svg"></svg>
+      <aside class="float rail">
+        <div class="mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
+            <path d="M9 2.2l6 3.2v7.2L9 15.8 3 12.6V5.4L9 2.2z" stroke="currentColor" stroke-width="1.6"/>
+          </svg>
+        </div>
+        <button type="button" aria-current="page" aria-label="Yard">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M3 12.5l6-8 6 8" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M5 12.5V15h8v-2.5" stroke="currentColor" stroke-width="1.6"/></svg>
+        </button>
+        <button type="button" aria-label="Tanks">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="4" y="3" width="10" height="12" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M4 9h10" stroke="currentColor" stroke-width="1.6"/></svg>
+        </button>
+        <button type="button" aria-label="Zones">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="3" y="3" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="10" y="3" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="10" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="10" y="10" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/></svg>
+        </button>
+        <button type="button" aria-label="Pumps">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><circle cx="9" cy="9" r="3" stroke="currentColor" stroke-width="1.6"/><path d="M9 2.5v2.2M9 13.3v2.2M2.5 9h2.2M13.3 9h2.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+        <button type="button" aria-label="Controllers">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="3" y="4" width="12" height="10" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M6 8h.01M6 11h.01M9 8h3M9 11h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+        <button type="button" aria-label="Hardware">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M4 13V5h6l4 4v4H4z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        </button>
+        <button type="button" aria-label="Schedules">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.6"/><path d="M9 6v3.2L11.2 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+        <button type="button" aria-label="Settings">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><circle cx="9" cy="9" r="2.2" stroke="currentColor" stroke-width="1.6"/><path d="M9 2.8v1.6M9 13.6v1.6M2.8 9h1.6M13.6 9h1.6M4.4 4.4l1.1 1.1M12.5 12.5l1.1 1.1M13.6 4.4l-1.1 1.1M5.5 12.5l-1.1 1.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+        <div class="spacer"></div>
+        <div class="dot" title="Broker connected"></div>
+      </aside>
+      <section class="float list">
+        <div>
+          <h1>Yard</h1>
+          <p class="kicker">Broker connected · Signed in</p>
+        </div>
+        <article class="row">
+          <header>
+            <strong>FRONT LAWN</strong>
+            <span class="pill live">Watering</span>
+          </header>
+          <p class="meta">Zone · Morning · 15 min</p>
+          <div class="facts">
+            <span>Reported<b>On</b></span>
+            <span>Wanted<b>On</b></span>
+            <span>Starts<b>06:00</b></span>
+          </div>
+          <div class="band">
+            <span>Pump follows this zone</span>
+            <button type="button">Off</button>
+          </div>
+        </article>
+        <article class="row">
+          <header>
+            <strong>VEGGIE BEDS</strong>
+            <span class="pill">Off</span>
+          </header>
+          <p class="meta">Zone · Evening · 20 min</p>
+          <div class="facts">
+            <span>Reported<b>Off</b></span>
+            <span>Next<b>18:30</b></span>
+          </div>
+        </article>
+        <article class="row">
+          <header>
+            <strong>HOUSE TANK</strong>
+            <span class="pill">8,400 L</span>
+          </header>
+          <p class="meta">Tank · 12,000 L full</p>
+        </article>
+      </section>
+      <div class="float tools">
+        <button type="button" class="primary" aria-label="Edit yard">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M3 11.5V13h1.5l7-7L10 4.5l-7 7z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+        </button>
+        <button type="button" aria-label="North">N</button>
+        <button type="button" aria-label="Schedules">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="5" stroke="currentColor" stroke-width="1.4"/><path d="M8 5.2V8l2 1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <section class="float detail">
+        <header>
+          <h2>Front lawn</h2>
+          <span class="pill live">Zone</span>
+        </header>
+        <dl>
+          <dt>Reported</dt><dd>On</dd>
+          <dt>Wanted</dt><dd>On</dd>
+          <dt>Schedule</dt><dd>Morning</dd>
+          <dt>Duration</dt><dd>15 min</dd>
+          <dt>Pump</dt><dd>On</dd>
+        </dl>
+        <div class="actions">
+          <button type="button" class="off">Off</button>
+          <button type="button" class="ghost">Return to schedule</button>
+        </div>
+        <p class="note">Turning the zone off does not stop the pump by itself.</p>
+      </section>
+      <section class="float timeline">
+        <header>
+          <h2>Today</h2>
+          <span class="pill">Local time</span>
+        </header>
+        <div class="track">
+          <i class="on" style="left: 8%"></i>
+          <i class="on" style="left: 28%"></i>
+          <i style="left: 62%"></i>
+          <i style="left: 84%"></i>
+        </div>
+        <div class="stops">
+          <div><b>06:00</b><span>Front lawn on</span></div>
+          <div><b>06:15</b><span>Pump off, zone closes</span></div>
+          <div><b>18:30</b><span>Veggie beds</span></div>
+          <div><b>18:50</b><span>Evening ends</span></div>
+        </div>
+      </section>
+    </section>
+  </main>
+  <script>
+    const NS = "http://www.w3.org/2000/svg";
+    const blocks = [
+      { id: "shed", name: "Controller", x: 1.1, z: 0.8, w: 2.4, d: 2.0, h: 1.15 },
+      { id: "tank", name: "House tank", x: 4.2, z: 0.7, w: 3.1, d: 3.0, h: 2.05 },
+      { id: "soil", name: "Beds", x: 8.2, z: 0.9, w: 4.4, d: 2.5, h: 0.28 },
+      { id: "path", name: "", x: 1.1, z: 4.3, w: 11.6, d: 1.15, h: 0.12 },
+      { id: "pump", name: "Pump", x: 11.6, z: 3.55, w: 1.45, d: 1.45, h: 1.05 },
+      { id: "lawn", name: "Front lawn", x: 1.0, z: 6.0, w: 6.2, d: 4.3, h: 0.42 },
+      { id: "bed", name: "Veggie beds", x: 7.7, z: 6.0, w: 5.0, d: 4.3, h: 0.36 }
+    ];
+
+    const coloured = {
+      tank: ["#d7e4f6", "#b9ccea", "#9eb6dc"],
+      shed: ["#f4f6f8", "#e3e7ee", "#d0d5de"],
+      path: ["#eef1f5", "#dde2ea", "#cfd5df"],
+      lawn: ["#6e92ff", "#4f74f2", "#3d62e4"],
+      bed: ["#d9f0dc", "#b7ddbf", "#96c9a4"],
+      soil: ["#f3e2cc", "#e4c9a8", "#d4b48e"],
+      pump: ["#ffd3a0", "#f5b06a", "#e09645"]
+    };
+
+    const views = {
+      model: {
+        blurb: "White model. Soft masses, and the open zone is the strong colour.",
+        angle: Math.PI / 6,
+        rise: 0.9,
+        scale: 48,
+        ground: "#ffffff",
+        edge: "#e6edf4",
+        grid: null,
+        light: [8, 11],
+        shadow: 0.14,
+        blur: 6,
+        stroke: "#e3e9f0",
+        blocks: {
+          tank: ["#e8eef6", "#d7e0ec", "#c9d4e2"],
+          shed: ["#f7f8fb", "#e7ecf2", "#d9e0e9"],
+          path: ["#f3f5f8", "#e6ebf1", "#dce2ea"],
+          lawn: ["#5d86ff", "#4068e4", "#3458c8"],
+          bed: ["#eef6ee", "#dde8df", "#d0ddd3"],
+          soil: ["#f7f3ee", "#e8e2da", "#ddd4c9"],
+          pump: ["#ffd7aa", "#f0b56e", "#e09a48"]
+        },
+        water: "#c5d6ee",
+        label: "#7c8694"
+      },
+      blocks: {
+        blurb: "Coloured blocks. The current yard, at a normal isometric angle.",
+        angle: Math.PI / 6,
+        rise: 1,
+        scale: 48,
+        ground: "#fbfcfe",
+        edge: "#e3e8ef",
+        grid: null,
+        light: [6, 8],
+        shadow: 0.1,
+        blur: 5,
+        stroke: "rgba(255,255,255,0.45)",
+        blocks: coloured,
+        water: "#9eb6e8",
+        label: "#66707e"
+      },
+      plan: {
+        blurb: "Plan. A higher camera, short sides, and a faint grid.",
+        angle: (16 * Math.PI) / 180,
+        rise: 0.55,
+        scale: 46,
+        anchor: [0.6, 0.42],
+        ground: "#f7f9fb",
+        edge: "#dfe5ed",
+        grid: "#e3e8ef",
+        light: [4, 5],
+        shadow: 0.08,
+        blur: 3,
+        stroke: "rgba(40,55,80,0.14)",
+        blocks: coloured,
+        water: "#9eb6e8",
+        label: "#5c6572"
+      },
+      low: {
+        blurb: "Low. A lower camera, taller sides, and a longer light.",
+        angle: (40 * Math.PI) / 180,
+        rise: 1.08,
+        scale: 42,
+        ground: "#f6f8fb",
+        edge: "#d5dce6",
+        grid: null,
+        light: [28, 16],
+        shadow: 0.16,
+        blur: 8,
+        stroke: "rgba(255,255,255,0.2)",
+        blocks: {
+          tank: ["#e7f0fb", "#8eb4de", "#6e98c8"],
+          shed: ["#f7f8fb", "#c5ccd6", "#a8b1be"],
+          path: ["#f2f4f8", "#c9d0da", "#b3bcc8"],
+          lawn: ["#8eabff", "#3d62d8", "#2c4cb8"],
+          bed: ["#e7f6e8", "#8fce98", "#6aaf74"],
+          soil: ["#f8ead6", "#d2ae78", "#b89262"],
+          pump: ["#ffe0bf", "#e09640", "#c47c28"]
+        },
+        water: "#7ea4d4",
+        label: "#3e4654"
+      }
+    };
+
+    const params = new URLSearchParams(location.search);
+    const initial = params.get("view");
+    if (initial && views[initial]) {
+      document.body.dataset.view = initial;
+      document.body.classList.add("shot");
+    }
+
+    function project(x, y, z, view, origin) {
+      const c = Math.cos(view.angle);
+      const s = Math.sin(view.angle);
+      return [
+        origin[0] + (x - z) * c * view.scale,
+        origin[1] + (x + z) * s * view.scale - y * view.scale * view.rise
+      ];
+    }
+
+    function polygon(points, fill, stroke) {
+      const el = document.createElementNS(NS, "polygon");
+      el.setAttribute("points", points.map((p) => p.join(",")).join(" "));
+      el.setAttribute("fill", fill);
+      if (stroke) {
+        el.setAttribute("stroke", stroke);
+        el.setAttribute("stroke-width", "1");
+        el.setAttribute("stroke-linejoin", "round");
+      }
+      return el;
+    }
+
+    function hull(points) {
+      const pts = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+      const lower = [];
+      pts.forEach((p) => {
+        while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
+          lower.pop();
+        }
+        lower.push(p);
+      });
+      const upper = [];
+      for (let i = pts.length - 1; i >= 0; i -= 1) {
+        const p = pts[i];
+        while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) {
+          upper.pop();
+        }
+        upper.push(p);
+      }
+      upper.pop();
+      lower.pop();
+      return lower.concat(upper);
+    }
+
+    function frameOrigin(view, width, height) {
+      const points = [
+        [0, 0, 0],
+        [14.2, 0, 0],
+        [14.2, 0, 11.2],
+        [0, 0, 11.2]
+      ].map(([x, y, z]) => project(x, y, z, view, [0, 0]));
+      blocks.forEach((block) => {
+        points.push(project(block.x, block.h, block.z, view, [0, 0]));
+        points.push(project(block.x + block.w, block.h, block.z + block.d, view, [0, 0]));
+      });
+      const xs = points.map((p) => p[0]);
+      const ys = points.map((p) => p[1]);
+      const cx = (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2;
+      const cy = (Math.min.apply(null, ys) + Math.max.apply(null, ys)) / 2;
+      const anchor = view.anchor || [0.57, 0.44];
+      return [width * anchor[0] - cx, height * anchor[1] - cy];
+    }
+
+    function drawYard(svg, width, height, view) {
+      const origin = frameOrigin(view, width, height);
+      svg.setAttribute("width", String(width));
+      svg.setAttribute("height", String(height));
+      svg.style.width = width + "px";
+      svg.style.height = height + "px";
+      svg.setAttribute("viewBox", "0 0 " + width + " " + height);
+      svg.replaceChildren();
+
+      const defs = document.createElementNS(NS, "defs");
+      const filter = document.createElementNS(NS, "filter");
+      filter.setAttribute("id", "cast");
+      filter.setAttribute("x", "-40%");
+      filter.setAttribute("y", "-40%");
+      filter.setAttribute("width", "180%");
+      filter.setAttribute("height", "180%");
+      const blur = document.createElementNS(NS, "feGaussianBlur");
+      blur.setAttribute("stdDeviation", String(view.blur));
+      filter.appendChild(blur);
+      defs.appendChild(filter);
+      svg.appendChild(defs);
+
+      const ground = [
+        [0, 0],
+        [14.2, 0],
+        [14.2, 11.2],
+        [0, 11.2]
+      ].map(([x, z]) => project(x, 0, z, view, origin));
+      const midX = (ground[0][0] + ground[2][0]) / 2;
+      const midY = (ground[0][1] + ground[2][1]) / 2 + 18;
+      const shade = document.createElementNS(NS, "ellipse");
+      shade.setAttribute("cx", String(midX));
+      shade.setAttribute("cy", String(midY));
+      shade.setAttribute("rx", "420");
+      shade.setAttribute("ry", "70");
+      shade.setAttribute("fill", "rgba(40,55,80,0.08)");
+      svg.appendChild(shade);
+      svg.appendChild(polygon(ground, view.ground, view.edge));
+
+      if (view.grid) {
+        for (let i = 1; i < 14; i += 1) {
+          const a = project(i, 0, 0, view, origin);
+          const b = project(i, 0, 11.2, view, origin);
+          const line = document.createElementNS(NS, "line");
+          line.setAttribute("x1", String(a[0]));
+          line.setAttribute("y1", String(a[1]));
+          line.setAttribute("x2", String(b[0]));
+          line.setAttribute("y2", String(b[1]));
+          line.setAttribute("stroke", view.grid);
+          svg.appendChild(line);
+        }
+        for (let i = 1; i < 11; i += 1) {
+          const a = project(0, 0, i, view, origin);
+          const b = project(14.2, 0, i, view, origin);
+          const line = document.createElementNS(NS, "line");
+          line.setAttribute("x1", String(a[0]));
+          line.setAttribute("y1", String(a[1]));
+          line.setAttribute("x2", String(b[0]));
+          line.setAttribute("y2", String(b[1]));
+          line.setAttribute("stroke", view.grid);
+          svg.appendChild(line);
+        }
+      }
+
+      const ordered = blocks.slice().sort((a, b) => (a.x + a.z) - (b.x + b.z));
+      ordered.forEach((block) => {
+        const foot = [
+          [0, 0],
+          [block.w, 0],
+          [block.w, block.d],
+          [0, block.d]
+        ].flatMap(([ox, oz]) => {
+          const base = project(block.x + ox, 0, block.z + oz, view, origin);
+          return [base, [base[0] + view.light[0] * block.h, base[1] + view.light[1] * block.h]];
+        });
+        const shadow = polygon(hull(foot), "rgba(48, 62, 88, " + view.shadow + ")");
+        shadow.setAttribute("filter", "url(#cast)");
+        svg.appendChild(shadow);
+      });
+
+      ordered.forEach((block) => {
+        const colours = view.blocks[block.id];
+        const x = block.x;
+        const z = block.z;
+        const w = block.w;
+        const d = block.d;
+        const h = block.h;
+        const faceZ = [
+          project(x, 0, z + d, view, origin),
+          project(x + w, 0, z + d, view, origin),
+          project(x + w, h, z + d, view, origin),
+          project(x, h, z + d, view, origin)
+        ];
+        const faceX = [
+          project(x + w, 0, z, view, origin),
+          project(x + w, 0, z + d, view, origin),
+          project(x + w, h, z + d, view, origin),
+          project(x + w, h, z, view, origin)
+        ];
+        const top = [
+          project(x, h, z, view, origin),
+          project(x + w, h, z, view, origin),
+          project(x + w, h, z + d, view, origin),
+          project(x, h, z + d, view, origin)
+        ];
+        svg.appendChild(polygon(faceZ, colours[2], view.stroke));
+        svg.appendChild(polygon(faceX, colours[1], view.stroke));
+        svg.appendChild(polygon(top, colours[0], view.stroke));
+        if (block.id === "tank") {
+          const inset = 0.35;
+          const water = [
+            project(x + inset, h + 0.02, z + inset, view, origin),
+            project(x + w - inset, h + 0.02, z + inset, view, origin),
+            project(x + w - inset, h + 0.02, z + d - inset, view, origin),
+            project(x + inset, h + 0.02, z + d - inset, view, origin)
+          ];
+          svg.appendChild(polygon(water, view.water));
+        }
+        if (block.name) {
+          const labelAt = project(x + w / 2, h + 0.28, z + d / 2, view, origin);
+          const text = document.createElementNS(NS, "text");
+          text.setAttribute("x", String(labelAt[0]));
+          text.setAttribute("y", String(labelAt[1]));
+          text.setAttribute("text-anchor", "middle");
+          text.setAttribute("fill", view.label);
+          text.setAttribute("font-size", "13");
+          text.setAttribute("font-family", "Segoe UI, sans-serif");
+          text.setAttribute("stroke", "rgba(255,255,255,0.92)");
+          text.setAttribute("stroke-width", "4");
+          text.setAttribute("paint-order", "stroke");
+          text.setAttribute("stroke-linejoin", "round");
+          text.textContent = block.name;
+          svg.appendChild(text);
+        }
+      });
+    }
+
+    function drawVisible() {
+      const view = views[document.body.dataset.view];
+      document.getElementById("blurb").textContent = view.blurb;
+      const sample = document.querySelector(".sample");
+      const svg = sample.querySelector(".yard-svg");
+      const width = window.innerWidth;
+      const height = document.body.classList.contains("shot")
+        ? window.innerHeight
+        : window.innerHeight - 52;
+      drawYard(svg, width, height, view);
+    }
+
+    document.querySelectorAll("[data-pick]").forEach((button) => {
+      const view = button.getAttribute("data-pick");
+      if (view === document.body.dataset.view) {
+        button.setAttribute("aria-pressed", "true");
+      }
+      button.addEventListener("click", () => {
+        document.body.dataset.view = view;
+        document.querySelectorAll("[data-pick]").forEach((other) => {
+          other.setAttribute("aria-pressed", other === button ? "true" : "false");
+        });
+        drawVisible();
+      });
+    });
+
+    window.addEventListener("resize", drawVisible);
+    drawVisible();
+  </script>
+</body>
+</html>
