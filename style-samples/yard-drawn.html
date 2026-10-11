@@ -195,17 +195,23 @@
     .fogbank {
       position: absolute;
       left: 0;
-      width: 200%;
-      height: 150%;
+      width: 300%;
+      height: 170%;
       display: flex;
       animation: drift linear infinite;
+      -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14%, #000 86%, transparent);
+      mask-image: linear-gradient(to bottom, transparent, #000 14%, #000 86%, transparent);
     }
 
     .fogbank i {
-      flex: 0 0 50%;
+      flex: 0 0 40%;
       height: 100%;
+      margin-right: -6.666%;
       background-size: cover;
+      background-position: center;
       background-repeat: no-repeat;
+      -webkit-mask-image: linear-gradient(to right, transparent, #000 18%, #000 82%, transparent);
+      mask-image: linear-gradient(to right, transparent, #000 18%, #000 82%, transparent);
     }
 
     @keyframes drop {
@@ -232,7 +238,7 @@
 
     @keyframes drift {
       from { transform: translateX(0); }
-      to { transform: translateX(-50%); }
+      to { transform: translateX(-33.333%); }
     }
 
     .float {
@@ -879,7 +885,7 @@
      * @param {number[][]} points - Face corners.
      * @param {string} light - Light colour.
      * @param {string} dark - Dark colour.
-     * @returns {string} Paint-server url.
+     * @returns {{url: string, id: string}} Paint server and its id.
      */
     function shade(defs, points, light, dark) {
       const id = "g" + (gradN += 1);
@@ -896,6 +902,8 @@
       gradient.setAttribute("y1", String(high[1]));
       gradient.setAttribute("x2", String(low[0]));
       gradient.setAttribute("y2", String(low[1]));
+      gradient.dataset.light = light;
+      gradient.dataset.dark = dark;
       [["0%", light], ["100%", dark]].forEach(([offset, color]) => {
         const stop = document.createElementNS(NS, "stop");
         stop.setAttribute("offset", offset);
@@ -903,7 +911,7 @@
         gradient.appendChild(stop);
       });
       defs.appendChild(gradient);
-      return "url(#" + id + ")";
+      return { url: "url(#" + id + ")", id: id };
     }
 
     /**
@@ -1034,15 +1042,24 @@
       const topLit = direct(0, 0, 1, time);
       const topColor = grade(tone[0], topLit, time);
       const spread = 0.08 + 0.16 * (1 - time.ambient);
-      const southFace = polygon(svg, south, shade(defs, south, southColor, mix(southColor, time.deep, spread)));
-      const eastFace = polygon(svg, east, shade(defs, east, eastColor, mix(eastColor, time.deep, spread + 0.04)));
+      const southShade = shade(defs, south, southColor, mix(southColor, time.deep, spread));
+      const eastShade = shade(defs, east, eastColor, mix(eastColor, time.deep, spread + 0.04));
       const topLight = mix(topColor, "#ffffff", 0.16 * topLit * (1 - time.sunMix));
-      const topFace = polygon(svg, top, shade(defs, top, topLight, topColor));
-      if (!pulse) return;
-      [[southFace, southColor], [eastFace, eastColor], [topFace, topColor]].forEach(([face, color]) => {
-        face.dataset.pulse = pulse;
-        face.dataset.base = color;
-      });
+      const topShade = shade(defs, top, topLight, topColor);
+      const southFace = polygon(svg, south, southShade.url);
+      const eastFace = polygon(svg, east, eastShade.url);
+      const topFace = polygon(svg, top, topShade.url);
+      if (pulse === "pump") {
+        [[southFace, southShade.id], [eastFace, eastShade.id], [topFace, topShade.id]].forEach(([face, id]) => {
+          face.dataset.pulse = "pump";
+          face.dataset.grad = id;
+        });
+      } else if (pulse === "zone") {
+        [[southFace, southColor], [eastFace, eastColor], [topFace, topColor]].forEach(([face, color]) => {
+          face.dataset.pulse = "zone";
+          face.dataset.base = color;
+        });
+      }
     }
 
     /**
@@ -1236,7 +1253,7 @@
     }
 
     /**
-     * A tile of soft white mist. Two copies make the drift loop seamless.
+     * A tile of soft mist. Overlapping copies hide the tile edge.
      *
      * @param {number} seed - Noise seed.
      * @returns {string} CSS background image.
@@ -1244,7 +1261,7 @@
     function fogTile(seed) {
       const svg = "<svg xmlns='http://www.w3.org/2000/svg' width='720' height='420'>"
         + "<filter id='n' x='0' y='0' width='100%' height='100%'>"
-        + "<feTurbulence type='fractalNoise' baseFrequency='0.008 0.02' numOctaves='4' seed='" + seed + "'/>"
+        + "<feTurbulence type='fractalNoise' baseFrequency='0.008 0.02' numOctaves='4' seed='" + seed + "' stitchTiles='stitch'/>"
         + "<feColorMatrix type='matrix' values='0 0 0 0 0.86  0 0 0 0 0.91  0 0 0 0 0.95  0 0 0 1 -0.22'/>"
         + "</filter><rect width='100%' height='100%' filter='url(#n)'/></svg>";
       return "url(\"data:image/svg+xml," + encodeURIComponent(svg) + "\")";
@@ -1264,7 +1281,7 @@
         bank.style.opacity = ["0.62", "0.78", "0.5"][index];
         bank.style.top = [-18, -6, 4][index] + "%";
         const image = fogTile(seed);
-        [0, 1].forEach(() => {
+        [0, 1, 2].forEach(() => {
           const tile = document.createElement("i");
           tile.style.backgroundImage = image;
           bank.appendChild(tile);
@@ -1294,7 +1311,24 @@
     }
 
     /**
-     * Fade the pump toward the UI blue, and the front lawn a very small amount.
+     * Move a shaded colour toward the UI blue and darken it, keeping its place in the gradient.
+     *
+     * @param {string} hex - Original stop colour.
+     * @param {number} amount - Pulse amount from 0 to 1.
+     * @returns {string} Darkened colour.
+     */
+    function deepen(hex, amount) {
+      const tinted = mix(hex, "#2f5bff", amount * 0.82);
+      const scale = 1 - amount * 0.4;
+      const channels = tinted.slice(1).match(/../g).map((part) => {
+        const value = Math.round(parseInt(part, 16) * scale);
+        return Math.max(0, Math.min(255, value)).toString(16).padStart(2, "0");
+      });
+      return "#" + channels.join("");
+    }
+
+    /**
+     * Darken the pump's shaded faces toward the UI blue, and wash the front lawn lightly.
      *
      * @param {number} now - Animation time in milliseconds.
      * @returns {void}
@@ -1303,10 +1337,16 @@
       if (document.body.dataset.water === "on") {
         const wave = (Math.sin(now / 3600 * Math.PI * 2) + 1) / 2;
         document.querySelectorAll("[data-pulse]").forEach((face) => {
-          const pump = face.dataset.pulse === "pump";
-          const amount = pump ? 0.34 + 0.66 * wave : 0.06 + 0.28 * wave;
-          const target = pump ? "#2f5bff" : "#8eb8e0";
-          face.setAttribute("fill", mix(face.dataset.base, target, amount));
+          if (face.dataset.pulse === "pump") {
+            const amount = 0.34 + 0.66 * wave;
+            const gradient = document.getElementById(face.dataset.grad);
+            const stops = gradient.querySelectorAll("stop");
+            stops[0].setAttribute("stop-color", deepen(gradient.dataset.light, amount));
+            stops[1].setAttribute("stop-color", deepen(gradient.dataset.dark, amount));
+          } else {
+            const amount = 0.06 + 0.28 * wave;
+            face.setAttribute("fill", mix(face.dataset.base, "#8eb8e0", amount));
+          }
         });
       }
       requestAnimationFrame(pulseFrame);
