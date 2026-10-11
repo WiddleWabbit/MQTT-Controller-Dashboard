@@ -1,6 +1,9 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { gradeColour, groundColour, skyColour } from "./appearance";
 import { COLOURS } from "./colours";
+import { daylight } from "./daylight";
+import { SUN_DISTANCE, sunDirection } from "./frame";
 import { blocksFromLayout } from "./poses";
 import { buildYard, pulsePumps } from "./scene";
 import type { BoxDescriptor, YardLayout } from "./types";
@@ -42,9 +45,27 @@ function blocks(): BoxDescriptor[] {
   return blocksFromLayout(layout);
 }
 
+/**
+ * Sum of absolute channel differences between two hex colours.
+ *
+ * @param left - `#` optional `rrggbb`.
+ * @param right - `#` optional `rrggbb`.
+ * @returns The channel gap.
+ */
+function channelGap(left: string, right: string): number {
+  const read = (value: string): number[] => {
+    const hex = value.replace("#", "");
+    return [0, 1, 2].map((index) => Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16));
+  };
+  const a = read(left);
+  const b = read(right);
+  return a.reduce((total, channel, index) => total + Math.abs(channel - (b[index] ?? 0)), 0);
+}
+
 describe("buildYard", () => {
-  it("puts an easterly sun on +X and turns the shadow off below 8 degrees", () => {
+  it("puts an easterly sun on +X and turns the shadow off on the horizon", () => {
     const scene = new THREE.Scene();
+    const sunSample = { elevation: 0, azimuth: 90 };
     buildYard(scene, {
       blocks: blocks(),
       fillById: new Map(),
@@ -52,22 +73,25 @@ describe("buildYard", () => {
       highlightedIds: new Set(),
       selectedId: null,
       north: 0,
-      sun: { elevation: 0, azimuth: 90 },
+      sun: sunSample,
     });
     const sun = scene.children.find((child) => child instanceof THREE.DirectionalLight);
     const ground = scene.getObjectByName("ground");
     if (!(sun instanceof THREE.DirectionalLight) || !(ground instanceof THREE.Mesh)) {
       throw new Error("sun");
     }
+    const grade = daylight(sunSample);
     expect(sun.position.x).toBeCloseTo(ground.position.x + 40);
     expect(sun.position.y).toBeCloseTo(0);
     expect(sun.position.z).toBeCloseTo(ground.position.z);
     expect(sun.castShadow).toBe(false);
-    expect(sun.intensity).toBeCloseTo(Math.PI * 0.85);
+    expect(sun.intensity).toBeCloseTo(grade.sunIntensity);
+    expect(sun.intensity).not.toBeCloseTo(Math.PI * 0.85);
   });
 
-  it("drops the directional light at night", () => {
+  it("aims a dim moon opposite a sun that is fully down", () => {
     const scene = new THREE.Scene();
+    const sunSample = { elevation: -90, azimuth: 0 };
     buildYard(scene, {
       blocks: blocks(),
       fillById: new Map(),
@@ -75,14 +99,47 @@ describe("buildYard", () => {
       highlightedIds: new Set(),
       selectedId: null,
       north: 0,
-      sun: { elevation: -90, azimuth: 0 },
+      sun: sunSample,
     });
     const lights = scene.children.filter((child) => child instanceof THREE.Light);
     const ambient = lights.find((light) => light instanceof THREE.AmbientLight);
     const sun = lights.find((light) => light instanceof THREE.DirectionalLight);
+    const ground = scene.getObjectByName("ground");
+    const grade = daylight(sunSample);
+    const aim = grade.aim;
+    if (!(sun instanceof THREE.DirectionalLight) || !(ground instanceof THREE.Mesh) || aim == null) {
+      throw new Error("moon");
+    }
+    const direction = sunDirection(0, aim.azimuth, aim.elevation);
     expect(ambient?.intensity).toBeCloseTo(Math.PI * 0.45);
-    expect(sun?.intensity).toBe(0);
-    expect(sun?.castShadow).toBe(false);
+    expect(sun.intensity).toBeCloseTo(Math.PI * 0.34);
+    expect(sun.intensity).toBeGreaterThan(0);
+    expect(sun.intensity).toBeLessThan(Math.PI * 0.85);
+    expect(sun.castShadow).toBe(true);
+    expect(sun.shadow.radius).toBe(12);
+    expect(sun.position.x).toBeCloseTo(ground.position.x + direction[0] * SUN_DISTANCE);
+    expect(sun.position.y).toBeCloseTo(direction[1] * SUN_DISTANCE);
+    expect(sun.position.z).toBeCloseTo(ground.position.z + direction[2] * SUN_DISTANCE);
+  });
+
+  it("drops the shadow in fog and leaves clear on the daytime intensity", () => {
+    const scene = new THREE.Scene();
+    const model = {
+      blocks: blocks(),
+      fillById: new Map(),
+      activeIds: new Set<string>(),
+      highlightedIds: new Set<string>(),
+      selectedId: null,
+      sun: { elevation: 45, azimuth: 180 },
+    };
+    buildYard(scene, { ...model, weather: "fog" });
+    const fogSun = scene.children.find((child) => child instanceof THREE.DirectionalLight);
+    expect(fogSun?.castShadow).toBe(false);
+    expect(fogSun?.intensity).toBeCloseTo(Math.PI * 0.85 * 0.4);
+    buildYard(scene, model);
+    const clearSun = scene.children.find((child) => child instanceof THREE.DirectionalLight);
+    expect(clearSun?.castShadow).toBe(true);
+    expect(clearSun?.intensity).toBeCloseTo(Math.PI * 0.85);
   });
 
   it("adds the ground and every block with shared boxes and a soft sun shadow", () => {
@@ -105,7 +162,14 @@ describe("buildYard", () => {
     expect(ambient?.intensity).toBeCloseTo(Math.PI * 0.62);
     expect(sun?.castShadow).toBe(true);
     expect(sun?.position.y).toBe(28);
+    expect(scene.background instanceof THREE.Color && scene.background.getHexString()).toBe(
+      skyColour("infographic").slice(1),
+    );
     const ground = scene.getObjectByName("ground");
+    const groundMaterial = ground instanceof THREE.Mesh ? ground.material : null;
+    expect(groundMaterial instanceof THREE.MeshLambertMaterial && groundMaterial.color.getHexString()).toBe(
+      groundColour("infographic").slice(1),
+    );
     expect(ground instanceof THREE.Mesh && ground.receiveShadow).toBe(true);
     const bodies: THREE.Mesh[] = [];
     scene.traverse((object) => {
@@ -147,9 +211,17 @@ describe("buildYard", () => {
     });
     pulsePumps(scene, 0);
     const first = pumpMaterial instanceof THREE.MeshLambertMaterial ? pumpMaterial.emissiveIntensity : 0;
+    const resting = pumpMaterial instanceof THREE.MeshLambertMaterial ? pumpMaterial.color.getHexString() : "";
     pulsePumps(scene, Math.PI / 8);
     const second = pumpMaterial instanceof THREE.MeshLambertMaterial ? pumpMaterial.emissiveIntensity : 0;
+    const peaked = pumpMaterial instanceof THREE.MeshLambertMaterial ? pumpMaterial.color.getHexString() : "";
+    const emissive = pumpMaterial instanceof THREE.MeshLambertMaterial ? pumpMaterial.emissive.getHexString() : "";
     expect(first).not.toBe(second);
+    expect(channelGap(peaked, "2f5bff")).toBeLessThan(channelGap(resting, "2f5bff"));
+    expect(emissive).toBe(peaked);
+    pulsePumps(scene, 0);
+    const again = pumpMaterial instanceof THREE.MeshLambertMaterial ? pumpMaterial.color.getHexString() : "";
+    expect(again).toBe(resting);
     scene.traverse((object) => {
       if (object instanceof THREE.Mesh && object.userData.objectId === "pump-house") {
         expect(object.material).toBe(pumpMaterial);
@@ -189,8 +261,40 @@ describe("buildYard", () => {
         }
       }
     });
-    expect(painted).toBe(COLOURS.green.slice(1));
+    expect(painted).toBe(gradeColour(COLOURS.green, "infographic").slice(1));
+    expect(painted).not.toBe(COLOURS.green.slice(1));
     expect(new Set(Object.values(COLOURS)).size).toBe(6);
+  });
+
+  it("keeps an open zone royal under pale and grades a stored royal block", () => {
+    const scene = new THREE.Scene();
+    const green = blocks().find((block) => block.id === "zone-garden");
+    if (green === undefined) {
+      throw new Error("zone");
+    }
+    buildYard(scene, {
+      blocks: [
+        { ...green, id: "open" },
+        { ...green, id: "stored-royal", colour: "royal", position: [10, 0, 0] },
+      ],
+      fillById: new Map(),
+      activeIds: new Set(["open"]),
+      highlightedIds: new Set(),
+      selectedId: null,
+      style: "pale",
+    });
+    const painted = new Map<string, string>();
+    scene.traverse((object) => {
+      if (object instanceof THREE.Mesh && object.name === "body" && typeof object.userData.objectId === "string") {
+        const material = object.material;
+        if (material instanceof THREE.MeshLambertMaterial) {
+          painted.set(object.userData.objectId, material.color.getHexString());
+        }
+      }
+    });
+    expect(painted.get("open")).toBe(COLOURS.royal.slice(1));
+    expect(painted.get("stored-royal")).toBe(gradeColour(COLOURS.royal, "pale").slice(1));
+    expect(scene.background instanceof THREE.Color && scene.background.getHexString()).toBe(skyColour("pale").slice(1));
   });
 
   it("draws only the selected block at half opacity", () => {
@@ -226,7 +330,8 @@ describe("buildYard", () => {
     expect(picked.transparent).toBe(true);
     expect(picked.opacity).toBeCloseTo(0.5);
     expect(picked.depthWrite).toBe(false);
-    expect(picked.color.getHexString()).toBe(COLOURS.green.slice(1));
+    expect(picked.color.getHexString()).toBe(gradeColour(COLOURS.green, "infographic").slice(1));
+    expect(other.color.getHexString()).toBe(picked.color.getHexString());
     expect(other.opacity).toBe(1);
     expect(other.transparent).toBe(false);
     expect(other).not.toBe(picked);

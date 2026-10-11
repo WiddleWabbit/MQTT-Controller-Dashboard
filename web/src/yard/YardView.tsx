@@ -6,8 +6,9 @@ import { axisPlaneNormal, dragAlongAxis, rayPlanePoint, resizeFromAxisDrag } fro
 import { dragPosition } from "../editor/edit";
 import type { ReportedChannel } from "../live/types";
 import { activeObjectIds } from "./activity";
+import { skyColour, type YardStyle } from "./appearance";
 import { Compass } from "./Compass";
-import { GROUND_COLOUR } from "./colours";
+import { LIVE_WEATHER } from "./daylight";
 import { applyNudge, emptyNudge, navigationAllowed, orbitByPixels, panByPixels } from "./navigate";
 import { blocksFromLayout, frontPose, highlightedObjectIds, homePose, lerpPose } from "./poses";
 import { applyPose, buildYard, pulsePumps } from "./scene";
@@ -47,6 +48,8 @@ export function YardView(props: {
   editing?: boolean;
   /** Elevation and azimuth. Null keeps the daytime rig. */
   sun?: { elevation: number; azimuth: number } | null;
+  /** Infographic or pale. Omitted means infographic. */
+  style?: YardStyle;
   focusId?: string | null;
   selectedId?: string | null;
   /** Called when the compass is clicked. The control is shown only while editing. */
@@ -93,7 +96,7 @@ export function YardView(props: {
       host.appendChild(canvas);
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-      renderer.setClearColor(GROUND_COLOUR);
+      renderer.setClearColor(skyColour(model.current.style ?? "infographic"));
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       const scene = new THREE.Scene();
       const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 4000);
@@ -106,6 +109,8 @@ export function YardView(props: {
         const current = model.current;
         const blocks = blocksFromLayout(current.layout);
         const fillById = new Map(current.levels.map((level) => [level.object_id, level.fill_fraction]));
+        const style = current.style ?? "infographic";
+        drawing.setClearColor(skyColour(style));
         buildYard(scene, {
           blocks,
           fillById,
@@ -115,6 +120,8 @@ export function YardView(props: {
           ),
           selectedId: current.editing === true ? current.selected : null,
           sun: current.sun ?? null,
+          weather: LIVE_WEATHER,
+          style,
           north: current.layout.north ?? 0,
         });
         if (model.current.editing === true && model.current.selected !== null) {
@@ -428,7 +435,7 @@ export function YardView(props: {
 
   useLayoutEffect(() => {
     view.current?.rebuild();
-  }, [props.layout, props.bindings, props.reported, props.levels, props.editing, props.sun, selected]);
+  }, [props.layout, props.bindings, props.reported, props.levels, props.editing, props.sun, props.style, selected]);
 
   return (
     <section className="yard">

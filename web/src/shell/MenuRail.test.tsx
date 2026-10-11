@@ -1,0 +1,36 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { MenuRail } from "./MenuRail";
+
+const handlers = {
+  onSelect: () => undefined,
+  onLogin: () => undefined,
+  onSetup: () => undefined,
+  onLogout: () => undefined,
+};
+
+describe("MenuRail", () => {
+  it("lists the yard pages and stays free of the frost class", () => {
+    const html = renderToStaticMarkup(
+      <MenuRail page="hardware" connected={true} authenticated={false} message="" {...handlers} />,
+    );
+    for (const label of ["Yard", "Tanks", "Zones", "Pumps", "Controllers", "Hardware", "Schedules", "Settings"]) {
+      expect(html).toContain(label);
+    }
+    expect(html).toContain('class="sidebar"');
+    expect(html).not.toContain("frost");
+    expect(html).toContain('aria-current="page"');
+    expect(html).toContain('aria-label="Hardware"');
+    expect(html).toContain('title="Broker connected"');
+    expect(html).toContain("Password");
+  });
+
+  it("shows a signed-in account above a disconnected broker", () => {
+    const html = renderToStaticMarkup(
+      <MenuRail page="yard" connected={false} authenticated={true} message="" {...handlers} />,
+    );
+    expect(html).toContain("Signed in");
+    expect(html).toContain("Log out");
+    expect(html.indexOf("Signed in")).toBeLessThan(html.indexOf('title="Broker disconnected"'));
+  });
+});

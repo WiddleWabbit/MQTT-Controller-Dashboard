@@ -1,6 +1,6 @@
 # Site, weather, and sun
 
-The household time zone and coordinates. Weather is still a stub: nothing is fetched and there is no API key. When both coordinates are set, the live snapshot carries the sun's elevation and azimuth, and the yard light follows them.
+The household time zone and coordinates. Weather is still a stub: nothing is fetched and there is no API key. When both coordinates are set, the live snapshot still carries a sun position. The yard light does not follow that snapshot. The browser recomputes the sun about once a minute from the same coordinates. Without them the yard stays on the daytime rig.
 
 ## Purpose
 
@@ -16,7 +16,7 @@ Store an IANA time zone and an optional coordinate pair. The schedule tick asks 
 
 `parse_site` accepts a time zone `zoneinfo` knows. Latitude and longitude are both null, or both set. Latitude is -90 to 90 and longitude is -180 to 180, inclusive. One side set, a boolean, or a value outside the range is rejected.
 
-`daylight(elevation)` in `web/src/yard/daylight.ts` keeps the daytime pair at and above the horizon, and when elevation is null: ambient `#f3f6fa` at about `0.62π`, sun `#ffffff` at about `0.85π`. The shadow stays on for null and for 8 degrees and above. From the horizon down to -6 degrees the sun fades out and the ambient colour moves toward `#c5ceda` at about `0.45π`. Below -6 degrees the directional intensity is 0 and the shadow is off. Where the light sits is in `docs/isometric-view.md`.
+The yard grades are in `docs/isometric-view.md`. `daylight` there takes elevation and azimuth. A missing coordinate still keeps the daytime pair and the fixed rig. The browser calculation is `web/src/yard/solar.ts`. The server function remains for the snapshot.
 
 ## Sequences
 
@@ -45,7 +45,7 @@ No new config key and no schema change. The site row from version 3 starts as `U
 
 `server/tests/test_api.py` `test_site_coordinates_are_stored_as_a_pair` stores -33.5, 151.25 and leaves that pair in place when a later write is rejected. `test_live_sun_is_null_until_coordinates_are_stored` checks that `sun` appears only after both coordinates are saved.
 
-`web/src/settings/site.test.ts` covers the form body. `web/src/settings/SettingsPage.test.tsx` covers the read-only card and the signed-in fields. `web/src/yard/daylight.test.ts` covers null, daytime, the shadow cutoff at 8 degrees, twilight, and night.
+`web/src/settings/site.test.ts` covers the form body. `web/src/settings/SettingsPage.test.tsx` covers the read-only card, the signed-in fields, and the Style select for both. `web/src/yard/solar.test.ts` checks the NREL example within half a degree. `web/src/yard/daylight.test.ts` covers the daytime pair, the longer eastern sunrise, the two low-sun colours, the moon, and the weather grades. The live page still requests clear.
 
 ## Source
 
@@ -60,5 +60,9 @@ No new config key and no schema change. The site row from version 3 starts as `U
 `web/src/settings/`
 
 `web/src/yard/daylight.ts`
+
+`web/src/yard/solar.ts`
+
+`web/src/yard/appearance.ts`
 
 `web/src/yard/scene.ts`

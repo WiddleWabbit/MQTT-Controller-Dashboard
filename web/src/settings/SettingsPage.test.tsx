@@ -8,6 +8,8 @@ describe("SettingsPage", () => {
       <SettingsPage
         site={{ timezone: "UTC", latitude: null, longitude: null }}
         authenticated={false}
+        style="infographic"
+        onStyle={() => undefined}
         onSave={() => undefined}
       />,
     );
@@ -16,6 +18,9 @@ describe("SettingsPage", () => {
     expect(html).toContain("Latitude not set");
     expect(html).toContain("Longitude not set");
     expect(html).not.toContain("Save site");
+    expect(html).toContain('aria-label="Style"');
+    expect(html).toContain("Infographic");
+    expect(html).toContain("Pale");
   });
 
   it("offers the three fields once signed in", () => {
@@ -23,6 +28,8 @@ describe("SettingsPage", () => {
       <SettingsPage
         site={{ timezone: "Australia/Sydney", latitude: -33.5, longitude: 151.25 }}
         authenticated={true}
+        style="pale"
+        onStyle={() => undefined}
         onSave={() => undefined}
       />,
     );
@@ -34,5 +41,9 @@ describe("SettingsPage", () => {
     expect(html).toContain("151.25");
     expect(html).toContain("Save site");
     expect(html).not.toContain("Watering times are UTC until a time zone is set.");
+    expect(html).toContain('aria-label="Style"');
+    expect(html).toContain("Infographic");
+    expect(html).toContain("Pale");
+    expect(html).toContain('value="pale"');
   });
 });

@@ -1,7 +1,8 @@
 import * as THREE from "three";
+import { gradeColour, groundColour, skyColour, type YardStyle } from "./appearance";
 import { buildBody } from "./body";
-import { COLOURS, FILL_COLOUR, GROUND_COLOUR, HIGHLIGHT_COLOUR } from "./colours";
-import { daylight } from "./daylight";
+import { COLOURS, FILL_COLOUR, HIGHLIGHT_COLOUR, mixHex } from "./colours";
+import { applyWeather, daylight, type WeatherName } from "./daylight";
 import { SUN_DISTANCE, sunDirection } from "./frame";
 import { isSheet } from "./profile";
 import { facingRadians, groundSize } from "./poses";
@@ -26,6 +27,10 @@ export interface YardModel {
   selectedId: string | null;
   /** Solar position. Null or omitted keeps the fixed daytime rig. */
   sun?: SunView | null;
+  /** Weather grade. Omitted means clear, which leaves the time-of-day light unchanged. */
+  weather?: WeatherName;
+  /** Drawn style. Omitted means infographic. */
+  style?: YardStyle;
   /** Degrees clockwise from -Z. Omitted means 0. */
   north?: number;
 }
@@ -51,6 +56,7 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
     depthWrite: false,
     colorWrite: false,
   });
+  const style = model.style ?? "infographic";
   const byToken = new Map<string, THREE.MeshLambertMaterial>();
   const tokenMaterial = (token: string): THREE.MeshLambertMaterial => {
     const existing = byToken.get(token);
@@ -58,34 +64,37 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
       return existing;
     }
     const created = new THREE.MeshLambertMaterial({
-      color: COLOURS[token as keyof typeof COLOURS] ?? COLOURS.slate,
+      color: gradeColour(COLOURS[token as keyof typeof COLOURS] ?? COLOURS.slate, style),
     });
     byToken.set(token, created);
     return created;
   };
   const fillMaterial = new THREE.MeshLambertMaterial({ color: FILL_COLOUR });
   const highlightMaterial = new THREE.MeshLambertMaterial({ color: HIGHLIGHT_COLOUR });
+  const openZoneMaterial = new THREE.MeshLambertMaterial({ color: COLOURS.royal });
   const pumpByToken = new Map<string, THREE.MeshLambertMaterial>();
   const pumpMaterial = (token: string): THREE.MeshLambertMaterial => {
     const existing = pumpByToken.get(token);
     if (existing !== undefined) {
       return existing;
     }
-    const color = COLOURS[token as keyof typeof COLOURS] ?? COLOURS.amber;
+    const color = gradeColour(COLOURS[token as keyof typeof COLOURS] ?? COLOURS.amber, style);
     const created = new THREE.MeshLambertMaterial({
       color,
       emissive: color,
       emissiveIntensity: 0.2,
     });
     created.name = "pump-on";
+    created.userData.base = color;
     pumpByToken.set(token, created);
     return created;
   };
 
   const ground = groundSize(model.blocks);
+  scene.background = new THREE.Color(skyColour(style));
   const groundMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(ground.width, ground.depth),
-    new THREE.MeshLambertMaterial({ color: GROUND_COLOUR }),
+    new THREE.MeshLambertMaterial({ color: groundColour(style) }),
   );
   groundMesh.rotation.x = -Math.PI / 2;
   groundMesh.position.set(ground.centerX, 0, ground.centerZ);
@@ -97,13 +106,15 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
   // Lambert multiplies irradiance by 1/π. The ambient term is a fraction of π
   // so shadowed faces stay a light gray. A known sun sits along azimuth and
   // elevation. An unknown sun keeps the fixed rig and the daytime pair.
-  const light = daylight(model.sun == null ? null : model.sun.elevation);
+  // The moon grade supplies its own aim once the sun is fully down.
+  const light = applyWeather(daylight(model.sun ?? null), model.weather ?? "clear");
   const ambient = new THREE.AmbientLight(light.ambientColor, light.ambientIntensity);
   const sun = new THREE.DirectionalLight(light.sunColor, light.sunIntensity);
-  if (model.sun == null) {
+  const aim = light.aim ?? model.sun ?? null;
+  if (aim == null) {
     sun.position.set(ground.centerX - 16, 28, ground.centerZ + 10);
   } else {
-    const direction = sunDirection(model.north ?? 0, model.sun.azimuth, model.sun.elevation);
+    const direction = sunDirection(model.north ?? 0, aim.azimuth, aim.elevation);
     sun.position.set(
       ground.centerX + direction[0] * SUN_DISTANCE,
       direction[1] * SUN_DISTANCE,
@@ -114,7 +125,7 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
   sun.castShadow = light.castShadow;
   const shadowSpan = Math.max(ground.width, ground.depth);
   sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.radius = 3;
+  sun.shadow.radius = light.shadowRadius;
   sun.shadow.bias = -0.0008;
   sun.shadow.normalBias = 0.04;
   sun.shadow.camera.near = 1;
@@ -141,7 +152,7 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
     const bodyMesh = new THREE.Mesh(
       bodyGeometry(boxGeometry, cylinderGeometry, shape, [sx, sy, sz], profile),
       shownMaterial(
-        materialFor(block, model, tokenMaterial, highlightMaterial, pumpMaterial),
+        materialFor(block, model, tokenMaterial, highlightMaterial, openZoneMaterial, pumpMaterial),
         block.id === model.selectedId,
       ),
     );
@@ -180,8 +191,15 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
   }
 }
 
+/** UI royal the running pump shifts toward. Both colour stops move, so the corners stay shaded. */
+const PUMP_PULSE = "#2f5bff";
+
 /**
  * Pulse every pump that is on. The material is the one already on the mesh.
+ *
+ * Intensity follows the existing sine. Colour is mixed from the stored base
+ * toward UI royal on that same wave, then copied onto the emissive colour.
+ * Mixing from the base each frame keeps the tint from drifting.
  *
  * @param scene - Scene built by `buildYard`.
  * @param seconds - Frame clock in seconds.
@@ -192,9 +210,18 @@ export function pulsePumps(scene: THREE.Scene, seconds: number): void {
       return;
     }
     const material = object.material;
-    if (material instanceof THREE.MeshLambertMaterial && material.name === "pump-on") {
-      material.emissiveIntensity = 0.15 + 0.45 * (0.5 + 0.5 * Math.sin(seconds * 4));
+    if (!(material instanceof THREE.MeshLambertMaterial) || material.name !== "pump-on") {
+      return;
     }
+    const wave = 0.5 + 0.5 * Math.sin(seconds * 4);
+    material.emissiveIntensity = 0.15 + 0.45 * wave;
+    const base = material.userData.base;
+    if (typeof base !== "string") {
+      return;
+    }
+    const next = mixHex(base, PUMP_PULSE, (0.34 + 0.66 * wave) * 0.82);
+    material.color.set(next);
+    material.emissive.set(next);
   });
 }
 
@@ -267,13 +294,14 @@ function materialFor(
   model: YardModel,
   tokenMaterial: (token: string) => THREE.MeshLambertMaterial,
   highlight: THREE.MeshLambertMaterial,
+  openZone: THREE.MeshLambertMaterial,
   pumpMaterial: (token: string) => THREE.MeshLambertMaterial,
 ): THREE.MeshLambertMaterial {
   if (model.highlightedIds.has(block.id)) {
     return highlight;
   }
   if (block.type === "zone" && model.activeIds.has(block.id)) {
-    return tokenMaterial("royal");
+    return openZone;
   }
   if (block.type === "pump" && model.activeIds.has(block.id)) {
     return pumpMaterial(block.colour);

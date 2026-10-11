@@ -24,3 +24,22 @@ export const HIGHLIGHT_COLOUR = "#ff8d8d";
 
 /** Ground plane. A cool light gray under the blocks. */
 export const GROUND_COLOUR = "#eef1f4";
+
+/**
+ * Blend two hex colours.
+ *
+ * @param from - Start colour, `#rrggbb`.
+ * @param to - End colour, `#rrggbb`.
+ * @param t - Blend, 0 at `from` and 1 at `to`.
+ * @returns The blended `#rrggbb` colour.
+ */
+export function mixHex(from: string, to: string, t: number): string {
+  const channels = [0, 1, 2].map((index) => {
+    const start = Number.parseInt(from.slice(1 + index * 2, 3 + index * 2), 16);
+    const end = Number.parseInt(to.slice(1 + index * 2, 3 + index * 2), 16);
+    return Math.round(start + (end - start) * t)
+      .toString(16)
+      .padStart(2, "0");
+  });
+  return `#${channels.join("")}`;
+}

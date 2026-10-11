@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { AccountPanel } from "./AccountPanel";
 import { Editor, EditorFrame } from "./editor/Editor";
 import { createObject, hardwareChoices, nextPlacement } from "./editor/edit";
 import { applySnapshot } from "./live/applySnapshot";
+import { browserStore, loadScheduleBar, loadYardStyle, saveScheduleBar, saveYardStyle } from "./preferences";
 import type { CommandSender } from "./StatusPage";
 import { StatusPage } from "./StatusPage";
 import type { WatchSnapshot } from "./live/types";
@@ -10,11 +10,18 @@ import { SchedulesPage } from "./schedules/SchedulesPage";
 import type { ScheduleRequest, ScheduleRow, SiteSettings } from "./schedules/form";
 import { SettingsPage } from "./settings/SettingsPage";
 import type { SiteRequest } from "./settings/site";
+import { MenuRail } from "./shell/MenuRail";
+import { ScheduleBar } from "./shell/ScheduleBar";
+import { YardTools } from "./shell/YardTools";
+import type { YardStyle } from "./yard/appearance";
+import { LIVE_WEATHER } from "./yard/daylight";
 import { rotateNorth } from "./yard/frame";
 import { ObjectPage } from "./yard/ObjectPage";
 import { editModeAvailable } from "./yard/poses";
+import { useSolarPosition } from "./yard/solar";
 import type { WalkType } from "./yard/walk";
 import { isWalkType, orderedOfType, stepObject } from "./yard/walk";
+import { WeatherVeil } from "./yard/WeatherVeil";
 import { YardView } from "./yard/YardView";
 import type { BindingItem, BindingSet, GridPoint, ObjectType, SceneObject, YardLayout } from "./yard/types";
 
@@ -39,6 +46,9 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [site, setSite] = useState<SiteSettings>({ timezone: "UTC", latitude: null, longitude: null });
   const [schedules, setSchedules] = useState<ScheduleRow[]>([]);
+  const [style, setStyle] = useState<YardStyle>(() => loadYardStyle(browserStore()));
+  const [schedulesOpen, setSchedulesOpen] = useState(() => loadScheduleBar(browserStore()));
+  const sun = useSolarPosition(site.latitude, site.longitude);
 
   useEffect(() => {
     const read = () => setWidth(window.innerWidth);
@@ -479,8 +489,25 @@ export function App() {
     }
   };
 
+  const shellClass = ["shell", schedulesOpen ? "schedules-open" : "", canEdit && editing ? "editing" : ""]
+    .filter((part) => part !== "")
+    .join(" ");
+
+  const chooseStyle = (next: YardStyle) => {
+    setStyle(next);
+    saveYardStyle(browserStore(), next);
+  };
+
+  const toggleSchedules = () => {
+    setSchedulesOpen((current) => {
+      const next = !current;
+      saveScheduleBar(browserStore(), next);
+      return next;
+    });
+  };
+
   return (
-    <div className="shell">
+    <div className={shellClass} data-yard-style={style}>
       {yardReady && shownLayout !== null ? (
         <YardView
           layout={shownLayout}
@@ -488,7 +515,8 @@ export function App() {
           reported={snapshot.reported}
           levels={snapshot.levels ?? []}
           editing={canEdit && editing}
-          sun={snapshot.sun ?? null}
+          sun={sun}
+          style={style}
           focusId={canEdit && editing ? null : focusId}
           onRotateNorth={canEdit && editing ? turnNorth : undefined}
           selectedId={selectedId}
@@ -511,129 +539,84 @@ export function App() {
           <p className="wait yard-fail">Waiting for the dashboard.</p>
         </section>
       )}
-      <aside className="sidebar">
-        <p className="brand">Watering</p>
-        <nav className="nav">
-          <button
-            type="button"
-            aria-current={page === "yard" ? "page" : undefined}
-            onClick={() => {
-              setPage("yard");
-              setFocusId(null);
-              if (!(canEdit && editing)) {
-                setSelectedId(null);
-              }
-            }}
-          >
-            Yard
-          </button>
-          {(
-            [
-              ["tank", "Tanks"],
-              ["zone", "Zones"],
-              ["pump", "Pumps"],
-              ["controller", "Controllers"],
-            ] as const
-          ).map(([type, label]) => (
-            <button
-              key={type}
-              type="button"
-              aria-current={page === type ? "page" : undefined}
-              onClick={() => openType(type)}
-            >
-              {label}
-            </button>
-          ))}
-          <button
-            type="button"
-            aria-current={page === "hardware" ? "page" : undefined}
-            onClick={() => setPage("hardware")}
-          >
-            Hardware
-          </button>
-          <button
-            type="button"
-            aria-current={page === "schedules" ? "page" : undefined}
-            onClick={() => setPage("schedules")}
-          >
-            Schedules
-          </button>
-          <button
-            type="button"
-            aria-current={page === "settings" ? "page" : undefined}
-            onClick={() => setPage("settings")}
-          >
-            Settings
-          </button>
-        </nav>
-        <EditorFrame widthPx={width} authenticated={authenticated}>
-          {!editing ? (
-            <button
-              type="button"
-              className="edit-yard"
-              onClick={() => {
-                if (layout === null) {
-                  return;
-                }
-                setDraft(layout);
-                setSelectedId(null);
-                setPage("yard");
-                setFocusId(null);
-                setEditing(true);
-              }}
-            >
-              Edit yard
-            </button>
-          ) : null}
-        </EditorFrame>
-        <p className={snapshot?.mqtt_connected ? "ok" : "down"}>
-          {snapshot === null ? "Waiting for the dashboard." : snapshot.mqtt_connected ? "Broker connected" : "Broker disconnected"}
-        </p>
-        <AccountPanel
-          authenticated={authenticated}
-          message={message}
-          onLogin={(password) => {
-            void postJson("/api/login", { password }).then((response) => {
-              if (response.status === 204) {
-                setAuthenticated(true);
-                setMessage("");
-                return;
-              }
-              if (response.status === 409) {
-                setMessage("Set the first password below. From another computer, use the setup token printed by the server.");
-                return;
-              }
-              setMessage("That password was not accepted.");
-            });
-          }}
-          onSetup={(password, setupToken) => {
-            const body: { password: string; setup_token?: string } = { password };
-            if (setupToken.trim() !== "") {
-              body.setup_token = setupToken.trim();
+      <MenuRail
+        page={page}
+        connected={snapshot === null ? null : snapshot.mqtt_connected}
+        authenticated={authenticated}
+        message={message}
+        onSelect={(next) => {
+          if (next === "yard") {
+            setPage("yard");
+            setFocusId(null);
+            if (!(canEdit && editing)) {
+              setSelectedId(null);
             }
-            void postJson("/api/setup", body).then((response) => {
-              if (response.status === 201) {
-                setAuthenticated(true);
-                setMessage("");
-                return;
-              }
-              if (response.status === 409) {
-                setMessage("An account already exists. Log in.");
-                return;
-              }
-              setMessage("Setup was not accepted. Check the password length and the setup token.");
-            });
-          }}
-          onLogout={() => {
-            void fetch("/api/logout", { method: "POST", credentials: "same-origin" }).then(() => {
-              setAuthenticated(false);
-              setNotice("");
-            });
-          }}
-        />
-      </aside>
+            return;
+          }
+          if (next === "tank" || next === "zone" || next === "pump" || next === "controller") {
+            openType(next);
+            return;
+          }
+          setPage(next);
+        }}
+        onLogin={(password) => {
+          void postJson("/api/login", { password }).then((response) => {
+            if (response.status === 204) {
+              setAuthenticated(true);
+              setMessage("");
+              return;
+            }
+            if (response.status === 409) {
+              setMessage("Set the first password below. From another computer, use the setup token printed by the server.");
+              return;
+            }
+            setMessage("That password was not accepted.");
+          });
+        }}
+        onSetup={(password, setupToken) => {
+          const body: { password: string; setup_token?: string } = { password };
+          if (setupToken.trim() !== "") {
+            body.setup_token = setupToken.trim();
+          }
+          void postJson("/api/setup", body).then((response) => {
+            if (response.status === 201) {
+              setAuthenticated(true);
+              setMessage("");
+              return;
+            }
+            if (response.status === 409) {
+              setMessage("An account already exists. Log in.");
+              return;
+            }
+            setMessage("Setup was not accepted. Check the password length and the setup token.");
+          });
+        }}
+        onLogout={() => {
+          void fetch("/api/logout", { method: "POST", credentials: "same-origin" }).then(() => {
+            setAuthenticated(false);
+            setNotice("");
+          });
+        }}
+      />
+      <YardTools
+        canEdit={canEdit}
+        editing={editing}
+        schedulesOpen={schedulesOpen}
+        onEdit={() => {
+          if (layout === null) {
+            return;
+          }
+          setDraft(layout);
+          setSelectedId(null);
+          setPage("yard");
+          setFocusId(null);
+          setEditing(true);
+        }}
+        onToggleSchedules={toggleSchedules}
+      />
+      <WeatherVeil weather={LIVE_WEATHER} />
       {isWalkType(page) && shownLayout !== null ? (
-        <div className="sheet">
+        <div className="sheet frost">
           <ObjectPage
             type={page}
             object={focused}
@@ -650,7 +633,7 @@ export function App() {
         </div>
       ) : null}
       {page === "hardware" ? (
-        <div className="sheet">
+        <div className="sheet frost">
           <StatusPage
             snapshot={snapshot}
             authenticated={authenticated}
@@ -672,7 +655,7 @@ export function App() {
         </div>
       ) : null}
       {page === "schedules" ? (
-        <div className="sheet">
+        <div className="sheet frost">
           <SchedulesPage
             schedules={schedules}
             site={site}
@@ -686,15 +669,18 @@ export function App() {
         </div>
       ) : null}
       {page === "settings" ? (
-        <div className="sheet">
+        <div className="sheet frost">
           <SettingsPage
             site={site}
             authenticated={authenticated}
             notice={notice}
+            style={style}
+            onStyle={chooseStyle}
             onSave={saveSite}
           />
         </div>
       ) : null}
+      <ScheduleBar open={schedulesOpen} schedules={schedules} objects={layout?.objects ?? []} />
       <EditorFrame widthPx={width} authenticated={authenticated}>
         {editing && draft !== null ? (
           <Editor

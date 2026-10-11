@@ -9,6 +9,7 @@ import {
   type ScheduleRow,
   type SiteSettings,
 } from "./form";
+import { objectNames, scheduleWhen } from "./summary";
 
 /**
  * List schedules and, once signed in, edit them and the site time zone.
@@ -52,11 +53,9 @@ export function SchedulesPage(props: {
               <p>{row.enabled ? "Enabled" : "Disabled"}</p>
               <p className="meta">{row.phase}</p>
             </div>
-            <p>
-              {dayNames(row.days)} at {clockFromMinute(row.start_minute)} for {minutesLabel(row.duration_seconds)}
-            </p>
-            <p className="meta">Zones {names(row.zone_ids, props.objects)}</p>
-            <p className="meta">Pump {names([row.pump_id], props.objects)}</p>
+            <p>{scheduleWhen(row.days, row.start_minute, row.duration_seconds)}</p>
+            <p className="meta">Zones {objectNames(row.zone_ids, props.objects)}</p>
+            <p className="meta">Pump {objectNames([row.pump_id], props.objects)}</p>
             <p className="meta">{row.next_edge === null ? "No next run" : `Next ${row.next_edge}`}</p>
           </article>
         ))}
@@ -290,42 +289,4 @@ function ScheduleForm(props: {
   );
 }
 
-/**
- * Join weekday numbers as names. Unknown numbers are skipped.
- *
- * @param days - Weekday numbers, Monday = 0.
- * @returns A comma-separated list, or "no days".
- */
-function dayNames(days: readonly number[]): string {
-  const labels = days
-    .filter((day) => day >= 0 && day < WEEKDAY_LABELS.length)
-    .map((day) => WEEKDAY_LABELS[day]);
-  return labels.length === 0 ? "no days" : labels.join(", ");
-}
 
-/**
- * Name the objects a schedule stores, falling back to the id.
- *
- * @param ids - Object ids.
- * @param objects - Yard objects.
- * @returns A comma-separated list.
- */
-function names(ids: readonly string[], objects: readonly SceneObject[]): string {
-  if (ids.length === 0) {
-    return "none";
-  }
-  return ids.map((id) => objects.find((object) => object.id === id)?.name ?? id).join(", ");
-}
-
-/**
- * Show a duration in minutes when it divides evenly.
- *
- * @param durationSeconds - Stored duration.
- * @returns A short label.
- */
-function minutesLabel(durationSeconds: number): string {
-  if (durationSeconds % 60 === 0) {
-    return `${durationSeconds / 60} min`;
-  }
-  return `${durationSeconds} s`;
-}

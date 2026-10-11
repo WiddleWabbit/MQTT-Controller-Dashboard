@@ -199,27 +199,47 @@ button {
 
 .sidebar {
   position: fixed;
-  z-index: 2;
+  z-index: 5;
   top: 16px;
   left: 16px;
   bottom: 16px;
-  width: 232px;
+  width: 68px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 18px 14px;
-  overflow: auto;
-  background: rgba(255, 255, 255, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.9);
+  padding: 14px 12px;
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid #fff;
   border-radius: 22px;
   box-shadow: 0 16px 40px rgba(22, 24, 40, 0.08);
+  transition: width 0.18s ease;
+}
+
+.sidebar:hover,
+.sidebar:focus-within {
+  width: 240px;
 }
 
 .brand {
-  font-size: 1.15rem;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  font-size: 1.05rem;
   font-weight: 650;
   letter-spacing: -0.03em;
-  padding: 4px 8px 8px;
+  padding: 4px 6px 8px;
+  white-space: nowrap;
+}
+
+.mark {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  color: var(--blue);
 }
 
 .nav {
@@ -230,10 +250,37 @@ button {
 }
 
 .sidebar .nav button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   width: 100%;
+  height: 40px;
+  padding: 0 8px;
   text-align: left;
   border: none;
   background: transparent;
+  white-space: nowrap;
+}
+
+.sidebar .ico,
+.account-mark {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+}
+
+.rail-label {
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+}
+
+.sidebar:hover .rail-label,
+.sidebar:focus-within .rail-label {
+  max-width: 180px;
+  opacity: 1;
 }
 
 .nav button[aria-current="page"] {
@@ -241,11 +288,33 @@ button {
   color: #fff;
 }
 
-.sidebar .account,
-.sidebar .account form {
+.sidebar .account {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: auto;
+  white-space: nowrap;
+}
+
+.sidebar .account .rail-extra,
+.sidebar .account .rail-extra form {
   flex-direction: column;
   align-items: stretch;
-  margin-top: 8px;
+  width: 168px;
+  max-height: 0;
+  margin-top: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sidebar:hover .account .rail-extra,
+.sidebar:focus-within .account .rail-extra,
+.sidebar:hover .account .rail-extra form,
+.sidebar:focus-within .account .rail-extra form {
+  max-height: 280px;
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .sidebar input,
@@ -253,15 +322,18 @@ button {
   width: 100%;
 }
 
+.frost {
+  background: rgba(255, 255, 255, 0.86);
+}
+
 .sheet {
   position: fixed;
-  z-index: 2;
+  z-index: 3;
   top: 16px;
   bottom: 16px;
-  left: 264px;
-  width: min(720px, calc(100vw - 292px));
+  left: 100px;
+  width: min(440px, calc(100vw - 132px));
   overflow: auto;
-  background: rgba(255, 255, 255, 0.94);
   border-radius: 22px;
   box-shadow: 0 16px 40px rgba(22, 24, 40, 0.08);
 }
@@ -333,7 +405,7 @@ button {
   position: absolute;
   z-index: 1;
   top: 24px;
-  left: 268px;
+  left: 96px;
 }
 
 .yard-view {
@@ -354,7 +426,7 @@ button {
 .compass {
   position: absolute;
   z-index: 2;
-  left: 268px;
+  left: 96px;
   bottom: 24px;
   width: 40px;
   height: 40px;
@@ -389,7 +461,7 @@ button {
 
 .editor {
   position: fixed;
-  z-index: 2;
+  z-index: 3;
   top: 16px;
   right: 16px;
   bottom: 16px;
@@ -399,7 +471,6 @@ button {
   gap: 12px;
   padding: 18px 14px;
   overflow: auto;
-  background: rgba(255, 255, 255, 0.94);
   border-radius: 22px;
   box-shadow: 0 16px 40px rgba(22, 24, 40, 0.08);
 }
@@ -504,27 +575,276 @@ button {
   outline-offset: 2px;
 }
 
+.broker {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 28px;
+  margin: 0;
+  padding: 4px 8px 2px;
+  white-space: nowrap;
+}
+
+.broker-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+.broker-dot.ok {
+  background: var(--ok);
+}
+
+.yard-tools {
+  position: fixed;
+  z-index: 4;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  gap: 8px;
+}
+
+.yard-tools button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 20px rgba(22, 24, 40, 0.08);
+}
+
+.yard-tools button[aria-pressed="true"] {
+  background: var(--blue);
+  color: #fff;
+}
+
+.shell.editing .yard-tools {
+  right: 332px;
+}
+
+.schedule-bar {
+  position: fixed;
+  z-index: 4;
+  left: 100px;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  gap: 16px;
+  max-height: 132px;
+  overflow: auto;
+  padding: 12px 16px;
+  border-radius: 22px;
+  box-shadow: 0 16px 40px rgba(22, 24, 40, 0.08);
+}
+
+.schedule-bar article {
+  min-width: 220px;
+  display: grid;
+  gap: 2px;
+}
+
+.shell.schedules-open .sheet,
+.shell.schedules-open .editor {
+  bottom: 172px;
+}
+
+.shell.schedules-open .compass {
+  bottom: 180px;
+}
+
+.shell[data-yard-style="infographic"] .yard-view,
+.shell[data-yard-style="infographic"] .yard-view canvas {
+  background: #7eb6ea;
+}
+
+.shell[data-yard-style="pale"] .yard-view,
+.shell[data-yard-style="pale"] .yard-view canvas {
+  background: #d5dce3;
+}
+
+.weather-veil {
+  position: fixed;
+  z-index: 1;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.weather-veil[data-weather="rain"] {
+  background: rgba(140, 162, 184, 0.06);
+}
+
+.weather-veil[data-weather="storm"] {
+  background: rgba(8, 16, 36, 0.28);
+}
+
+.rain {
+  position: absolute;
+  left: -40%;
+  top: -35%;
+  width: 180%;
+  height: 180%;
+  transform: rotate(-18deg);
+}
+
+.rain.back {
+  opacity: 0.42;
+}
+
+.drop {
+  position: absolute;
+  top: -150px;
+  width: 14px;
+  height: 128px;
+  animation-name: drop;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.rain.heavy .drop {
+  height: 156px;
+}
+
+.stem {
+  width: 1.25px;
+  height: 72%;
+  margin-left: 6px;
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0), rgba(150, 176, 198, 0.2) 35%, rgba(62, 96, 128, 0.62));
+  animation-name: stem;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.rain.heavy .stem {
+  width: 1.5px;
+  height: 78%;
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0), rgba(248, 250, 255, 0.95));
+}
+
+.flash {
+  position: absolute;
+  inset: 0;
+  background: #f4f7ff;
+  opacity: 0;
+  animation: strike 11s linear infinite;
+}
+
+.fogbank {
+  position: absolute;
+  left: 0;
+  display: flex;
+  width: 300%;
+  height: 170%;
+  animation: drift linear infinite;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14%, #000 86%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 14%, #000 86%, transparent);
+}
+
+.fogbank i {
+  flex: 0 0 40%;
+  height: 100%;
+  margin-right: -6.666%;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: cover;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 18%, #000 82%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 18%, #000 82%, transparent);
+}
+
+@keyframes drop {
+  0% { transform: translateY(-8vh); }
+  100% { transform: translateY(112vh); }
+}
+
+@keyframes stem {
+  0%, 82% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes strike {
+  0%, 14%, 16.4%, 38%, 39.6%, 63%, 66.2%, 100% { opacity: 0; }
+  14.35% { opacity: 0.58; }
+  15% { opacity: 0.08; }
+  15.55% { opacity: 0.46; }
+  38.45% { opacity: 0.34; }
+  63.3% { opacity: 0.64; }
+  64.1% { opacity: 0.06; }
+  64.7% { opacity: 0.42; }
+  65.4% { opacity: 0.1; }
+}
+
+@keyframes drift {
+  from { transform: translateX(0); }
+  to { transform: translateX(-33.333%); }
+}
+
 @media (max-width: 700px) {
   .top {
     flex-direction: column;
     align-items: flex-start;
   }
 
-  .sidebar {
+  .sidebar,
+  .sidebar:hover,
+  .sidebar:focus-within {
     top: 12px;
     left: 12px;
     right: 12px;
     bottom: auto;
     width: auto;
-    max-height: 42vh;
+    height: 68px;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .sidebar:focus-within {
+    height: auto;
+  }
+
+  .sidebar .account {
+    margin-top: 0;
+    margin-left: auto;
   }
 
   .sidebar .nav {
+    flex: 1;
+    min-width: 0;
     flex-direction: row;
+    gap: 0;
+    overflow: hidden;
+  }
+
+  .sidebar .account,
+  .broker {
+    flex: none;
   }
 
   .sidebar .nav button {
+    flex: 1 1 0;
     width: auto;
+    max-width: 40px;
+    min-width: 0;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .sidebar .nav .ico {
+    width: 18px;
+    height: 18px;
+  }
+
+  .rail-label,
+  .sidebar .account .rail-extra {
+    display: none;
+  }
+
+  .sidebar:focus-within .account .rail-extra {
+    display: flex;
   }
 
   .sheet {
@@ -533,12 +853,30 @@ button {
     right: 12px;
     bottom: 12px;
     width: auto;
-    max-height: 46vh;
+    max-height: 42vh;
+  }
+
+  .schedule-bar {
+    left: 12px;
+    right: 12px;
+  }
+
+  .yard-tools {
+    top: 88px;
+    right: 12px;
+  }
+
+  .compass,
+  .yard-fail {
+    left: 16px;
   }
 
   .yard-fail {
-    left: 16px;
-    top: auto;
-    bottom: 16px;
+    top: 92px;
+    bottom: auto;
+  }
+
+  .shell.schedules-open .compass {
+    bottom: 168px;
   }
 }

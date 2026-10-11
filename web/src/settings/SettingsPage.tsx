@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { SiteSettings } from "../schedules/form";
+import type { YardStyle } from "../yard/appearance";
 import { siteRequest, type SiteRequest } from "./site";
 
 /**
@@ -8,13 +9,18 @@ import { siteRequest, type SiteRequest } from "./site";
  * Logged-out visitors can read the stored values. Signed-in operators
  * save them with `PUT /api/site`. Both coordinates are sent, or neither.
  *
- * @param props - The stored site and the save callback.
+ * The style select is local to this browser. It is not part of the site form
+ * and it stays available while signed out.
+ *
+ * @param props - The stored site, the yard style, and the save callback.
  * @returns The settings card.
  */
 export function SettingsPage(props: {
   site: SiteSettings;
   authenticated: boolean;
   notice?: string;
+  style: YardStyle;
+  onStyle: (style: YardStyle) => void;
   onSave: (body: SiteRequest) => void;
 }) {
   return (
@@ -26,6 +32,17 @@ export function SettingsPage(props: {
         <p className="banner">Watering times are UTC until a time zone is set.</p>
       ) : null}
       {props.notice ? <p className="notice">{props.notice}</p> : null}
+      <label>
+        Style
+        <select
+          aria-label="Style"
+          value={props.style}
+          onChange={(event) => props.onStyle(event.target.value === "pale" ? "pale" : "infographic")}
+        >
+          <option value="infographic">Infographic</option>
+          <option value="pale">Pale</option>
+        </select>
+      </label>
       {props.authenticated ? (
         <SiteForm site={props.site} onSave={props.onSave} />
       ) : (

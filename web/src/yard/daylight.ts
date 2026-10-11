@@ -1,3 +1,11 @@
+/** Where the directional light should point when it is not the sun itself. */
+export interface LightAim {
+  elevation: number;
+  azimuth: number;
+}
+
+import { mixHex } from "./colours";
+
 /** Colours and intensities for the yard's two lights. */
 export interface Daylight {
   ambientColor: string;
@@ -6,80 +14,195 @@ export interface Daylight {
   sunIntensity: number;
   /** False once the sun is too low for a useful contact shadow. */
   castShadow: boolean;
+  /** Softness of the contact shadow. Larger is a softer edge. */
+  shadowRadius: number;
+  /**
+   * Directional aim that replaces the sun. Null follows `sun`.
+   * The moon uses this once the sun is fully down.
+   */
+  aim: LightAim | null;
+}
+
+/** Weather grades the yard knows. The live page always asks for clear. */
+export type WeatherName = "clear" | "cloud" | "rain" | "storm" | "fog";
+
+/** The weather the running page passes until a forecast is wired. */
+export const LIVE_WEATHER: WeatherName = "clear";
+
+/** Solar position the grade reads. Azimuth is clockwise from north. */
+export interface SunSample {
+  elevation: number;
+  azimuth: number;
 }
 
 const DAY_AMBIENT = "#f3f6fa";
-const NIGHT_AMBIENT = "#c5ceda";
+const DAY_SUN = "#ffffff";
+const MOON_AMBIENT = "#c5ceda";
+const MOON_SUN = "#d5e4f5";
 const DAY_AMBIENT_INTENSITY = Math.PI * 0.62;
-const NIGHT_AMBIENT_INTENSITY = Math.PI * 0.45;
-const SUN_COLOR = "#ffffff";
+const MOON_AMBIENT_INTENSITY = Math.PI * 0.45;
 const DAY_SUN_INTENSITY = Math.PI * 0.85;
-const SHADOW_ELEVATION = 8;
-const TWILIGHT = -6;
+const MOON_SUN_INTENSITY = Math.PI * 0.34;
+const DAY_SHADOW_RADIUS = 3;
+const MOON_SHADOW_RADIUS = 12;
+/** Shadows stay off at the horizon so a light at elevation 0 does not skim the ground. */
+const SHADOW_ELEVATION = 2;
+/** Below this the sun is fully down and the moon grade takes over. */
+const NIGHT_ELEVATION = -8;
+/** Eastern sunrise holds until the sun is this far up. */
+const SUNRISE_ELEVATION = 18;
+/** Western sunset has already finished once the sun is this far up. */
+const SUNSET_ELEVATION = 15;
+const MOON_ELEVATION_MIN = 8;
+const MOON_ELEVATION_MAX = 55;
+const SUNRISE_SUN = "#ffb15a";
+const SUNSET_SUN = "#ff8f6a";
+const SUNRISE_AMBIENT = "#ffe0c2";
+const SUNSET_AMBIENT = "#ffd0b8";
 
 const DAY: Daylight = {
   ambientColor: DAY_AMBIENT,
   ambientIntensity: DAY_AMBIENT_INTENSITY,
-  sunColor: SUN_COLOR,
+  sunColor: DAY_SUN,
   sunIntensity: DAY_SUN_INTENSITY,
   castShadow: true,
-};
-
-const NIGHT: Daylight = {
-  ambientColor: NIGHT_AMBIENT,
-  ambientIntensity: NIGHT_AMBIENT_INTENSITY,
-  sunColor: SUN_COLOR,
-  sunIntensity: 0,
-  castShadow: false,
+  shadowRadius: DAY_SHADOW_RADIUS,
+  aim: null,
 };
 
 /**
- * Describe the yard lights for a solar elevation.
+ * Describe the yard lights for a sun position.
  *
- * At and above the horizon the colours stay the daytime pair. The shadow
- * stays on at 8 degrees and above, and when the elevation is unknown.
- * From the horizon down to -6 degrees the sun fades out and the ambient
- * light cools. Below that the directional light is off and the ambient
- * light stays a dim cool gray.
+ * Unknown coordinates and a high sun share the daytime pair. An eastern
+ * sun, `sin(azimuth) >= 0`, blends from the moon at -8° to day at 18°.
+ * A western sun reaches day at 15°, so sunrise lasts longer than sunset.
+ * Due south is the eastern side, which keeps a winter noon out of the
+ * sunset grade. The blend is continuous in colour and intensity. At and
+ * below -8° a dim cool light aims opposite the sun. That moon is a
+ * stand-in, not a lunar ephemeris.
  *
- * @param elevation - Degrees above the horizon, or null when unknown.
- * @returns The ambient and directional colours, intensities, and whether the sun casts a shadow.
+ * @param sun - Elevation and azimuth, or null when the site has no coordinates.
+ * @returns Ambient and directional colours, intensities, shadow, and an optional aim.
  */
-export function daylight(elevation: number | null): Daylight {
-  if (elevation === null) {
+export function daylight(sun: SunSample | null): Daylight {
+  if (sun === null || sun.elevation >= dayElevation(sun.azimuth)) {
     return DAY;
   }
-  if (elevation >= 0) {
-    return elevation >= SHADOW_ELEVATION ? DAY : { ...DAY, castShadow: false };
+  const moon = moonLight(sun);
+  if (sun.elevation <= NIGHT_ELEVATION) {
+    return moon;
   }
-  if (elevation <= TWILIGHT) {
-    return NIGHT;
-  }
-  const t = (elevation - TWILIGHT) / (0 - TWILIGHT);
+  const top = dayElevation(sun.azimuth);
+  const t = (sun.elevation - NIGHT_ELEVATION) / (top - NIGHT_ELEVATION);
+  const warmth = Math.sin(t * Math.PI);
+  const eastern = isEastern(sun.azimuth);
   return {
-    ambientColor: mixColor(NIGHT_AMBIENT, DAY_AMBIENT, t),
-    ambientIntensity: NIGHT_AMBIENT_INTENSITY + (DAY_AMBIENT_INTENSITY - NIGHT_AMBIENT_INTENSITY) * t,
-    sunColor: SUN_COLOR,
-    sunIntensity: DAY_SUN_INTENSITY * t,
+    ambientColor: mixHex(
+      mixHex(moon.ambientColor, DAY.ambientColor, t),
+      eastern ? SUNRISE_AMBIENT : SUNSET_AMBIENT,
+      warmth,
+    ),
+    ambientIntensity: moon.ambientIntensity + (DAY.ambientIntensity - moon.ambientIntensity) * t,
+    sunColor: mixHex(mixHex(moon.sunColor, DAY.sunColor, t), eastern ? SUNRISE_SUN : SUNSET_SUN, warmth),
+    sunIntensity: moon.sunIntensity + (DAY.sunIntensity - moon.sunIntensity) * t,
+    castShadow: sun.elevation >= SHADOW_ELEVATION,
+    shadowRadius: moon.shadowRadius + (DAY.shadowRadius - moon.shadowRadius) * t,
+    aim: null,
+  };
+}
+
+/**
+ * Apply a weather grade on top of a time-of-day grade.
+ *
+ * Clear returns the grade unchanged. The other names darken or soften it.
+ * The live yard passes {@link LIVE_WEATHER}.
+ *
+ * @param grade - Time-of-day light.
+ * @param weather - Clear, cloud, rain, storm, or fog.
+ * @returns The graded light.
+ */
+export function applyWeather(grade: Daylight, weather: WeatherName): Daylight {
+  if (weather === "clear") {
+    return grade;
+  }
+  if (weather === "cloud") {
+    return {
+      ...grade,
+      sunIntensity: grade.sunIntensity * 0.72,
+      ambientIntensity: Math.min(grade.ambientIntensity * 1.15, Math.PI * 0.95),
+      shadowRadius: grade.shadowRadius + 4,
+    };
+  }
+  if (weather === "rain") {
+    return {
+      ...grade,
+      sunIntensity: grade.sunIntensity * 0.55,
+      ambientColor: mixHex(grade.ambientColor, "#b7c6d6", 0.45),
+      ambientIntensity: grade.ambientIntensity * 0.85,
+      shadowRadius: grade.shadowRadius + 6,
+    };
+  }
+  if (weather === "storm") {
+    return {
+      ...grade,
+      sunIntensity: grade.sunIntensity * 0.35,
+      ambientColor: mixHex(grade.ambientColor, "#8ea0b4", 0.55),
+      ambientIntensity: grade.ambientIntensity * 0.55,
+      shadowRadius: grade.shadowRadius + 8,
+    };
+  }
+  return {
+    ...grade,
+    sunIntensity: grade.sunIntensity * 0.4,
+    ambientColor: mixHex(grade.ambientColor, "#e7eef3", 0.6),
+    ambientIntensity: Math.PI * 0.8,
+    shadowRadius: Math.max(grade.shadowRadius, 10),
     castShadow: false,
   };
 }
 
 /**
- * Blend two hex colours.
+ * Dim cool light opposite the sun.
  *
- * @param from - Start colour, `#rrggbb`.
- * @param to - End colour, `#rrggbb`.
- * @param t - Blend, 0 at `from` and 1 at `to`.
- * @returns The blended `#rrggbb` colour.
+ * @param sun - Sun position. Its elevation is at or below the night line.
+ * @returns The moon grade. Aim elevation is clamped so the light stays above the yard.
  */
-function mixColor(from: string, to: string, t: number): string {
-  const channels = [0, 1, 2].map((index) => {
-    const start = Number.parseInt(from.slice(1 + index * 2, 3 + index * 2), 16);
-    const end = Number.parseInt(to.slice(1 + index * 2, 3 + index * 2), 16);
-    return Math.round(start + (end - start) * t)
-      .toString(16)
-      .padStart(2, "0");
-  });
-  return `#${channels.join("")}`;
+function moonLight(sun: SunSample): Daylight {
+  const elevation = Math.min(MOON_ELEVATION_MAX, Math.max(MOON_ELEVATION_MIN, -sun.elevation));
+  const azimuth = (((sun.azimuth + 180) % 360) + 360) % 360;
+  return {
+    ambientColor: MOON_AMBIENT,
+    ambientIntensity: MOON_AMBIENT_INTENSITY,
+    sunColor: MOON_SUN,
+    sunIntensity: MOON_SUN_INTENSITY,
+    castShadow: true,
+    shadowRadius: MOON_SHADOW_RADIUS,
+    aim: { elevation, azimuth },
+  };
 }
+
+/**
+ * Elevation at which this azimuth is already full day.
+ *
+ * East uses sine of azimuth so a southern-hemisphere morning, which travels
+ * from east toward north, stays in sunrise. Sine zero, including due south,
+ * is the eastern side.
+ *
+ * @param azimuth - Degrees clockwise from north.
+ * @returns 18 on the eastern half, 15 on the western half.
+ */
+function dayElevation(azimuth: number): number {
+  return isEastern(azimuth) ? SUNRISE_ELEVATION : SUNSET_ELEVATION;
+}
+
+/**
+ * Whether the sun is in the eastern half of the sky.
+ *
+ * @param azimuth - Degrees clockwise from north.
+ * @returns True when the east component is zero or positive.
+ */
+function isEastern(azimuth: number): boolean {
+  return Math.sin((azimuth * Math.PI) / 180) >= 0;
+}
+
+

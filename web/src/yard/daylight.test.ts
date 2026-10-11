@@ -1,38 +1,128 @@
 import { describe, expect, it } from "vitest";
-import { daylight } from "./daylight";
+import { LIVE_WEATHER, applyWeather, daylight } from "./daylight";
+
+const DAY_AMBIENT = Math.PI * 0.62;
+const DAY_SUN = Math.PI * 0.85;
+const MOON_AMBIENT = Math.PI * 0.45;
+const MOON_SUN = Math.PI * 0.34;
+
+/**
+ * Channel distance between two `#rrggbb` colours.
+ *
+ * @param left - First colour.
+ * @param right - Second colour.
+ * @returns Sum of absolute channel differences.
+ */
+function channelGap(left: string, right: string): number {
+  return [0, 1, 2].reduce((total, index) => {
+    const a = Number.parseInt(left.slice(1 + index * 2, 3 + index * 2), 16);
+    const b = Number.parseInt(right.slice(1 + index * 2, 3 + index * 2), 16);
+    return total + Math.abs(a - b);
+  }, 0);
+}
 
 describe("daylight", () => {
-  it("keeps the daytime light when elevation is null", () => {
-    const light = daylight(null);
-    expect(light.ambientColor).toBe("#f3f6fa");
-    expect(light.ambientIntensity).toBeCloseTo(Math.PI * 0.62);
-    expect(light.sunColor).toBe("#ffffff");
-    expect(light.sunIntensity).toBeCloseTo(Math.PI * 0.85);
-    expect(light.castShadow).toBe(true);
-    expect(daylight(45)).toEqual(daylight(null));
+  it("keeps the high-sun daytime pair when the sun is unknown or well up", () => {
+    const day = daylight(null);
+    expect(day.ambientColor).toBe("#f3f6fa");
+    expect(day.ambientIntensity).toBeCloseTo(DAY_AMBIENT);
+    expect(day.sunColor).toBe("#ffffff");
+    expect(day.sunIntensity).toBeCloseTo(DAY_SUN);
+    expect(day.castShadow).toBe(true);
+    expect(day.shadowRadius).toBe(3);
+    expect(day.aim).toBeNull();
+    expect(daylight({ elevation: 45, azimuth: 0 })).toEqual(day);
+    expect(daylight({ elevation: 18, azimuth: 90 })).toEqual(day);
+    expect(daylight({ elevation: 15, azimuth: 270 })).toEqual(day);
+    expect(daylight({ elevation: 70, azimuth: 180 })).toEqual(day);
   });
 
-  it("keeps the daytime pair above the horizon and drops the shadow near it", () => {
-    const low = daylight(0);
-    expect(low.ambientColor).toBe("#f3f6fa");
-    expect(low.ambientIntensity).toBeCloseTo(Math.PI * 0.62);
-    expect(low.sunIntensity).toBeCloseTo(Math.PI * 0.85);
-    expect(low.castShadow).toBe(false);
-    expect(daylight(7.9).castShadow).toBe(false);
-    expect(daylight(8).castShadow).toBe(true);
+  it("keeps an eastern sun in sunrise after a western sun has reached day", () => {
+    const day = daylight(null);
+    const east = daylight({ elevation: 16, azimuth: 90 });
+    const west = daylight({ elevation: 16, azimuth: 270 });
+    const south = daylight({ elevation: 16, azimuth: 180 });
+    expect(west).toEqual(day);
+    expect(east.sunColor).not.toBe("#ffffff");
+    expect(south.sunColor).toBe(east.sunColor);
+    expect(south).toEqual(east);
   });
 
-  it("fades through twilight and holds a dim night", () => {
-    const dusk = daylight(-3);
-    expect(dusk.sunIntensity).toBeCloseTo(Math.PI * 0.85 * 0.5);
-    expect(dusk.ambientIntensity).toBeCloseTo(Math.PI * 0.535);
-    expect(dusk.ambientColor).toBe("#dce2ea");
-    expect(dusk.castShadow).toBe(false);
-    const night = daylight(-6);
-    expect(night.ambientColor).toBe("#c5ceda");
-    expect(night.ambientIntensity).toBeCloseTo(Math.PI * 0.45);
-    expect(night.sunIntensity).toBe(0);
-    expect(night.castShadow).toBe(false);
-    expect(daylight(-90)).toEqual(night);
+  it("warms sunrise and sunset differently and leaves the horizon shadow off", () => {
+    const sunrise = daylight({ elevation: 0, azimuth: 90 });
+    const sunset = daylight({ elevation: 0, azimuth: 270 });
+    expect(sunrise.sunColor).not.toBe(sunset.sunColor);
+    expect(sunrise.sunColor).not.toBe("#ffffff");
+    expect(sunset.sunColor).not.toBe("#ffffff");
+    expect(sunrise.sunIntensity).toBeGreaterThan(MOON_SUN);
+    expect(sunrise.sunIntensity).toBeLessThan(DAY_SUN);
+    expect(sunrise.castShadow).toBe(false);
+    expect(sunset.castShadow).toBe(false);
+    expect(daylight({ elevation: 1.9, azimuth: 90 }).castShadow).toBe(false);
+    expect(daylight({ elevation: 2, azimuth: 90 }).castShadow).toBe(true);
+  });
+
+  it("uses a dim moon opposite the sun once the sun is fully down", () => {
+    const deep = daylight({ elevation: -90, azimuth: 10 });
+    const edge = daylight({ elevation: -8, azimuth: 10 });
+    expect(deep.ambientColor).toBe("#c5ceda");
+    expect(deep.ambientIntensity).toBeCloseTo(MOON_AMBIENT);
+    expect(deep.sunColor).toBe("#d5e4f5");
+    expect(deep.sunIntensity).toBeCloseTo(MOON_SUN);
+    expect(deep.castShadow).toBe(true);
+    expect(deep.shadowRadius).toBe(12);
+    expect(deep.aim).toEqual({ elevation: 55, azimuth: 190 });
+    expect(edge.ambientColor).toBe(deep.ambientColor);
+    expect(edge.sunColor).toBe(deep.sunColor);
+    expect(edge.sunIntensity).toBeCloseTo(deep.sunIntensity);
+    expect(edge.aim).toEqual({ elevation: 8, azimuth: 190 });
+    expect(daylight({ elevation: -10, azimuth: 0 }).aim).toEqual({ elevation: 10, azimuth: 180 });
+  });
+
+  it("matches the moon and the day grades at the blend edges", () => {
+    const day = daylight(null);
+    const moon = daylight({ elevation: -8, azimuth: 90 });
+    const aboveNight = daylight({ elevation: -7.9, azimuth: 90 });
+    const belowDay = daylight({ elevation: 17.9, azimuth: 90 });
+    expect(Math.abs(aboveNight.sunIntensity - moon.sunIntensity)).toBeLessThan(0.02);
+    expect(Math.abs(aboveNight.ambientIntensity - moon.ambientIntensity)).toBeLessThan(0.02);
+    expect(channelGap(aboveNight.sunColor, moon.sunColor)).toBeLessThan(8);
+    expect(Math.abs(belowDay.sunIntensity - day.sunIntensity)).toBeLessThan(0.05);
+    expect(channelGap(belowDay.sunColor, day.sunColor)).toBeLessThan(12);
+    expect(daylight({ elevation: 18, azimuth: 90 })).toEqual(day);
+    const shallow = daylight({ elevation: -8, azimuth: 40 });
+    const deeper = daylight({ elevation: -40, azimuth: 40 });
+    expect(shallow.sunColor).toBe(deeper.sunColor);
+    expect(shallow.ambientColor).toBe(deeper.ambientColor);
+    expect(shallow.sunIntensity).toBeCloseTo(deeper.sunIntensity);
+    expect(shallow.aim?.elevation).toBe(8);
+    expect(deeper.aim?.elevation).toBe(40);
+  });
+});
+
+describe("applyWeather", () => {
+  const day = daylight(null);
+
+  it("leaves clear unchanged and is what the live yard asks for", () => {
+    expect(LIVE_WEATHER).toBe("clear");
+    expect(applyWeather(day, "clear")).toEqual(day);
+  });
+
+  it("softens cloud, darkens rain, darkens storm further, and lifts fog without a shadow", () => {
+    const cloud = applyWeather(day, "cloud");
+    const rain = applyWeather(day, "rain");
+    const storm = applyWeather(day, "storm");
+    const fog = applyWeather(day, "fog");
+    expect(cloud.sunIntensity).toBeCloseTo(day.sunIntensity * 0.72);
+    expect(cloud.shadowRadius).toBe(day.shadowRadius + 4);
+    expect(rain.sunIntensity).toBeCloseTo(day.sunIntensity * 0.55);
+    expect(rain.ambientColor).not.toBe(day.ambientColor);
+    expect(storm.sunIntensity).toBeCloseTo(day.sunIntensity * 0.35);
+    expect(storm.sunIntensity).toBeLessThan(rain.sunIntensity);
+    expect(storm.ambientColor).not.toBe(rain.ambientColor);
+    expect(fog.sunIntensity).toBeCloseTo(day.sunIntensity * 0.4);
+    expect(fog.ambientIntensity).toBeCloseTo(Math.PI * 0.8);
+    expect(fog.castShadow).toBe(false);
+    expect(fog.shadowRadius).toBeGreaterThanOrEqual(10);
   });
 });

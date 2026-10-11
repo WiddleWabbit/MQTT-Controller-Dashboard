@@ -106,7 +106,7 @@ export function Editor(props: {
     { id: "link", label: "Link", icon: <LinkIcon /> },
   ];
   return (
-    <aside className="editor" aria-label="Edit yard">
+    <aside className="editor frost" aria-label="Edit yard">
       <div className="row">
         <button type="button" className="save" onClick={props.onSave}>
           Save
