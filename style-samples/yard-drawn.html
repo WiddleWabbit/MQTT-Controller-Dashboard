@@ -19,14 +19,16 @@
       background: #121418;
     }
 
+    body { display: flex; flex-direction: column; }
+
     button { font: inherit; }
 
     .picker {
       display: flex;
       align-items: center;
-      gap: 10px;
-      height: 52px;
-      padding: 0 16px;
+      flex-wrap: wrap;
+      gap: 8px 10px;
+      padding: 8px 16px;
       color: #eceff4;
       background: #121418;
     }
@@ -51,7 +53,7 @@
     .picker button {
       border: 0;
       border-radius: 999px;
-      padding: 6px 12px;
+      padding: 6px 10px;
       background: #2a2e36;
       color: #eceff4;
       cursor: pointer;
@@ -64,7 +66,7 @@
 
     body.shot .picker { display: none; }
 
-    .stage { height: calc(100% - 52px); min-height: 640px; }
+    .stage { flex: 1; min-height: 0; }
     body.shot .stage { height: 100%; }
 
     .sample {
@@ -83,10 +85,6 @@
       background: linear-gradient(180deg, #1aa4e2 0%, #2d84d2 48%, #5564c6 100%);
     }
 
-    .sample[data-look="infographic"][data-time="cloud"] {
-      background: linear-gradient(180deg, #6eabc6 0%, #7c9cb8 52%, #728aaf 100%);
-    }
-
     .sample[data-look="infographic"][data-time="sunset"] {
       background: linear-gradient(to bottom right, #ff8648 0%, #e15e68 24%, #3158aa 62%, #243e86 100%);
     }
@@ -99,9 +97,7 @@
       background: linear-gradient(to bottom right, #d5e0e6 0%, #e8d6c6 58%, #f0c49a 100%);
     }
 
-    .sample[data-look="pale"][data-time="sun"] { background: #dddcd2; }
-
-    .sample[data-look="pale"][data-time="cloud"] { background: #d5d8dc; }
+    .sample[data-look="pale"][data-time="sun"] { background: #d5d8dc; }
 
     .sample[data-look="pale"][data-time="sunset"] {
       background: linear-gradient(to bottom right, #f0b088 0%, #e6c8b8 42%, #d8d6de 100%);
@@ -116,13 +112,60 @@
     .yard {
       position: absolute;
       inset: 0;
-      z-index: 0;
+      z-index: 1;
       display: block;
+    }
+
+    .sky {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .sample[data-look="infographic"] .sky[data-weather="cloud"] { background: rgba(86, 108, 128, 0.5); }
+    .sample[data-look="pale"] .sky[data-weather="cloud"] { background: rgba(148, 160, 172, 0.46); }
+    .sample[data-look="infographic"] .sky[data-weather="rain"] { background: rgba(52, 78, 102, 0.4); }
+    .sample[data-look="pale"] .sky[data-weather="rain"] { background: rgba(120, 138, 154, 0.42); }
+
+    .fx {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .fx[data-weather="clear"] { display: none; }
+
+    .fx[data-weather="rain"] { background: rgba(140, 162, 184, 0.08); }
+
+    .fx[data-weather="storm"] { background: rgba(8, 16, 36, 0.36); }
+
+    .sample[data-look="infographic"] .fx[data-weather="fog"] {
+      background: rgba(186, 214, 232, 0.42);
+      backdrop-filter: blur(1.6px);
+    }
+
+    .sample[data-look="pale"] .fx[data-weather="fog"] {
+      background: rgba(232, 236, 240, 0.52);
+      backdrop-filter: blur(1.6px);
+    }
+
+    .rain { position: absolute; inset: -40% 0; width: 100%; height: 180%; }
+
+    .rain g { animation: fall 1.35s linear infinite; }
+
+    .fx[data-weather="storm"] .rain g { animation-duration: 0.62s; }
+
+    @keyframes fall {
+      from { transform: translateY(-12%); }
+      to { transform: translateY(18%); }
     }
 
     .float {
       position: absolute;
-      z-index: 2;
+      z-index: 3;
       background: #fff;
       border-radius: 20px;
       box-shadow: 0 12px 36px rgba(28, 39, 58, 0.08);
@@ -329,7 +372,7 @@
     .stops span { color: #8b93a1; }
   </style>
 </head>
-<body data-style="infographic" data-time="sun">
+<body data-style="infographic" data-time="sun" data-weather="clear" data-water="off">
   <header class="picker">
     <p>Atlas cards. <span id="blurb">Infographic. Early afternoon, full sun.</span></p>
     <a href="yard-match.html">Photo styles</a>
@@ -340,14 +383,25 @@
     <nav aria-label="Time">
       <button type="button" data-kind="time" data-pick="sunrise">Sunrise</button>
       <button type="button" data-kind="time" data-pick="sun" aria-pressed="true">Full sun</button>
-      <button type="button" data-kind="time" data-pick="cloud">Cloudy</button>
       <button type="button" data-kind="time" data-pick="sunset">Sunset</button>
       <button type="button" data-kind="time" data-pick="night">Night</button>
+    </nav>
+    <nav aria-label="Weather">
+      <button type="button" data-kind="weather" data-pick="clear" aria-pressed="true">Clear</button>
+      <button type="button" data-kind="weather" data-pick="cloud">Cloudy</button>
+      <button type="button" data-kind="weather" data-pick="rain">Rain</button>
+      <button type="button" data-kind="weather" data-pick="storm">Storm</button>
+      <button type="button" data-kind="weather" data-pick="fog">Fog</button>
+    </nav>
+    <nav aria-label="Watering">
+      <button type="button" data-kind="water" data-pick="on">Pump on</button>
     </nav>
   </header>
   <main class="stage">
     <section class="sample" data-look="infographic" data-time="sun">
+      <div class="sky" id="sky" data-weather="clear"></div>
       <svg class="yard" id="yard" xmlns="http://www.w3.org/2000/svg"></svg>
+      <div class="fx" id="fx" data-weather="clear"></div>
       <aside class="float rail">
         <div class="mark" aria-hidden="true">
           <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M9 2.2l6 3.2v7.2L9 15.8 3 12.6V5.4L9 2.2z" stroke="currentColor" stroke-width="1.6"/></svg>
@@ -510,34 +564,19 @@
         blur: 5
       },
       sun: {
-        blurb: "Early afternoon, full sun. Short shadows and a slightly warm light.",
+        blurb: "Early afternoon, full sun. Short, hard shadows.",
         elevation: 70,
         toward: [-0.96, -0.12],
         reach: 1.15,
-        sun: "#ffe6a8",
-        sunMix: 0.28,
-        shade: "#d5dbe4",
-        shadeMix: 0.08,
-        deep: "#9aa8b8",
-        deepMix: 0.45,
-        ambient: 0.4,
-        shadow: "rgba(72, 64, 40, 0.28)",
-        blur: 6
-      },
-      cloud: {
-        blurb: "Early afternoon, cloudy. The same high sun, with soft light and a faint shadow.",
-        elevation: 70,
-        toward: [-0.96, -0.12],
-        reach: 0.8,
-        sun: "#f6f3ea",
-        sunMix: 0.1,
+        sun: "#f4f6f8",
+        sunMix: 0.06,
         shade: "#d8dee6",
         shadeMix: 0.06,
         deep: "#c5ced8",
         deepMix: 0.16,
         ambient: 0.78,
-        shadow: "rgba(70, 80, 96, 0.16)",
-        blur: 18
+        shadow: "rgba(48, 60, 78, 0.4)",
+        blur: 4
       },
       sunset: {
         blurb: "Sunset. Warm light from the west, long shadows to the east.",
@@ -571,12 +610,30 @@
       }
     };
 
+    const weathers = {
+      clear: { blurb: "Clear." },
+      cloud: { blurb: "Cloudy. Soft light and a faint shadow." },
+      rain: { blurb: "Rain." },
+      storm: { blurb: "Storm." },
+      fog: { blurb: "Fog." }
+    };
+
     const params = new URLSearchParams(location.search);
     const initialStyle = params.get("style");
     const initialTime = params.get("time");
+    const initialWeather = params.get("weather");
     if (initialStyle && styles[initialStyle]) document.body.dataset.style = initialStyle;
-    if (initialTime && times[initialTime]) document.body.dataset.time = initialTime;
-    if (initialStyle || initialTime) document.body.classList.add("shot");
+    if (initialTime === "cloud") {
+      document.body.dataset.time = "sun";
+      document.body.dataset.weather = "cloud";
+    } else if (initialTime && times[initialTime]) {
+      document.body.dataset.time = initialTime;
+    }
+    if (initialWeather && weathers[initialWeather]) document.body.dataset.weather = initialWeather;
+    if (params.get("water") === "on") document.body.dataset.water = "on";
+    if (initialStyle || initialTime || initialWeather || params.get("water")) {
+      document.body.classList.add("shot");
+    }
 
     /**
      * Project a yard point into the Model view.
@@ -667,6 +724,62 @@
         (dx - dz) * Math.cos(Math.PI / 6) * scale,
         (dx + dz) * Math.sin(Math.PI / 6) * scale
       ];
+    }
+
+    /**
+     * Scale the alpha of an rgba shadow colour.
+     *
+     * @param {string} color - rgba colour.
+     * @param {number} scale - Alpha multiplier.
+     * @returns {string} Shadow colour.
+     */
+    function fadeShadow(color, scale) {
+      const parts = color.match(/[\d.]+/g);
+      if (!parts || parts.length < 4) return color;
+      const alpha = Math.min(1, parseFloat(parts[3]) * scale);
+      return "rgba(" + parts[0] + ", " + parts[1] + ", " + parts[2] + ", " + alpha.toFixed(3) + ")";
+    }
+
+    /**
+     * Soften or darken a time of day for the selected weather.
+     *
+     * @param {object} time - Sun grade.
+     * @param {string} weather - clear, cloud, rain, storm, or fog.
+     * @returns {object} Grade used for this frame.
+     */
+    function withWeather(time, weather) {
+      const next = Object.assign({}, time);
+      if (weather === "cloud") {
+        next.blur = Math.max(time.blur + 12, 16);
+        next.shadow = fadeShadow(time.shadow, 0.4);
+        next.ambient = Math.min(0.92, time.ambient + 0.12);
+        next.sunMix *= 0.4;
+        next.deepMix *= 0.45;
+      } else if (weather === "rain") {
+        next.blur = Math.max(time.blur + 8, 12);
+        next.shadow = fadeShadow(time.shadow, 0.55);
+        next.ambient = Math.min(0.9, time.ambient + 0.08);
+        next.sunMix *= 0.35;
+        next.shade = "#b7c6d6";
+        next.shadeMix = Math.max(time.shadeMix, 0.16);
+      } else if (weather === "storm") {
+        next.blur = Math.max(time.blur, 7);
+        next.shadow = "rgba(8, 14, 28, 0.45)";
+        next.ambient = Math.max(0.2, time.ambient * 0.5);
+        next.sunMix *= 0.2;
+        next.shade = "#8ea0b4";
+        next.shadeMix = Math.max(time.shadeMix, 0.34);
+        next.deep = "#5c6e86";
+        next.deepMix = Math.min(0.8, time.deepMix + 0.28);
+      } else if (weather === "fog") {
+        next.blur = 24;
+        next.shadow = fadeShadow(time.shadow, 0.22);
+        next.ambient = 0.92;
+        next.sunMix *= 0.15;
+        next.shadeMix *= 0.25;
+        next.deepMix *= 0.15;
+      }
+      return next;
     }
 
     /**
@@ -835,9 +948,10 @@
      * @param {string[]} tone - Top, south, and east material colours.
      * @param {number[]} origin - Screen origin.
      * @param {object} time - Sun grade.
+     * @param {string} pulse - "pump", "zone", or empty.
      * @returns {void}
      */
-    function drawBox(svg, defs, box, tone, origin, time) {
+    function drawBox(svg, defs, box, tone, origin, time, pulse) {
       const y0 = box.base || 0;
       const y1 = y0 + box.h;
       const south = faceZ(box.x, box.z + box.d, box.w, y0, y1, origin);
@@ -848,10 +962,15 @@
       const topLit = direct(0, 0, 1, time);
       const topColor = grade(tone[0], topLit, time);
       const spread = 0.08 + 0.16 * (1 - time.ambient);
-      polygon(svg, south, shade(defs, south, southColor, mix(southColor, time.deep, spread)));
-      polygon(svg, east, shade(defs, east, eastColor, mix(eastColor, time.deep, spread + 0.04)));
+      const southFace = polygon(svg, south, shade(defs, south, southColor, mix(southColor, time.deep, spread)));
+      const eastFace = polygon(svg, east, shade(defs, east, eastColor, mix(eastColor, time.deep, spread + 0.04)));
       const topLight = mix(topColor, "#ffffff", 0.16 * topLit * (1 - time.sunMix));
-      polygon(svg, top, shade(defs, top, topLight, topColor));
+      const topFace = polygon(svg, top, shade(defs, top, topLight, topColor));
+      if (!pulse) return;
+      [[southFace, southColor], [eastFace, eastColor], [topFace, topColor]].forEach(([face, color]) => {
+        face.dataset.pulse = pulse;
+        face.dataset.base = color;
+      });
     }
 
     /**
@@ -949,14 +1068,16 @@
 
       const slab = { x: 0, z: 0, w: GW, d: GD, h: style.plinth };
       drawShadow(svg, quad(0, 0, GW, GD, 0, origin), time, step, 0.55);
-      drawBox(svg, defs, slab, style.ground, origin, time);
+      drawBox(svg, defs, slab, style.ground, origin, time, "");
 
       const ordered = blocks.slice().sort((a, b) => (a.x + a.z) - (b.x + b.z));
+      const watering = document.body.dataset.water === "on";
       ordered.forEach((block) => {
         const tone = style.tones[block.id] || style.block;
         const raised = { x: block.x, z: block.z, w: block.w, d: block.d, h: block.h, base: style.plinth };
+        const pulse = !watering ? "" : block.id === "pump" ? "pump" : block.id === "lawn" ? "zone" : "";
         drawShadow(svg, quad(block.x, block.z, block.w, block.d, style.plinth, origin), time, step, block.h);
-        drawBox(svg, defs, raised, tone, origin, time);
+        drawBox(svg, defs, raised, tone, origin, time, pulse);
         if (block.id === "tank") {
           const water = quad(block.x + 0.28, block.z + 0.28, block.w - 0.56, block.d - 0.56, style.plinth + block.h + 0.04, origin);
           polygon(svg, water, grade(style.water, direct(0, 0, 1, time), time));
@@ -982,34 +1103,126 @@
      *
      * @returns {void}
      */
+    /**
+     * Repeatable 0..1 series for the rain streaks.
+     *
+     * @param {number} seed - Starting value.
+     * @returns {function(): number} Next value from 0 to 1.
+     */
+    function unitRandom(seed) {
+      let value = seed;
+      return function () {
+        value = (value * 16807) % 2147483647;
+        return (value - 1) / 2147483646;
+      };
+    }
+
+    /**
+     * Show the weather veil and, for rain or storm, the streaks.
+     *
+     * @param {string} weather - Selected weather.
+     * @returns {void}
+     */
+    function paintWeather(weather) {
+      const fx = document.getElementById("fx");
+      fx.dataset.weather = weather;
+      document.getElementById("sky").dataset.weather = weather;
+      fx.replaceChildren();
+      if (weather !== "rain" && weather !== "storm") return;
+      const svg = document.createElementNS(NS, "svg");
+      svg.setAttribute("class", "rain");
+      svg.setAttribute("viewBox", "0 0 100 200");
+      svg.setAttribute("preserveAspectRatio", "none");
+      const rand = unitRandom(weather === "storm" ? 11 : 5);
+      const count = weather === "storm" ? 120 : 100;
+      const group = document.createElementNS(NS, "g");
+      for (let i = 0; i < count; i += 1) {
+        const x = rand() * 118 - 8;
+        const y = rand() * 200;
+        const len = (weather === "storm" ? 14 : 9) + rand() * (weather === "storm" ? 8 : 6);
+        const alpha = (weather === "storm" ? 0.42 : 0.32) + rand() * 0.38;
+        const line = document.createElementNS(NS, "line");
+        line.setAttribute("x1", x.toFixed(2));
+        line.setAttribute("y1", y.toFixed(2));
+        line.setAttribute("x2", (x - len * 0.22).toFixed(2));
+        line.setAttribute("y2", (y + len).toFixed(2));
+        line.setAttribute("stroke", weather === "storm"
+          ? "rgba(232,240,250," + alpha.toFixed(2) + ")"
+          : "rgba(255,255,255," + alpha.toFixed(2) + ")");
+        line.setAttribute("stroke-width", weather === "storm" ? "0.18" : "0.11");
+        line.setAttribute("stroke-linecap", "round");
+        group.appendChild(line);
+      }
+      svg.appendChild(group);
+      fx.appendChild(svg);
+    }
+
+    /**
+     * Move the pump toward deep blue, and the front lawn a very small amount.
+     *
+     * @param {number} now - Animation time in milliseconds.
+     * @returns {void}
+     */
+    function pulseFrame(now) {
+      if (document.body.dataset.water === "on") {
+        const wave = (Math.sin(now / 3600 * Math.PI * 2) + 1) / 2;
+        document.querySelectorAll("[data-pulse]").forEach((face) => {
+          const pump = face.dataset.pulse === "pump";
+          const amount = pump ? 0.28 + 0.64 * wave : 0.06 + 0.28 * wave;
+          const target = pump ? "#14357f" : "#8eb8e0";
+          face.setAttribute("fill", mix(face.dataset.base, target, amount));
+        });
+      }
+      requestAnimationFrame(pulseFrame);
+    }
+
+    /**
+     * Paint the style, time, and weather selected on the page.
+     *
+     * @returns {void}
+     */
     function drawVisible() {
       const style = styles[document.body.dataset.style];
       const time = times[document.body.dataset.time];
-      document.getElementById("blurb").textContent = style.name + ". " + time.blurb;
+      const weather = weathers[document.body.dataset.weather];
+      let blurb = style.name + ". " + time.blurb + " " + weather.blurb;
+      if (document.body.dataset.water === "on") blurb += " Pump on, front lawn watering.";
+      document.getElementById("blurb").textContent = blurb;
       const sample = document.querySelector(".sample");
       sample.dataset.look = document.body.dataset.style;
       sample.dataset.time = document.body.dataset.time;
-      const height = document.body.classList.contains("shot") ? window.innerHeight : window.innerHeight - 52;
-      drawYard(document.getElementById("yard"), window.innerWidth, height, style, time);
+      paintWeather(document.body.dataset.weather);
+      const height = sample.clientHeight || window.innerHeight;
+      const width = sample.clientWidth || window.innerWidth;
+      drawYard(document.getElementById("yard"), width, height, style, withWeather(time, document.body.dataset.weather));
     }
 
     document.querySelectorAll("[data-pick]").forEach((button) => {
       const kind = button.getAttribute("data-kind");
       const name = button.getAttribute("data-pick");
-      const current = kind === "time" ? document.body.dataset.time : document.body.dataset.style;
-      button.setAttribute("aria-pressed", name === current ? "true" : "false");
+      if (kind === "water") {
+        button.setAttribute("aria-pressed", document.body.dataset.water === "on" ? "true" : "false");
+      } else {
+        const current = document.body.dataset[kind];
+        button.setAttribute("aria-pressed", name === current ? "true" : "false");
+      }
       button.addEventListener("click", () => {
-        if (kind === "time") document.body.dataset.time = name;
-        else document.body.dataset.style = name;
-        document.querySelectorAll('[data-kind="' + kind + '"]').forEach((other) => {
-          other.setAttribute("aria-pressed", other === button ? "true" : "false");
-        });
+        if (kind === "water") {
+          document.body.dataset.water = document.body.dataset.water === "on" ? "off" : "on";
+          button.setAttribute("aria-pressed", document.body.dataset.water === "on" ? "true" : "false");
+        } else {
+          document.body.dataset[kind] = name;
+          document.querySelectorAll('[data-kind="' + kind + '"]').forEach((other) => {
+            other.setAttribute("aria-pressed", other === button ? "true" : "false");
+          });
+        }
         drawVisible();
       });
     });
 
     window.addEventListener("resize", drawVisible);
     drawVisible();
+    requestAnimationFrame(pulseFrame);
   </script>
 </body>
 </html>
