@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   changeObjectType,
   channelsFor,
+  chooseShape,
   dragPosition,
   resizeAxis,
   setPosition,
@@ -122,6 +123,35 @@ describe("changeObjectType", () => {
     expect(next.shape).toBe("cylinder");
     expect(next.profile).toEqual({ kind: "fence", flute: "square" });
     expect(next.type).toBe("decor");
+  });
+
+  it("drops a pump shape when the block stops being a pump", () => {
+    const pump: SceneObject = { ...zone, id: "pump-1", type: "pump", name: "House", shape: "pump" };
+    const zoneAgain = changeObjectType(pump, "zone");
+    expect(zoneAgain.type).toBe("zone");
+    expect(zoneAgain).not.toHaveProperty("shape");
+    const stillRound = changeObjectType({ ...pump, shape: "cylinder" }, "zone");
+    expect(stillRound.shape).toBe("cylinder");
+    expect(changeObjectType(pump, "pump")).toBe(pump);
+  });
+});
+
+describe("chooseShape", () => {
+  it("clears the surface when the pump body is chosen", () => {
+    const pump: SceneObject = {
+      ...zone,
+      id: "pump-1",
+      type: "pump",
+      name: "House",
+      shape: "box",
+      profile: { kind: "grooves", form: "trapezoid", depth: 0.06, width: 0.12, spacing: 0.4 },
+    };
+    const chosen = chooseShape(pump, "pump");
+    expect(chosen.shape).toBe("pump");
+    expect(chosen).not.toHaveProperty("profile");
+    const round = chooseShape(pump, "cylinder");
+    expect(round.shape).toBe("cylinder");
+    expect(round.profile).toEqual(pump.profile);
   });
 });
 

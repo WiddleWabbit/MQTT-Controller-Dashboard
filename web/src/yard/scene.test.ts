@@ -490,6 +490,32 @@ describe("buildYard", () => {
     expect(faded instanceof THREE.MeshLambertMaterial && faded.opacity).toBeCloseTo(0.5);
   });
 
+  it("draws a pump shape as its own mesh with a full-size hit box", () => {
+    const scene = new THREE.Scene();
+    const pump = blocks().find((block) => block.id === "pump-house");
+    if (pump === undefined) {
+      throw new Error("pump");
+    }
+    buildYard(scene, {
+      blocks: [{ ...pump, shape: "pump" }],
+      fillById: new Map(),
+      activeIds: new Set(),
+      highlightedIds: new Set(),
+      selectedId: null,
+    });
+    const group = scene.getObjectByName("block:pump-house");
+    const body = group?.children.find((child) => child.name === "body");
+    const hit = group?.getObjectByName("hit");
+    expect(body instanceof THREE.Mesh && body.geometry.type).toBe("BufferGeometry");
+    expect(body instanceof THREE.Mesh && body.scale.toArray()).toEqual([1, 1, 1]);
+    expect(hit).toBeInstanceOf(THREE.Mesh);
+    if (hit instanceof THREE.Mesh) {
+      expect(hit.scale.toArray()).toEqual([pump.size[0], pump.size[1], pump.size[2]]);
+      const material = hit.material;
+      expect(material instanceof THREE.Material && material.opacity).toBe(0);
+    }
+  });
+
   it("fills a round tank with a cylinder", () => {
     const scene = new THREE.Scene();
     const tank = blocks().find((block) => block.id === "tank-main");

@@ -13,7 +13,7 @@ import type {
   YardLayout,
 } from "../yard/types";
 import { assignHardware, editModeAvailable } from "../yard/poses";
-import { bindingKind, changeObjectType, channelsFor, hardwareKey, rotateQuarter, setPosition } from "./edit";
+import { bindingKind, changeObjectType, channelsFor, chooseShape, hardwareKey, rotateQuarter, setPosition } from "./edit";
 import type { HardwareChoice } from "./edit";
 import { resizeFromAxisDrag } from "./handles";
 
@@ -33,6 +33,21 @@ const SHAPES: { shape: BlockShape; label: string }[] = [
   { shape: "cylinder", label: "Cylinder" },
   { shape: "rounded-cylinder", label: "Rounded cylinder" },
 ];
+
+/**
+ * Solids the appearance tab offers for one block.
+ *
+ * A pump block also offers the centrifugal pump body.
+ *
+ * @param type - Block type.
+ * @returns Shape buttons in display order.
+ */
+function shapesFor(type: ObjectType): { shape: BlockShape; label: string }[] {
+  if (type !== "pump") {
+    return SHAPES;
+  }
+  return [...SHAPES, { shape: "pump", label: "Pump" }];
+}
 
 type EditorTab = "yard" | "place" | "appearance" | "link";
 
@@ -249,52 +264,56 @@ function AppearanceFields(props: { object: SceneObject; onChange: (object: Scene
         ))}
       </div>
       <div className="choice-row" role="group" aria-label="Shape">
-        {SHAPES.map((item) => (
+        {shapesFor(object.type).map((item) => (
           <button
             key={item.shape}
             type="button"
             aria-pressed={shape === item.shape}
-            onClick={() => props.onChange({ ...object, shape: item.shape })}
+            onClick={() => props.onChange(chooseShape(object, item.shape))}
           >
             {item.label}
           </button>
         ))}
       </div>
-      <div className="choice-row" role="group" aria-label="Surface">
-        <button type="button" aria-pressed={profile.kind === "flat"} onClick={() => chooseProfile(object, "flat", props.onChange)}>
-          Flat
-        </button>
-        <button type="button" aria-pressed={profile.kind === "fence"} onClick={() => chooseProfile(object, "fence", props.onChange)}>
-          Fence
-        </button>
-        <button
-          type="button"
-          aria-pressed={profile.kind === "grooves"}
-          onClick={() => chooseProfile(object, "grooves", props.onChange)}
-        >
-          Grooves
-        </button>
-        <button type="button" aria-pressed={profile.kind === "cross"} onClick={() => chooseProfile(object, "cross", props.onChange)}>
-          Cross
-        </button>
-      </div>
-      {profile.kind === "fence" ? (
-        <div className="choice-row" role="group" aria-label="Flute">
-          {(["trapezoid", "square", "sawtooth"] as FenceFlute[]).map((flute) => (
-            <button
-              key={flute}
-              type="button"
-              aria-pressed={profile.flute === flute}
-              onClick={() => props.onChange({ ...object, profile: { kind: "fence", flute } })}
-            >
-              {flute === "trapezoid" ? "Trapezoid" : flute === "square" ? "Square" : "Sawtooth"}
+      {shape === "pump" ? null : (
+        <>
+          <div className="choice-row" role="group" aria-label="Surface">
+            <button type="button" aria-pressed={profile.kind === "flat"} onClick={() => chooseProfile(object, "flat", props.onChange)}>
+              Flat
             </button>
-          ))}
-        </div>
-      ) : null}
-      {profile.kind === "grooves" || profile.kind === "cross" ? (
-        <GrooveFields object={object} profile={profile} onChange={props.onChange} />
-      ) : null}
+            <button type="button" aria-pressed={profile.kind === "fence"} onClick={() => chooseProfile(object, "fence", props.onChange)}>
+              Fence
+            </button>
+            <button
+              type="button"
+              aria-pressed={profile.kind === "grooves"}
+              onClick={() => chooseProfile(object, "grooves", props.onChange)}
+            >
+              Grooves
+            </button>
+            <button type="button" aria-pressed={profile.kind === "cross"} onClick={() => chooseProfile(object, "cross", props.onChange)}>
+              Cross
+            </button>
+          </div>
+          {profile.kind === "fence" ? (
+            <div className="choice-row" role="group" aria-label="Flute">
+              {(["trapezoid", "square", "sawtooth"] as FenceFlute[]).map((flute) => (
+                <button
+                  key={flute}
+                  type="button"
+                  aria-pressed={profile.flute === flute}
+                  onClick={() => props.onChange({ ...object, profile: { kind: "fence", flute } })}
+                >
+                  {flute === "trapezoid" ? "Trapezoid" : flute === "square" ? "Square" : "Sawtooth"}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {profile.kind === "grooves" || profile.kind === "cross" ? (
+            <GrooveFields object={object} profile={profile} onChange={props.onChange} />
+          ) : null}
+        </>
+      )}
     </div>
   );
 }

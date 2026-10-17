@@ -181,7 +181,9 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
     bodyMesh.receiveShadow = true;
     bodyMesh.userData.objectId = block.id;
     group.add(bodyMesh);
-    if (isSheet(profile)) {
+    // A sheet is thinner than its placement box, and a pump is drawn inside
+    // that box. The invisible mesh keeps a click on the footprint.
+    if (isSheet(profile) || shape === "pump") {
       const hit = new THREE.Mesh(boxGeometry, hitMaterial);
       hit.name = "hit";
       hit.scale.set(sx, sy, sz);

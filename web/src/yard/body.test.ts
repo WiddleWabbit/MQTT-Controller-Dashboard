@@ -67,6 +67,37 @@ describe("buildBody", () => {
     expect(capsule.max[1] ?? 0).toBeCloseTo(2, 1);
   });
 
+  it("draws a pump inside its box, with a skid, a front outlet, and a suction end", () => {
+    for (const size of [
+      [2, 1, 1.5],
+      [1, 1, 1],
+    ] as [number, number, number][]) {
+      const mesh = buildBody("pump", size, { kind: "flat" });
+      expect(mesh.mode).toBe("custom");
+      if (mesh.mode !== "custom") {
+        return;
+      }
+      const [sx, sy, sz] = size;
+      expect(insideBox(mesh.positions, size)).toBe(true);
+      const box = extent(mesh.positions);
+      expect(box.min[1] ?? 0).toBeCloseTo(-sy / 2, 3);
+      expect(box.max[0] ?? 0).toBeGreaterThan(sx / 2 - 0.06 * sx);
+      const high = band(mesh.positions, (y) => y > sy / 2 - 0.12 * sy);
+      expect(high.xSpan).toBeLessThan(0.45 * sx);
+      expect(high.minZ).toBeLessThan(-0.15 * sz);
+      expect(high.maxZ).toBeLessThan(0.2 * sz);
+      expect(unitNormals(mesh.normals)).toBe(true);
+      expect(indicesInRange(mesh.indices, mesh.positions.length / 3)).toBe(true);
+    }
+    const fenced = buildBody("pump", [2, 1, 1.5], { kind: "fence", flute: "trapezoid" });
+    expect(fenced.mode).toBe("custom");
+    if (fenced.mode !== "custom") {
+      return;
+    }
+    const depth = extent(fenced.positions);
+    expect((depth.max[2] ?? 0) - (depth.min[2] ?? 0)).toBeGreaterThan(0.5);
+  });
+
   it("cuts a cross pattern along the height as well as the width", () => {
     const mesh = buildBody("box", [2, 1, 1], {
       kind: "cross",
@@ -87,6 +118,97 @@ describe("buildBody", () => {
     ).toBe(true);
   });
 });
+
+/**
+ * Whether every vertex lies inside the size box.
+ *
+ * @param positions - Packed xyz triples.
+ * @param size - Edge lengths.
+ * @returns True when nothing sticks out.
+ */
+function insideBox(positions: Float32Array, size: [number, number, number]): boolean {
+  const [sx, sy, sz] = size;
+  for (let index = 0; index < positions.length; index += 3) {
+    const x = positions[index] ?? 0;
+    const y = positions[index + 1] ?? 0;
+    const z = positions[index + 2] ?? 0;
+    if (Math.abs(x) > sx / 2 + 1e-4 || Math.abs(y) > sy / 2 + 1e-4 || Math.abs(z) > sz / 2 + 1e-4) {
+      return false;
+    }
+  }
+  return positions.length > 0;
+}
+
+/**
+ * Span of the vertices whose height passes a test.
+ *
+ * @param positions - Packed xyz triples.
+ * @param accept - Keeps one height.
+ * @returns The width and the depth of that band. An empty band is zero.
+ */
+function band(
+  positions: Float32Array,
+  accept: (y: number) => boolean,
+): { xSpan: number; minZ: number; maxZ: number } {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (let index = 0; index < positions.length; index += 3) {
+    const y = positions[index + 1] ?? 0;
+    if (!accept(y)) {
+      continue;
+    }
+    const x = positions[index] ?? 0;
+    const z = positions[index + 2] ?? 0;
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minZ = Math.min(minZ, z);
+    maxZ = Math.max(maxZ, z);
+  }
+  if (!Number.isFinite(minX)) {
+    return { xSpan: 0, minZ: 0, maxZ: 0 };
+  }
+  return { xSpan: maxX - minX, minZ, maxZ };
+}
+
+/**
+ * Whether every normal is a unit vector.
+ *
+ * @param normals - Packed xyz triples.
+ * @returns True when each one has length 1.
+ */
+function unitNormals(normals: Float32Array): boolean {
+  if (normals.length === 0) {
+    return false;
+  }
+  for (let index = 0; index < normals.length; index += 3) {
+    const length = Math.hypot(normals[index] ?? 0, normals[index + 1] ?? 0, normals[index + 2] ?? 0);
+    if (Math.abs(length - 1) > 1e-4) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Whether every index names a vertex.
+ *
+ * @param indices - Triangle corners.
+ * @param count - Vertex count.
+ * @returns True when the buffer is in range and non-empty.
+ */
+function indicesInRange(indices: Uint32Array, count: number): boolean {
+  if (indices.length === 0) {
+    return false;
+  }
+  for (const index of indices) {
+    if (index >= count) {
+      return false;
+    }
+  }
+  return true;
+}
 
 function hasVertex(
   positions: Float32Array,

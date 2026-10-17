@@ -7,8 +7,12 @@ export type ColourToken = "slate" | "royal" | "green" | "blue" | "amber" | "soil
 /** Object kinds the yard can draw. */
 export type ObjectType = "decor" | "plant" | "tank" | "pump" | "zone" | "controller";
 
-/** Solid the block fills. A missing value means a rectangle. */
-export type BlockShape = "box" | "cylinder" | "rounded-cylinder";
+/**
+ * Solid the block fills.
+ *
+ * A missing value means a rectangle. `pump` is a centrifugal pump stored on a pump block.
+ */
+export type BlockShape = "box" | "cylinder" | "rounded-cylinder" | "pump";
 
 /** Fence rib. */
 export type FenceFlute = "trapezoid" | "square" | "sawtooth";

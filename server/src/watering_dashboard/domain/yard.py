@@ -76,7 +76,7 @@ class SurfaceProfile:
 
 
 _FLAT = SurfaceProfile("flat")
-_SHAPES = frozenset({"box", "cylinder", "rounded-cylinder"})
+_SHAPES = frozenset({"box", "cylinder", "rounded-cylinder", "pump"})
 _FLUTES = frozenset({"trapezoid", "square", "sawtooth"})
 _GROOVE_FORMS = frozenset({"rectangle", "trapezoid"})
 
@@ -98,8 +98,9 @@ class SceneObject:
         raw_empty: Raw count that means empty. Tanks only.
         raw_full: Raw count that means full. Tanks only. May be below
             ``raw_empty``.
-        shape: ``box``, ``cylinder``, or ``rounded-cylinder``. An older
-            object that omits it means ``box``.
+        shape: ``box``, ``cylinder``, ``rounded-cylinder``, or ``pump``.
+            ``pump`` is legal only on a pump, and only with a flat face.
+            An older object that omits it means ``box``.
         profile: Surface treatment. An older object that omits it means
             a flat face.
     """
@@ -411,6 +412,10 @@ def _object(raw: Mapping[str, object]) -> SceneObject:
     if colour not in _COLOURS:
         raise ValueError("bad colour")
     capacity, raw_empty, raw_full = _calibration(kind, raw)
+    shape = _shape(raw, str(kind))
+    profile = _profile(raw)
+    if shape == "pump" and profile.kind != "flat":
+        raise ValueError("bad shape")
     return SceneObject(
         id=object_id,
         type=str(kind),
@@ -422,8 +427,8 @@ def _object(raw: Mapping[str, object]) -> SceneObject:
         capacity_litres=capacity,
         raw_empty=raw_empty,
         raw_full=raw_full,
-        shape=_shape(raw),
-        profile=_profile(raw),
+        shape=shape,
+        profile=profile,
     )
 
 
@@ -464,22 +469,24 @@ def _object_document(item: SceneObject) -> dict:
     return document
 
 
-def _shape(raw: Mapping[str, object]) -> str:
+def _shape(raw: Mapping[str, object], kind: str) -> str:
     """Read the solid, treating a missing field as a rectangle.
 
     Args:
         raw: One object mapping.
+        kind: Object type. ``pump`` is legal only when this is ``pump``.
 
     Returns:
-        ``box``, ``cylinder``, or ``rounded-cylinder``.
+        ``box``, ``cylinder``, ``rounded-cylinder``, or ``pump``.
 
     Raises:
-        ValueError: The field is present and not one of those solids.
+        ValueError: The field is present and not one of those solids,
+            or ``pump`` is set on another type.
     """
     if "shape" not in raw:
         return "box"
     value = raw.get("shape")
-    if value not in _SHAPES:
+    if value not in _SHAPES or (value == "pump" and kind != "pump"):
         raise ValueError("bad shape")
     return str(value)
 

@@ -17,18 +17,22 @@ type Vec3 = [number, number, number];
  * Build the body of one block in local space, centred on the origin.
  *
  * A flat rectangle and a flat cylinder name a shared mesh. The scene
- * scales that mesh by the block size. A fence is a thin sheet across the
- * width and height, centred in the depth. Grooves keep the solid and cut
- * every vertical face. Cross cuts a grid on each face. A rounded cylinder
- * stays inside its size box.
+ * scales that mesh by the block size. A pump is a centrifugal body
+ * already sized to the block, and it ignores the surface. A fence is a
+ * thin sheet across the width and height, centred in the depth. Grooves
+ * keep the solid and cut every vertical face. Cross cuts a grid on each
+ * face. A rounded cylinder stays inside its size box.
  *
- * @param shape - Rectangle, cylinder, or rounded cylinder.
+ * @param shape - Rectangle, cylinder, rounded cylinder, or pump.
  * @param size - Edge lengths in yard units.
- * @param profile - Surface treatment. A sheet ignores the solid shape.
+ * @param profile - Surface treatment. A sheet ignores the solid shape. A pump ignores the treatment.
  * @returns A plan the scene can turn into a mesh.
  */
 export function buildBody(shape: BlockShape, size: [number, number, number], profile: SurfaceProfile): BodyPlan {
   const [sx, sy, sz] = size;
+  if (shape === "pump") {
+    return buildPump(sx, sy, sz);
+  }
   if (profile.kind === "fence") {
     return buildSheet(sx, sy, profile);
   }
@@ -63,15 +67,19 @@ export function buildBody(shape: BlockShape, size: [number, number, number], pro
  * Body of a tank with the top left open.
  *
  * A rectangle is five faces at the block's size. A cylinder or a rounded
- * cylinder is an open tube the scene scales. A fence stays a sheet.
- * Grooves and a cross drop their cuts for this view so the water can be seen.
+ * cylinder is an open tube the scene scales. A pump stays the closed pump
+ * body. A fence stays a sheet. Grooves and a cross drop their cuts for
+ * this view so the water can be seen.
  *
  * @param shape - Solid named on the block.
  * @param size - Edge lengths.
  * @param profile - Surface treatment.
- * @returns A plan with no top cap.
+ * @returns A plan with no top cap, or the pump body when that is the shape.
  */
 export function openVessel(shape: BlockShape, size: [number, number, number], profile: SurfaceProfile): BodyPlan {
+  if (shape === "pump") {
+    return buildPump(size[0], size[1], size[2]);
+  }
   if (profile.kind === "fence") {
     return buildBody(shape, size, profile);
   }
@@ -509,4 +517,238 @@ function faceNormal(a: Vec3, b: Vec3, c: Vec3): Vec3 {
 
 function dot(a: Vec3, b: Vec3): number {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+/**
+ * Centrifugal pump inside the size box.
+ *
+ * The outlet elbow aims at local -Z, the block front when facing is 0.
+ * Parts overlap so the joints stay closed. Every radius is clamped so a
+ * long or tall block still stays inside its box.
+ *
+ * @param sx - Width.
+ * @param sy - Height.
+ * @param sz - Depth.
+ * @returns A custom mesh.
+ */
+function buildPump(sx: number, sy: number, sz: number): BodyPlan {
+  const builder = new Builder();
+  const baseH = 0.14 * sy;
+  const baseTop = -sy / 2 + baseH;
+  addBox(builder, [0, -sy / 2 + baseH / 2, 0], [0.92 * sx, baseH, 0.7 * sz]);
+
+  const yRoom = sy / 2 - 0.02 * sy - baseTop;
+  const zRoom = sz / 2 - 0.02 * sz;
+  const voluteR = Math.min(0.275 * Math.min(sy, sz), yRoom / 2, zRoom * 0.92);
+  const motorR = Math.min(voluteR / 1.25, 0.22 * sy, 0.26 * sz);
+  const motorCY = baseTop + motorR;
+  const voluteCY = baseTop + voluteR;
+  const overlap = 0.02 * sx;
+  const motorLen = 0.48 * sx;
+  const voluteLen = 0.22 * sx;
+  const motorX0 = -sx / 2 + 0.04 * sx;
+  const motorX1 = motorX0 + motorLen;
+  const voluteX0 = motorX1 - overlap;
+  const voluteX1 = voluteX0 + voluteLen;
+  const suctionX0 = voluteX1 - overlap;
+  const suctionX1 = sx / 2 - 0.03 * sx;
+
+  addCylinder(builder, "x", [(motorX0 + motorX1) / 2, motorCY, 0], motorLen, motorR);
+  addCylinder(builder, "x", [(voluteX0 + voluteX1) / 2, voluteCY, 0], voluteLen, voluteR);
+  if (suctionX1 - suctionX0 > 1e-4) {
+    addCylinder(builder, "x", [(suctionX0 + suctionX1) / 2, voluteCY, 0], suctionX1 - suctionX0, voluteR * 0.55);
+  }
+
+  const termBottom = motorCY + motorR - 0.03 * sy;
+  let termH = 0.16 * sy;
+  const termTopLimit = sy / 2 - 0.02 * sy;
+  if (termBottom + termH > termTopLimit) {
+    termH = termTopLimit - termBottom;
+  }
+  if (termH > 0.04 * sy) {
+    addBox(builder, [(motorX0 + motorX1) / 2, termBottom + termH / 2, 0], [motorLen * 0.34, termH, motorR * 0.9]);
+  }
+
+  const voluteCX = (voluteX0 + voluteX1) / 2;
+  const xRoom = Math.min(sx / 2 - voluteCX, voluteCX + sx / 2) - 0.02 * sx;
+  const pipeR = Math.min(voluteR * 0.38, Math.max(xRoom, 0), zRoom * 0.9);
+  const elbowCY = sy / 2 - 0.02 * sy - pipeR;
+  const riserBottom = voluteCY + voluteR * 0.45;
+  if (elbowCY > riserBottom && pipeR > 1e-4) {
+    addCylinder(builder, "y", [voluteCX, (riserBottom + elbowCY) / 2, 0], elbowCY - riserBottom, pipeR);
+    const elbowZ1 = pipeR * 0.35;
+    const elbowZ0 = Math.max(elbowZ1 - Math.min(0.34 * sz, sz / 2 - 0.04 * sz), -sz / 2 + 0.01 * sz);
+    if (elbowZ1 - elbowZ0 > 1e-4) {
+      addCylinder(builder, "z", [voluteCX, elbowCY, (elbowZ0 + elbowZ1) / 2], elbowZ1 - elbowZ0, pipeR);
+    }
+  }
+  return { mode: "custom", ...builder.build() };
+}
+
+/**
+ * Add a closed box.
+ *
+ * @param builder - Mesh being filled.
+ * @param center - Box centre.
+ * @param size - Edge lengths.
+ */
+function addBox(builder: Builder, center: Vec3, size: Vec3): void {
+  const x0 = center[0] - size[0] / 2;
+  const x1 = center[0] + size[0] / 2;
+  const y0 = center[1] - size[1] / 2;
+  const y1 = center[1] + size[1] / 2;
+  const z0 = center[2] - size[2] / 2;
+  const z1 = center[2] + size[2] / 2;
+  builder.addQuad(
+    [
+      [x0, y0, z1],
+      [x0, y0, z0],
+      [x1, y0, z0],
+      [x1, y0, z1],
+    ],
+    [0, -1, 0],
+  );
+  builder.addQuad(
+    [
+      [x0, y1, z0],
+      [x0, y1, z1],
+      [x1, y1, z1],
+      [x1, y1, z0],
+    ],
+    [0, 1, 0],
+  );
+  builder.addQuad(
+    [
+      [x0, y0, z0],
+      [x0, y1, z0],
+      [x1, y1, z0],
+      [x1, y0, z0],
+    ],
+    [0, 0, -1],
+  );
+  builder.addQuad(
+    [
+      [x0, y0, z1],
+      [x1, y0, z1],
+      [x1, y1, z1],
+      [x0, y1, z1],
+    ],
+    [0, 0, 1],
+  );
+  builder.addQuad(
+    [
+      [x0, y0, z0],
+      [x0, y0, z1],
+      [x0, y1, z1],
+      [x0, y1, z0],
+    ],
+    [-1, 0, 0],
+  );
+  builder.addQuad(
+    [
+      [x1, y0, z1],
+      [x1, y0, z0],
+      [x1, y1, z0],
+      [x1, y1, z1],
+    ],
+    [1, 0, 0],
+  );
+}
+
+/**
+ * Add a closed cylinder along one axis.
+ *
+ * @param builder - Mesh being filled.
+ * @param axis - Length axis.
+ * @param center - Cylinder centre.
+ * @param length - Length along `axis`.
+ * @param radius - Radius. A non-positive value adds nothing.
+ */
+function addCylinder(
+  builder: Builder,
+  axis: "x" | "y" | "z",
+  center: Vec3,
+  length: number,
+  radius: number,
+): void {
+  if (length <= 1e-5 || radius <= 1e-5) {
+    return;
+  }
+  const segments = 16;
+  const half = length / 2;
+  const ringAt = (axial: number): Vec3[] => {
+    const ring: Vec3[] = [];
+    for (let index = 0; index < segments; index += 1) {
+      const theta = (2 * Math.PI * index) / segments;
+      ring.push(placeOnAxis(axis, center, axial, Math.cos(theta) * radius, Math.sin(theta) * radius));
+    }
+    return ring;
+  };
+  const start = ringAt(-half);
+  const finish = ringAt(half);
+  for (let index = 0; index < segments; index += 1) {
+    const next = (index + 1) % segments;
+    const a = start[index] ?? center;
+    const b = start[next] ?? center;
+    const c = finish[next] ?? center;
+    const d = finish[index] ?? center;
+    const hint: Vec3 = [(a[0] + c[0]) / 2 - center[0], (a[1] + c[1]) / 2 - center[1], (a[2] + c[2]) / 2 - center[2]];
+    builder.addQuad([a, d, c, b], hint);
+  }
+  const startCenter = placeOnAxis(axis, center, -half, 0, 0);
+  const endCenter = placeOnAxis(axis, center, half, 0, 0);
+  for (let index = 0; index < segments; index += 1) {
+    const next = (index + 1) % segments;
+    const s0 = start[index] ?? startCenter;
+    const s1 = start[next] ?? startCenter;
+    const e0 = finish[index] ?? endCenter;
+    const e1 = finish[next] ?? endCenter;
+    builder.addQuad([startCenter, s1, s0, s0], axisStep(axis, -1));
+    builder.addQuad([endCenter, e0, e1, e1], axisStep(axis, 1));
+  }
+}
+
+/**
+ * One point on a cylinder.
+ *
+ * `across` and `around` are the two axes perpendicular to `axis`.
+ *
+ * @param axis - Length axis.
+ * @param center - Cylinder centre.
+ * @param axial - Offset along `axis`.
+ * @param across - Offset on the first perpendicular axis.
+ * @param around - Offset on the second perpendicular axis.
+ * @returns The point.
+ */
+function placeOnAxis(
+  axis: "x" | "y" | "z",
+  center: Vec3,
+  axial: number,
+  across: number,
+  around: number,
+): Vec3 {
+  if (axis === "x") {
+    return [center[0] + axial, center[1] + across, center[2] + around];
+  }
+  if (axis === "y") {
+    return [center[0] + across, center[1] + axial, center[2] + around];
+  }
+  return [center[0] + across, center[1] + around, center[2] + axial];
+}
+
+/**
+ * A unit step along one axis.
+ *
+ * @param axis - Length axis.
+ * @param sign - 1 or -1.
+ * @returns The step.
+ */
+function axisStep(axis: "x" | "y" | "z", sign: number): Vec3 {
+  if (axis === "x") {
+    return [sign, 0, 0];
+  }
+  if (axis === "y") {
+    return [0, sign, 0];
+  }
+  return [0, 0, sign];
 }

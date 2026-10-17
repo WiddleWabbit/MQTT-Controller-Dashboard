@@ -180,6 +180,69 @@ describe("Editor", () => {
     expect(look).toContain('aria-label="blue"');
   });
 
+  it("offers the pump shape only on a pump and hides the surface once it is chosen", () => {
+    const pump: SceneObject = { ...tank, id: "pump-1", type: "pump", name: "House", colour: "amber" };
+    const pumpHtml = renderToStaticMarkup(
+      <Editor
+        draft={{ revision: 1, objects: [pump] }}
+        selectedId="pump-1"
+        choices={choices}
+        bindings={[]}
+        notice=""
+        onAdd={() => undefined}
+        onChange={() => undefined}
+        onDelete={() => undefined}
+        onBind={() => undefined}
+        onSave={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    const pumpLook = pumpHtml.slice(pumpHtml.indexOf('data-panel="appearance"'), pumpHtml.indexOf('data-panel="link"'));
+    expect(pumpLook).toContain("Pump");
+    expect(pumpLook).toContain("Fence");
+    const zone: SceneObject = { ...tank, id: "bed", type: "zone", name: "Bed", colour: "green" };
+    const zoneHtml = renderToStaticMarkup(
+      <Editor
+        draft={{ revision: 1, objects: [zone] }}
+        selectedId="bed"
+        choices={choices}
+        bindings={[]}
+        notice=""
+        onAdd={() => undefined}
+        onChange={() => undefined}
+        onDelete={() => undefined}
+        onBind={() => undefined}
+        onSave={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    const zoneLook = zoneHtml.slice(zoneHtml.indexOf('data-panel="appearance"'), zoneHtml.indexOf('data-panel="link"'));
+    expect(zoneLook).toContain("Rectangle");
+    expect(zoneLook).not.toContain("Pump");
+    const chosenHtml = renderToStaticMarkup(
+      <Editor
+        draft={{ revision: 1, objects: [{ ...pump, shape: "pump" }] }}
+        selectedId="pump-1"
+        choices={choices}
+        bindings={[]}
+        notice=""
+        onAdd={() => undefined}
+        onChange={() => undefined}
+        onDelete={() => undefined}
+        onBind={() => undefined}
+        onSave={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    const chosen = chosenHtml.slice(
+      chosenHtml.indexOf('data-panel="appearance"'),
+      chosenHtml.indexOf('data-panel="link"'),
+    );
+    expect(chosen).toContain("Pump");
+    expect(chosen).not.toContain("Fence");
+    expect(chosen).not.toContain("Flat");
+  });
+
   it("shows fence flutes and groove measurements on the appearance tab", () => {
     const fence = renderToStaticMarkup(
       <Editor

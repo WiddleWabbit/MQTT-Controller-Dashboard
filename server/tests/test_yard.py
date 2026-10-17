@@ -177,6 +177,34 @@ def test_shape_and_profile_default_to_a_flat_box_and_round_trip() -> None:
         layout_from_document({"revision": 0, "objects": [_zone(shape="capsule")]})
 
 
+def test_pump_shape_is_only_legal_on_a_pump() -> None:
+    """A pump body round-trips on a pump and is rejected anywhere else."""
+    pump = _zone(id="p1", type="pump", name="House", colour="amber", shape="pump")
+    loaded = layout_from_document({"revision": 1, "objects": [pump]})
+    assert loaded.objects[0].shape == "pump"
+    assert loaded.objects[0].profile.kind == "flat"
+    stored = layout_document(loaded)["objects"][0]
+    assert stored["shape"] == "pump"
+    assert "profile" not in stored
+    with pytest.raises(ValueError):
+        layout_from_document({"revision": 0, "objects": [_zone(shape="pump")]})
+    with pytest.raises(ValueError):
+        layout_from_document(
+            {
+                "revision": 0,
+                "objects": [
+                    _zone(
+                        id="p1",
+                        type="pump",
+                        name="House",
+                        shape="pump",
+                        profile={"kind": "fence", "flute": "square"},
+                    )
+                ],
+            }
+        )
+
+
 def test_layout_delete_conflicts_names_schedules_and_save_does_not() -> None:
     """Schedule references are reported beside save, which ignores them."""
     conflicts = layout_delete_conflicts(["z1", "p1"], {"z1": ["morning"]})
