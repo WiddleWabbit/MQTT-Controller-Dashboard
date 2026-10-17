@@ -98,6 +98,9 @@ export function screenAxes(back: Vec3): { right: Vec3; up: Vec3 } {
   return { right, up: cross(unit, right) };
 }
 
+/** Direction from the yard to the home camera. Length is ignored. */
+export const HOME_VIEW_BACK: Vec3 = [1, 1, 1];
+
 /**
  * Screen axes of the home camera.
  *
@@ -106,7 +109,7 @@ export function screenAxes(back: Vec3): { right: Vec3; up: Vec3 } {
  * @returns Unit screen-right and screen-up in world coordinates.
  */
 export function homeScreenAxes(): { right: Vec3; up: Vec3 } {
-  return screenAxes([1, 1, 1]);
+  return screenAxes(HOME_VIEW_BACK);
 }
 
 /**
@@ -123,6 +126,30 @@ export function compassNeedleDegrees(north: number): number {
   const heading = northVector(north);
   const right = dot(heading, axes.right);
   const up = dot(heading, axes.up);
+  const degrees = (Math.atan2(right, up) * 180) / Math.PI;
+  return degrees < 0 ? degrees + 360 : degrees;
+}
+
+/**
+ * Clockwise degrees from screen up to the sun's place on the ground.
+ *
+ * Elevation is ignored, so the result is where the warm sky should sit.
+ * `back` points from the look-at point to the camera, as `screenAxes` expects.
+ *
+ * @param north - Stored heading, degrees clockwise from -Z.
+ * @param azimuth - Degrees clockwise from that north.
+ * @param back - Direction from the target to the camera.
+ * @returns Degrees clockwise from screen up, in 0 up to 360.
+ */
+export function sunScreenDegrees(
+  north: number,
+  azimuth: number,
+  back: readonly [number, number, number],
+): number {
+  const horizontal = sunDirection(north, azimuth, 0);
+  const axes = screenAxes(back);
+  const right = dot(horizontal, axes.right);
+  const up = dot(horizontal, axes.up);
   const degrees = (Math.atan2(right, up) * 180) / Math.PI;
   return degrees < 0 ? degrees + 360 : degrees;
 }

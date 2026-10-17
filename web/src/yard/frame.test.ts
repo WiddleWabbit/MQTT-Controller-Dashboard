@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { compassNeedleDegrees, homeScreenAxes, northVector, rotateNorth, sunDirection } from "./frame";
+import { compassNeedleDegrees, homeScreenAxes, northVector, rotateNorth, sunDirection, sunScreenDegrees } from "./frame";
 
 describe("yard north", () => {
   it("treats 0 as -Z and a clockwise quarter turn as +X", () => {
@@ -46,6 +46,21 @@ describe("home camera compass", () => {
 
   it("leans the default north 60 degrees clockwise of screen up", () => {
     expect(compassNeedleDegrees(0)).toBeCloseTo(60);
+  });
+});
+
+describe("sun on the home view", () => {
+  const home = [1, 1, 1] as const;
+
+  it("puts a due-north sun on the same screen direction as the compass", () => {
+    expect(sunScreenDegrees(0, 0, home)).toBeCloseTo(60);
+    expect(sunScreenDegrees(90, 0, home)).toBeCloseTo(120);
+  });
+
+  it("turns the opposite azimuth half a turn on the screen", () => {
+    const toward = sunScreenDegrees(0, 90, home);
+    const away = sunScreenDegrees(0, 270, home);
+    expect((away - toward + 360) % 360).toBeCloseTo(180);
   });
 });
 

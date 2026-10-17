@@ -27,14 +27,14 @@ describe("applyNudge", () => {
     expect(applyNudge(base, emptyNudge())).toBe(base);
   });
 
-  it("pans against the camera axes and keeps the offset and the frame", () => {
+  it("drags the yard with the pointer and keeps the offset and the frame", () => {
     const base = homePose([]);
+    const axes = screenAxes(subtract(base.position, base.target));
     const right = panByPixels(emptyNudge(), base, 10, 0, 100, 100);
     const movedRight = applyNudge(base, right);
-    const rightDelta = subtract(movedRight.target, base.target);
-    const axes = screenAxes(subtract(base.position, base.target));
-    expect(dot(rightDelta, axes.right)).toBeCloseTo(-10);
-    expect(dot(rightDelta, axes.up)).toBeCloseTo(0);
+    const rightShift = screenShift(subtract(movedRight.target, base.target), axes);
+    expect(rightShift.right).toBeCloseTo(10);
+    expect(rightShift.up).toBeCloseTo(0);
     const kept = subtract(movedRight.position, movedRight.target);
     const original = subtract(base.position, base.target);
     expect(kept[0]).toBeCloseTo(original[0]);
@@ -44,9 +44,9 @@ describe("applyNudge", () => {
 
     const down = panByPixels(emptyNudge(), base, 0, 10, 100, 100);
     const movedDown = applyNudge(base, down);
-    const downDelta = subtract(movedDown.target, base.target);
-    expect(dot(downDelta, axes.up)).toBeCloseTo(-10);
-    expect(dot(downDelta, axes.right)).toBeCloseTo(0);
+    const downShift = screenShift(subtract(movedDown.target, base.target), axes);
+    expect(downShift.up).toBeCloseTo(-10);
+    expect(downShift.right).toBeCloseTo(0);
   });
 
   it("yaws a quarter turn clockwise from above", () => {
@@ -70,14 +70,18 @@ describe("applyNudge", () => {
     expect(elevation(subtract(low.position, low.target))).toBeCloseTo(MIN_CAMERA_ELEVATION);
   });
 
-  it("pans along the axes of a camera that has already yawed", () => {
+  it("follows the pointer on a camera that has already yawed", () => {
     const yawedNudge = { yaw: Math.PI / 2, pitch: 0, pan: [0, 0, 0] as [number, number, number] };
     const yawed = applyNudge(HOME_OFFSET, yawedNudge);
-    const panned = applyNudge(HOME_OFFSET, panByPixels(yawedNudge, yawed, 10, 0, 100, 100));
-    const delta = subtract(panned.target, yawed.target);
     const axes = screenAxes(subtract(yawed.position, yawed.target));
-    expect(dot(delta, axes.right)).toBeCloseTo(-10);
-    expect(dot(delta, axes.up)).toBeCloseTo(0);
+    const across = applyNudge(HOME_OFFSET, panByPixels(yawedNudge, yawed, 10, 0, 100, 100));
+    const acrossShift = screenShift(subtract(across.target, yawed.target), axes);
+    expect(acrossShift.right).toBeCloseTo(10);
+    expect(acrossShift.up).toBeCloseTo(0);
+    const down = applyNudge(HOME_OFFSET, panByPixels(yawedNudge, yawed, 0, 10, 100, 100));
+    const downShift = screenShift(subtract(down.target, yawed.target), axes);
+    expect(downShift.up).toBeCloseTo(-10);
+    expect(downShift.right).toBeCloseTo(0);
   });
 });
 
@@ -115,6 +119,14 @@ function subtract(a: readonly number[], b: readonly number[]): [number, number, 
 
 function dot(a: readonly number[], b: readonly number[]): number {
   return (a[0] ?? 0) * (b[0] ?? 0) + (a[1] ?? 0) * (b[1] ?? 0) + (a[2] ?? 0) * (b[2] ?? 0);
+}
+
+/** Where a fixed yard point moves on screen when the look-at point shifts. */
+function screenShift(
+  targetDelta: readonly number[],
+  axes: { right: readonly number[]; up: readonly number[] },
+): { right: number; up: number } {
+  return { right: -dot(targetDelta, axes.right), up: -dot(targetDelta, axes.up) };
 }
 
 function elevation(offset: readonly number[]): number {

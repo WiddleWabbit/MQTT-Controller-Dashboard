@@ -47,6 +47,11 @@ export function navigationAllowed(editing: boolean, focusId: string | null): boo
 /**
  * Shift the look-at point so the yard follows the pointer.
  *
+ * Pixel X grows to the right, the same way as the camera. Pixel Y grows
+ * downward, against the camera, so only the horizontal drag is negated.
+ * That keeps an up-and-down drag, the receding ground axis, from running
+ * backwards.
+ *
  * @param nudge - Nudge so far.
  * @param pose - Pose whose screen axes the drag uses.
  * @param dxPx - Pointer movement right, in pixels.
@@ -66,7 +71,7 @@ export function panByPixels(
   const scale = frustumHeight / Math.max(viewHeightPx, 1);
   const axes = screenAxes(subtract(pose.position, pose.target));
   const alongRight = -dxPx * scale;
-  const alongUp = -dyPx * scale;
+  const alongUp = dyPx * scale;
   return {
     yaw: nudge.yaw,
     pitch: nudge.pitch,

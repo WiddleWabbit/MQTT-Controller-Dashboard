@@ -1,4 +1,5 @@
-import type { SkyBand } from "./daylight";
+import { skyBand, type SkyBand, type SunSample } from "./daylight";
+import { sunScreenDegrees } from "./frame";
 
 /** Drawn yard styles. The choice is stored in the browser, not on the site. */
 export type YardStyle = "infographic" | "pale";
@@ -56,12 +57,58 @@ export function groundColour(style: YardStyle): string {
 /**
  * CSS background for the field behind the yard.
  *
- * The strings are the mockup gradients for that style and sun band.
+ * Without a sun angle, sunrise and sunset keep the mockup diagonal.
+ * With one, the warm end sits in that screen direction. Day and night
+ * ignore the angle.
  *
  * @param style - Infographic or pale.
  * @param band - Sunrise, day, sunset, or night.
+ * @param sunDegrees - Clockwise degrees from screen up toward the sun, or null.
  * @returns A CSS `background` value.
  */
-export function skyBackground(style: YardStyle, band: SkyBand): string {
-  return SKY[style][band];
+export function skyBackground(style: YardStyle, band: SkyBand, sunDegrees?: number | null): string {
+  const painted = SKY[style][band];
+  if (sunDegrees == null || band === "sun" || band === "night") {
+    return painted;
+  }
+  const travel = band === "sunrise" ? sunDegrees : sunDegrees + 180;
+  return painted.replace("to bottom right", `${formatDegrees(travel)}deg`);
+}
+
+/**
+ * Field background for one view of the yard.
+ *
+ * Sunrise and sunset follow the sun on this camera. Day, night, and a
+ * missing sun keep the fixed sky.
+ *
+ * @param style - Infographic or pale.
+ * @param sun - Elevation and azimuth, or null when coordinates are missing.
+ * @param north - Stored heading, degrees clockwise from -Z.
+ * @param back - Direction from the target to the camera.
+ * @returns A CSS `background` value.
+ */
+export function fieldBackground(
+  style: YardStyle,
+  sun: SunSample | null,
+  north: number,
+  back: readonly [number, number, number],
+): string {
+  const band = skyBand(sun);
+  if (sun === null || band === "sun" || band === "night") {
+    return skyBackground(style, band);
+  }
+  return skyBackground(style, band, sunScreenDegrees(north, sun.azimuth, back));
+}
+
+/**
+ * CSS gradient angle in 0 up to 360, with one decimal when needed.
+ *
+ * @param degrees - Any angle. 360 wraps to 0.
+ * @returns The number text, without a unit.
+ */
+function formatDegrees(degrees: number): string {
+  const wrapped = ((degrees % 360) + 360) % 360;
+  const rounded = Math.round(wrapped * 10) / 10;
+  const shown = rounded >= 360 ? 0 : rounded;
+  return Number.isInteger(shown) ? String(shown) : shown.toFixed(1);
 }

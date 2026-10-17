@@ -6,8 +6,8 @@ import { axisPlaneNormal, dragAlongAxis, rayPlanePoint, resizeFromAxisDrag } fro
 import { dragPosition } from "../editor/edit";
 import type { ReportedChannel } from "../live/types";
 import { activeObjectIds } from "./activity";
-import { skyBackground, type YardStyle } from "./appearance";
-import { LIVE_WEATHER, skyBand } from "./daylight";
+import { fieldBackground, type YardStyle } from "./appearance";
+import { LIVE_WEATHER } from "./daylight";
 import { applyNudge, emptyNudge, navigationAllowed, orbitByPixels, panByPixels } from "./navigate";
 import { blocksFromLayout, frontPose, highlightedObjectIds, homePose, lerpPose } from "./poses";
 import { applyPose, buildYard, pulsePumps } from "./scene";
@@ -49,6 +49,8 @@ export function YardView(props: {
   sun?: { elevation: number; azimuth: number } | null;
   /** Infographic or pale. Omitted means infographic. */
   style?: YardStyle;
+  /** Called with the sky CSS when the sun's place on screen changes. */
+  onField?: (field: string) => void;
   focusId?: string | null;
   selectedId?: string | null;
   onSelect?: (id: string | null) => void;
@@ -107,11 +109,6 @@ export function YardView(props: {
         const blocks = blocksFromLayout(current.layout);
         const fillById = new Map(current.levels.map((level) => [level.object_id, level.fill_fraction]));
         const style = current.style ?? "infographic";
-        // Paint the field on the elements. A custom property does not
-        // repaint the WebGL canvas when the style changes.
-        const field = skyBackground(style, skyBand(current.sun ?? null));
-        host.style.background = field;
-        canvas.style.background = field;
         drawing.setClearColor(0x000000, 0);
         buildYard(scene, {
           blocks,
@@ -133,6 +130,7 @@ export function YardView(props: {
           }
         }
         frameCamera();
+        paintField();
         drawing.render(scene, camera);
       };
       let flight: { from: CameraPose; to: CameraPose; start: number } | null = null;
@@ -208,6 +206,28 @@ export function YardView(props: {
           shown = dest;
         }
       };
+      // The canvas does not repaint when only a custom property changes, so
+      // the field is written on the elements. The warm end follows this camera.
+      let paintedField = "";
+      const paintField = () => {
+        const pose = shown;
+        if (pose === null) {
+          return;
+        }
+        const current = model.current;
+        const field = fieldBackground(current.style ?? "infographic", current.sun ?? null, current.layout.north ?? 0, [
+          pose.position[0] - pose.target[0],
+          pose.position[1] - pose.target[1],
+          pose.position[2] - pose.target[2],
+        ]);
+        if (field === paintedField) {
+          return;
+        }
+        paintedField = field;
+        host.style.background = field;
+        canvas.style.background = field;
+        current.onField?.(field);
+      };
       view.current = { rebuild };
       rebuild();
       observer = new ResizeObserver(() => rebuild());
@@ -219,6 +239,7 @@ export function YardView(props: {
         frame = window.requestAnimationFrame(loop);
         pulsePumps(scene, clock.getElapsedTime());
         frameCamera();
+        paintField();
         drawing.render(scene, camera);
       };
       loop();

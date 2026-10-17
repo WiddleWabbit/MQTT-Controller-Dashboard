@@ -13,8 +13,9 @@ import type { SiteRequest } from "./settings/site";
 import { MenuRail } from "./shell/MenuRail";
 import { ScheduleBar } from "./shell/ScheduleBar";
 import { YardTools } from "./shell/YardTools";
-import { skyBackground, type YardStyle } from "./yard/appearance";
-import { LIVE_WEATHER, skyBand } from "./yard/daylight";
+import { fieldBackground, type YardStyle } from "./yard/appearance";
+import { LIVE_WEATHER } from "./yard/daylight";
+import { HOME_VIEW_BACK } from "./yard/frame";
 import { northClick } from "./yard/north";
 import { ObjectPage } from "./yard/ObjectPage";
 import { editModeAvailable } from "./yard/poses";
@@ -48,6 +49,7 @@ export function App() {
   const [schedules, setSchedules] = useState<ScheduleRow[]>([]);
   const [style, setStyle] = useState<YardStyle>(() => loadYardStyle(browserStore()));
   const [schedulesOpen, setSchedulesOpen] = useState(() => loadScheduleBar(browserStore()));
+  const [posedField, setPosedField] = useState<string | null>(null);
   const sun = useSolarPosition(site.latitude, site.longitude);
 
   useEffect(() => {
@@ -508,6 +510,7 @@ export function App() {
   const shellClass = ["shell", schedulesOpen ? "schedules-open" : "", canEdit && editing ? "editing" : ""]
     .filter((part) => part !== "")
     .join(" ");
+  const homeField = fieldBackground(style, sun, shownLayout?.north ?? layout?.north ?? 0, HOME_VIEW_BACK);
 
   const chooseStyle = (next: YardStyle) => {
     setStyle(next);
@@ -526,7 +529,7 @@ export function App() {
     <div
       className={shellClass}
       data-yard-style={style}
-      style={{ background: skyBackground(style, skyBand(sun)) }}
+      style={{ background: yardReady && posedField !== null ? posedField : homeField }}
     >
       {yardReady && shownLayout !== null ? (
         <YardView
@@ -537,6 +540,7 @@ export function App() {
           editing={canEdit && editing}
           sun={sun}
           style={style}
+          onField={setPosedField}
           focusId={canEdit && editing ? null : focusId}
           selectedId={selectedId}
           onSelect={(id) => {
