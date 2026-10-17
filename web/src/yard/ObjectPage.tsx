@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import type { CommandSender } from "../StatusPage";
 import {
   desiredFor,
@@ -28,7 +29,11 @@ const TITLE: Record<WalkType, string> = {
  * same routes as the hardware page and are omitted until the operator is
  * signed in. A zone command does not start or stop the pump.
  *
+ * A tank opens on its readings. Signed in, the pencil switches to the name,
+ * capacity, and the two raw points. Cancel returns to the readings.
+ *
  * @param props - The object, its link, and the live rows that describe it.
+ * @param props.tankEditing - Open the tank form on the first paint. Stepping to another block returns to the readings.
  * @returns The object card.
  */
 export function ObjectPage(props: {
@@ -40,11 +45,20 @@ export function ObjectPage(props: {
   levels: TankLevelView[];
   cutoff: boolean;
   authenticated: boolean;
+  tankEditing?: boolean;
   onCommand?: CommandSender;
   onStep: (direction: 1 | -1) => void;
   onSave?: (object: SceneObject) => void;
 }) {
   const { object } = props;
+  const [editingTank, setEditingTank] = useState(props.tankEditing === true);
+  const [seenId, setSeenId] = useState(object?.id ?? "");
+  const objectId = object?.id ?? "";
+  if (seenId !== objectId) {
+    setSeenId(objectId);
+    setEditingTank(false);
+  }
+  const canEditTank = object?.type === "tank" && props.authenticated && props.onSave !== undefined;
   return (
     <section className="object-page" aria-label={TITLE[props.type]}>
       <div className="stepper">
@@ -55,11 +69,34 @@ export function ObjectPage(props: {
         <button type="button" aria-label="Next" onClick={() => props.onStep(1)}>
           Next
         </button>
+        {canEditTank ? (
+          <button
+            type="button"
+            className="sheet-pencil"
+            aria-label={editingTank ? "Close edit" : "Edit tank"}
+            aria-pressed={editingTank}
+            onClick={() => setEditingTank((current) => !current)}
+          >
+            <PencilIcon />
+          </button>
+        ) : null}
       </div>
       {object === null ? (
         <p className="meta">No {props.type}s in the yard.</p>
       ) : (
-        <ObjectBody {...props} object={object} />
+        <ObjectBody
+          object={object}
+          binding={props.binding}
+          reported={props.reported}
+          desired={props.desired}
+          levels={props.levels}
+          cutoff={props.cutoff}
+          authenticated={props.authenticated}
+          editingTank={editingTank}
+          onCommand={props.onCommand}
+          onSave={props.onSave}
+          onCloseEdit={() => setEditingTank(false)}
+        />
       )}
     </section>
   );
@@ -73,8 +110,10 @@ function ObjectBody(props: {
   levels: TankLevelView[];
   cutoff: boolean;
   authenticated: boolean;
+  editingTank: boolean;
   onCommand?: CommandSender;
   onSave?: (object: SceneObject) => void;
+  onCloseEdit: () => void;
 }) {
   const { object } = props;
   const channel = reportedFor(object, props.binding, props.reported);
@@ -82,12 +121,22 @@ function ObjectBody(props: {
   const manualHold = held(object, props.binding, props.desired);
   return (
     <div className="inspector">
-      {props.authenticated && props.onSave !== undefined ? (
+      {object.type === "tank" ? (
+        props.editingTank && props.onSave !== undefined ? (
+          <DetailForm
+            object={object}
+            onSave={props.onSave}
+            onCancel={props.onCloseEdit}
+            onDone={props.onCloseEdit}
+          />
+        ) : (
+          <TankReadout object={object} binding={props.binding} levels={props.levels} />
+        )
+      ) : props.authenticated && props.onSave !== undefined ? (
         <DetailForm object={object} onSave={props.onSave} />
       ) : (
-        <Details object={object} levels={props.levels} />
+        <Details object={object} />
       )}
-      {object.type === "tank" ? <LevelLine objectId={object.id} levels={props.levels} /> : null}
       {channel !== undefined ? (
         <p className="meta">
           Reported {channel.payload}
@@ -118,41 +167,67 @@ function ObjectBody(props: {
           onCommand={props.onCommand}
         />
       )}
-      {object.type === "tank" || object.type === "zone" || object.type === "pump" ? (
+      {(object.type === "zone" || object.type === "pump" || (object.type === "tank" && !props.editingTank)) ? (
         <HistoryChart key={object.id} objectId={object.id} />
       ) : null}
     </div>
   );
 }
 
-function Details(props: { object: SceneObject; levels: TankLevelView[] }) {
-  const { object } = props;
+function Details(props: { object: SceneObject }) {
+  return <h3>{props.object.name}</h3>;
+}
+
+/**
+ * Readings for one tank: litres, how full it is, capacity, the raw sample, and the link.
+ *
+ * @param props - The tank, its binding, and the live levels.
+ * @returns The reading block.
+ */
+function TankReadout(props: { object: SceneObject; binding: BindingItem | undefined; levels: TankLevelView[] }) {
+  const level = props.levels.find((item) => item.object_id === props.object.id);
+  const litres = level?.litres ?? null;
+  const capacity = props.object.capacity_litres ?? null;
+  const percent = litres !== null && capacity !== null && capacity > 0 ? Math.round((litres / capacity) * 100) : null;
+  const width = percent === null ? 0 : Math.min(100, Math.max(0, percent));
   return (
     <>
-      <h3>{object.name}</h3>
-      {object.type === "tank" ? (
-        <>
-          <p>Capacity {object.capacity_litres ?? "not set"} L</p>
-          <p>Empty raw {object.raw_empty ?? "not set"}</p>
-          <p>Full raw {object.raw_full ?? "not set"}</p>
-        </>
-      ) : null}
+      <h3>{props.object.name}</h3>
+      <div className="tank-hero">
+        <p className="litres">
+          {digits(litres)} <span>L</span>
+        </p>
+        <p className="pct">{percent === null ? "—" : <>{percent}<span>%</span></>}</p>
+      </div>
+      <div className="tank-bar" aria-hidden="true">
+        <i style={{ width: `${width}%` }} />
+      </div>
+      <dl className="tank-facts">
+        <div>
+          <dt>Capacity</dt>
+          <dd>{digits(capacity)} L</dd>
+        </div>
+        <div>
+          <dt>Raw</dt>
+          <dd>{level?.raw ?? "—"}</dd>
+        </div>
+        <div>
+          <dt>Sensor</dt>
+          <dd>{sensorLabel(props.binding)}</dd>
+        </div>
+      </dl>
+      {level === undefined ? <p className="meta">No reading.</p> : null}
+      {level !== undefined && litres === null ? <p className="meta">Not calibrated.</p> : null}
     </>
   );
 }
 
-function LevelLine(props: { objectId: string; levels: TankLevelView[] }) {
-  const level = props.levels.find((item) => item.object_id === props.objectId);
-  if (level === undefined) {
-    return <p className="meta">No reading.</p>;
-  }
-  if (level.litres === null) {
-    return <p className="meta">Raw {level.raw ?? "missing"}. Not calibrated.</p>;
-  }
-  return <p className="meta">{level.litres} L</p>;
-}
-
-function DetailForm(props: { object: SceneObject; onSave: (object: SceneObject) => void }) {
+function DetailForm(props: {
+  object: SceneObject;
+  onSave: (object: SceneObject) => void;
+  onCancel?: () => void;
+  onDone?: () => void;
+}) {
   const { object } = props;
   const [name, setName] = useState(object.name);
   const [capacity, setCapacity] = useState(text(object.capacity_litres));
@@ -177,6 +252,7 @@ function DetailForm(props: { object: SceneObject; onSave: (object: SceneObject) 
         }
         setError("");
         props.onSave(result.object);
+        props.onDone?.();
       }}
     >
       <label>
@@ -200,8 +276,61 @@ function DetailForm(props: { object: SceneObject; onSave: (object: SceneObject) 
         </>
       ) : null}
       {error !== "" ? <p className="warn">{error}</p> : null}
-      <button type="submit">Save</button>
+      <div className="actions">
+        {props.onCancel !== undefined ? (
+          <button type="button" onClick={props.onCancel}>
+            Cancel
+          </button>
+        ) : null}
+        <button type="submit">Save</button>
+      </div>
     </form>
+  );
+}
+
+/**
+ * Grouped digits, or an em dash when the value is unset.
+ *
+ * @param value - A litre reading or a capacity.
+ * @returns Text for the card.
+ */
+function digits(value: number | null): string {
+  if (value === null) {
+    return "—";
+  }
+  return value.toLocaleString("en-AU");
+}
+
+/**
+ * Hardware line for a tank's sensor.
+ *
+ * @param binding - The tank's link. Undefined when the tank is not linked.
+ * @returns A short label.
+ */
+function sensorLabel(binding: BindingItem | undefined): string {
+  if (binding === undefined) {
+    return "Not linked.";
+  }
+  const slot = binding.slot === null ? "" : ` · slot ${binding.slot}`;
+  const channel = binding.channel === null ? "" : ` · channel ${binding.channel}`;
+  return `${binding.prefix}${slot}${channel}`;
+}
+
+/**
+ * Pencil used to open the tank form.
+ *
+ * @returns The icon.
+ */
+function PencilIcon(): ReactNode {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+      <path
+        d="M11.2 3.4l3.4 3.4L7 14.4 3.2 15l.6-3.8 7.4-7.8z"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
 

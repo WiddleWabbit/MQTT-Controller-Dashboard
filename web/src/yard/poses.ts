@@ -164,6 +164,113 @@ export function frontPose(object: BoxDescriptor): CameraPose {
   };
 }
 
+/** Ground kept in frame around an open tank, in yard units. */
+const TANK_GROUND_MARGIN = 2;
+
+/**
+ * Orthographic close-up of one tank on the home diagonal.
+ *
+ * Pitch stays `asin(1 / sqrt(3))`, so the ground has area and the open
+ * top is visible. The frame covers the tank plus two yard units of ground
+ * on every side.
+ *
+ * @param object - The tank to frame.
+ * @returns Pose aimed below the tank's mid height.
+ */
+export function tankPose(object: BoxDescriptor): CameraPose {
+  const [px, py, pz] = object.position;
+  const [sx, sy, sz] = object.size;
+  const target: [number, number, number] = [px + sx / 2, py + sy * 0.42, pz + sz / 2];
+  const direction = normalize([1, 1, 1]);
+  const distance = Math.max(sx, sy, sz, 1) * 3;
+  const position = add(target, scale(direction, distance));
+  const swapped = object.facing === 90 || object.facing === 270;
+  const halfX = (swapped ? sz : sx) / 2 + TANK_GROUND_MARGIN;
+  const halfZ = (swapped ? sx : sz) / 2 + TANK_GROUND_MARGIN;
+  const corners = boxCorners(px + sx / 2, pz + sz / 2, halfX * 2, halfZ * 2, py, py + sy);
+  const frame = project(position, target, corners);
+  return {
+    position,
+    target,
+    up: [0, 1, 0],
+    zoom: 1 / Math.max(frame[0], frame[1], 1e-6),
+    frame: [frame[0] * 1.08, frame[1] * 1.08],
+  };
+}
+
+/**
+ * Pixel shift that moves a framed subject into the open part of the page.
+ *
+ * Above 700px the card sits on the left: 100px in, and up to 440px wide.
+ * At 700px and below the card sits on the bottom, at most 42 percent of
+ * the height plus 12px. The shift is half of that covered span.
+ *
+ * @param widthPx - Canvas width.
+ * @param heightPx - Canvas height.
+ * @returns Pixels toward screen-right and screen-up. Both are 0 when the size is empty.
+ */
+export function cardShift(widthPx: number, heightPx: number): { rightPx: number; upPx: number } {
+  if (widthPx <= 0 || heightPx <= 0) {
+    return { rightPx: 0, upPx: 0 };
+  }
+  if (widthPx <= 700) {
+    const card = Math.min(heightPx * 0.42 + 12, heightPx * 0.5);
+    return { rightPx: 0, upPx: card / 2 };
+  }
+  const sheetLeft = Math.min(widthPx - 80, 100 + Math.min(440, widthPx - 132));
+  return { rightPx: Math.max(0, sheetLeft) / 2, upPx: 0 };
+}
+
+/**
+ * Move a pose so its previous target sits in the open part of the page.
+ *
+ * The view direction and the frame stay put. The look-at point moves
+ * opposite the shift, which carries the subject the other way on screen.
+ *
+ * @param pose - Pose to shift.
+ * @param widthPx - Canvas width.
+ * @param heightPx - Canvas height.
+ * @returns The shifted pose, or `pose` itself when there is nothing to move.
+ */
+export function shiftAside(pose: CameraPose, widthPx: number, heightPx: number): CameraPose {
+  const shift = cardShift(widthPx, heightPx);
+  if (shift.rightPx === 0 && shift.upPx === 0) {
+    return pose;
+  }
+  const aspect = widthPx / Math.max(heightPx, 1);
+  const halfHeight = Math.max(pose.frame[1], pose.frame[0] / Math.max(aspect, 0.01));
+  const backward = normalize(sub(pose.position, pose.target));
+  const right = normalize(cross([0, 1, 0], backward));
+  const up = cross(backward, right);
+  const delta = add(
+    scale(right, -(2 * halfHeight * aspect) * (shift.rightPx / widthPx)),
+    scale(up, -(2 * halfHeight) * (shift.upPx / heightPx)),
+  );
+  return {
+    ...pose,
+    position: add(pose.position, delta),
+    target: add(pose.target, delta),
+  };
+}
+
+/**
+ * Report whether a world point lies inside a pose's frame.
+ *
+ * @param pose - Camera pose.
+ * @param point - World point.
+ * @returns True when both view axes fall inside the frame.
+ */
+export function poseContains(pose: CameraPose, point: [number, number, number]): boolean {
+  const backward = normalize(sub(pose.position, pose.target));
+  const right = normalize(cross([0, 1, 0], backward));
+  const up = cross(backward, right);
+  const relative = sub(point, pose.target);
+  return (
+    Math.abs(dot(relative, right)) <= pose.frame[0] + 1e-6 &&
+    Math.abs(dot(relative, up)) <= pose.frame[1] + 1e-6
+  );
+}
+
 /**
  * Smoothstep from pose a to pose b.
  *

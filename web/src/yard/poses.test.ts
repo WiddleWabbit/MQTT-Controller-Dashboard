@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 import {
   assignHardware,
   blocksFromLayout,
+  cardShift,
   editModeAvailable,
   frontPose,
   groundSize,
   highlightedObjectIds,
   homePose,
   lerpPose,
+  poseContains,
+  shiftAside,
+  tankPose,
 } from "./poses";
 import type { Facing, YardLayout } from "./types";
 
@@ -110,6 +114,47 @@ describe("frontPose", () => {
   });
 });
 
+describe("tankPose", () => {
+  it("keeps the home diagonal and frames a ring of ground around the tank", () => {
+    const block = blocksFromLayout(layout)[0];
+    if (block === undefined) {
+      throw new Error("missing block");
+    }
+    const pose = tankPose(block);
+    const offset = pose.position.map((value, index) => value - pose.target[index]) as [
+      number,
+      number,
+      number,
+    ];
+    const length = Math.hypot(offset[0], offset[1], offset[2]);
+    const pitch = Math.asin(offset[1] / length) * (180 / Math.PI);
+    const expected = Math.asin(1 / Math.sqrt(3)) * (180 / Math.PI);
+    expect(Math.abs(pitch - expected)).toBeLessThan(0.01);
+    expect(pose.up).toEqual([0, 1, 0]);
+    const [px, py, pz] = block.position;
+    const [sx, , sz] = block.size;
+    expect(poseContains(pose, [px + sx + 1, py, pz + sz / 2])).toBe(true);
+    expect(poseContains(pose, [px + sx / 2, py, pz - 1])).toBe(true);
+    expect(poseContains(pose, [px + 40, py, pz])).toBe(false);
+    expect(frontPose(block).position[1]).toBeCloseTo(frontPose(block).target[1], 5);
+  });
+
+  it("slides the subject into the open area beside a side card, and above a bottom card", () => {
+    const block = blocksFromLayout(layout)[0];
+    if (block === undefined) {
+      throw new Error("missing block");
+    }
+    const pose = tankPose(block);
+    expect(cardShift(1400, 800)).toEqual({ rightPx: 270, upPx: 0 });
+    const wide = shiftAside(pose, 1400, 800);
+    expect(viewAxis(wide, pose.target, "right")).toBeGreaterThan(0);
+    expect(cardShift(600, 900)).toEqual({ rightPx: 0, upPx: 195 });
+    const narrow = shiftAside(pose, 600, 900);
+    expect(viewAxis(narrow, pose.target, "up")).toBeGreaterThan(0);
+    expect(shiftAside(pose, 0, 0)).toBe(pose);
+  });
+});
+
 describe("lerpPose", () => {
   it("returns the endpoints", () => {
     const a = homePose([]);
@@ -197,6 +242,38 @@ describe("assignHardware", () => {
     })).toEqual([]);
   });
 });
+
+/**
+ * Signed distance of a world point from the pose target, on one camera axis.
+ *
+ * @param pose - Camera pose.
+ * @param point - World point.
+ * @param axis - Right or up in view space.
+ * @returns The projection. Positive right is screen-right. Positive up is screen-up.
+ */
+function viewAxis(
+  pose: { position: [number, number, number]; target: [number, number, number] },
+  point: [number, number, number],
+  axis: "right" | "up",
+): number {
+  const backward = pose.position.map((value, index) => value - pose.target[index]) as [
+    number,
+    number,
+    number,
+  ];
+  const length = Math.hypot(backward[0], backward[1], backward[2]);
+  const back: [number, number, number] = [backward[0] / length, backward[1] / length, backward[2] / length];
+  const right: [number, number, number] = [back[2], 0, -back[0]];
+  const rightLength = Math.hypot(right[0], right[1], right[2]);
+  const unitRight: [number, number, number] = [right[0] / rightLength, right[1] / rightLength, right[2] / rightLength];
+  const up: [number, number, number] = [
+    back[1] * unitRight[2] - back[2] * unitRight[1],
+    back[2] * unitRight[0] - back[0] * unitRight[2],
+    back[0] * unitRight[1] - back[1] * unitRight[0],
+  ];
+  const basis = axis === "right" ? unitRight : up;
+  return (point[0] - pose.target[0]) * basis[0] + (point[1] - pose.target[1]) * basis[1] + (point[2] - pose.target[2]) * basis[2];
+}
 
 function homeBox() {
   return blocksFromLayout(layout)[0] ?? {

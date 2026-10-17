@@ -189,7 +189,66 @@ describe("buildYard", () => {
     }
     expect(material.color.getHexString()).toBe(COLOURS.royal.slice(1));
     const tank = scene.getObjectByName("block:tank-main");
-    expect(tank?.children.some((child) => child.name === "fill")).toBe(true);
+    expect(tank?.children.some((child) => child.name === "fill")).toBe(false);
+  });
+
+  it("opens one tank, draws its water, and fades every other block", () => {
+    const scene = new THREE.Scene();
+    const tank = blocks().find((block) => block.id === "tank-main");
+    if (tank === undefined) {
+      throw new Error("tank");
+    }
+    buildYard(scene, {
+      blocks: [...blocks(), { ...tank, id: "tank-other", position: [12, 0, 0] }],
+      fillById: new Map([
+        ["tank-main", 0.5],
+        ["tank-other", 0.8],
+      ]),
+      activeIds: new Set(),
+      highlightedIds: new Set(),
+      selectedId: null,
+      openId: "tank-main",
+    });
+    const open = scene.getObjectByName("block:tank-main");
+    const other = scene.getObjectByName("block:tank-other");
+    const zone = scene.getObjectByName("block:zone-garden");
+    const ground = scene.getObjectByName("ground");
+    const openBody = open?.children.find((child) => child.name === "body");
+    const openFill = open?.children.find((child) => child.name === "fill");
+    const otherBody = other?.children.find((child) => child.name === "body");
+    const zoneBody = zone?.children.find((child) => child.name === "body");
+    if (
+      !(openBody instanceof THREE.Mesh) ||
+      !(openFill instanceof THREE.Mesh) ||
+      !(otherBody instanceof THREE.Mesh) ||
+      !(zoneBody instanceof THREE.Mesh) ||
+      !(ground instanceof THREE.Mesh)
+    ) {
+      throw new Error("open tank");
+    }
+    expect(other?.children.some((child) => child.name === "fill")).toBe(false);
+    expect(hasUpwardCap(openBody.geometry)).toBe(false);
+    expect(hasUpwardCap(otherBody.geometry)).toBe(true);
+    expect(openFill.scale.y).toBeCloseTo(1.26, 5);
+    const openMaterial = openBody.material;
+    const otherMaterial = otherBody.material;
+    const zoneMaterial = zoneBody.material;
+    const groundMaterial = ground.material;
+    if (
+      !(openMaterial instanceof THREE.MeshLambertMaterial) ||
+      !(otherMaterial instanceof THREE.MeshLambertMaterial) ||
+      !(zoneMaterial instanceof THREE.MeshLambertMaterial) ||
+      !(groundMaterial instanceof THREE.MeshLambertMaterial)
+    ) {
+      throw new Error("materials");
+    }
+    expect(openMaterial.opacity).toBe(1);
+    expect(openMaterial.transparent).toBe(false);
+    expect(otherMaterial.opacity).toBeCloseTo(0.28);
+    expect(otherMaterial.transparent).toBe(true);
+    expect(zoneMaterial.opacity).toBeCloseTo(0.28);
+    expect(groundMaterial.opacity).toBe(1);
+    expect(groundMaterial.transparent).toBe(false);
   });
 
   it("draws no fill at fraction 0 and pulses a pump without replacing its material", () => {
@@ -405,11 +464,58 @@ describe("buildYard", () => {
       activeIds: new Set(),
       highlightedIds: new Set(),
       selectedId: null,
+      openId: "tank-main",
     });
     const group = scene.getObjectByName("block:tank-main");
     const body = group?.children.find((child) => child.name === "body");
     const fill = group?.children.find((child) => child.name === "fill");
-    expect(body instanceof THREE.Mesh && body.geometry.type).toBe("CylinderGeometry");
-    expect(fill instanceof THREE.Mesh && fill.geometry.type).toBe("CylinderGeometry");
+    expect(body instanceof THREE.Mesh && body.geometry instanceof THREE.CylinderGeometry).toBe(true);
+    expect(body instanceof THREE.Mesh && body.geometry instanceof THREE.CylinderGeometry && body.geometry.parameters.openEnded).toBe(true);
+    expect(fill instanceof THREE.Mesh && fill.geometry instanceof THREE.CylinderGeometry).toBe(true);
+    expect(fill instanceof THREE.Mesh && fill.geometry instanceof THREE.CylinderGeometry && fill.geometry.parameters.openEnded).toBe(false);
   });
 });
+
+/**
+ * Report whether a mesh has a face on its highest Y, pointing up.
+ *
+ * @param geometry - Body geometry in local space.
+ * @returns True when a top cap is present.
+ */
+function hasUpwardCap(geometry: THREE.BufferGeometry): boolean {
+  const position = geometry.getAttribute("position");
+  const index = geometry.getIndex();
+  let maxY = Number.NEGATIVE_INFINITY;
+  for (let vertex = 0; vertex < position.count; vertex += 1) {
+    maxY = Math.max(maxY, position.getY(vertex));
+  }
+  const capped = (a: number, b: number, c: number): boolean => {
+    const ay = position.getY(a);
+    const by = position.getY(b);
+    const cy = position.getY(c);
+    const edge = (from: number, to: number): [number, number, number] => [
+      position.getX(to) - position.getX(from),
+      position.getY(to) - position.getY(from),
+      position.getZ(to) - position.getZ(from),
+    ];
+    const u = edge(a, b);
+    const v = edge(a, c);
+    const ny = u[2] * v[0] - u[0] * v[2];
+    const high = ay > maxY - 1e-3 && by > maxY - 1e-3 && cy > maxY - 1e-3;
+    return high && ny > 0.5;
+  };
+  if (index === null) {
+    for (let vertex = 0; vertex + 2 < position.count; vertex += 3) {
+      if (capped(vertex, vertex + 1, vertex + 2)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  for (let vertex = 0; vertex + 2 < index.count; vertex += 3) {
+    if (capped(index.getX(vertex), index.getX(vertex + 1), index.getX(vertex + 2))) {
+      return true;
+    }
+  }
+  return false;
+}

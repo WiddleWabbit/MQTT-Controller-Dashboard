@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Watering dashboard — tank page draft</title>
+  <style>
+    :root {
+      color: #1c1f26;
+      font-family: "Segoe UI", sans-serif;
+      line-height: 1.4;
+      --ink: #1b1d22;
+      --muted: #8b909a;
+      --line: #e6e8ee;
+      --blue: #2f59ff;
+      --warn: #d64545;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #121418;
+    }
+
+    button, input { font: inherit; color: inherit; }
+
+    .picker {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 10px;
+      padding: 8px 16px;
+      color: #eceff4;
+      background: #121418;
+    }
+
+    .picker p { margin: 0; font-size: 13px; flex: 1; min-width: 280px; }
+    .picker p span, .picker a { color: #9aa3b2; }
+    .picker a:hover { color: #eceff4; }
+
+    .picker nav {
+      display: flex;
+      gap: 6px;
+    }
+
+    .picker nav + nav {
+      padding-left: 8px;
+      border-left: 1px solid #2c313a;
+    }
+
+    .picker button {
+      border: 0;
+      border-radius: 999px;
+      padding: 6px 10px;
+      background: #2a2e36;
+      color: #eceff4;
+      cursor: pointer;
+    }
+
+    .picker button[aria-pressed="true"] {
+      background: #f4f6f8;
+      color: #121418;
+    }
+
+    .stage { height: calc(100% - 52px); min-height: 640px; }
+
+    .sample {
+      height: 100%;
+      min-width: 1180px;
+      position: relative;
+      overflow: hidden;
+      color: var(--ink);
+      background: linear-gradient(180deg, #1aa4e2 0%, #2d84d2 48%, #5564c6 100%);
+    }
+
+    .sample[data-look="pale"] { background: #d5d8dc; }
+
+    .yard {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .rail {
+      position: absolute;
+      z-index: 3;
+      top: 16px;
+      left: 16px;
+      bottom: 16px;
+      width: 68px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 12px 10px;
+      background: #fff;
+      border-radius: 22px;
+      box-shadow: 0 16px 40px rgba(22, 24, 40, 0.08);
+    }
+
+    .rail .mark {
+      display: grid;
+      place-items: center;
+      width: 48px;
+      height: 44px;
+      color: var(--ink);
+    }
+
+    .rail button {
+      display: grid;
+      place-items: center;
+      width: 48px;
+      height: 44px;
+      padding: 0;
+      border: 0;
+      border-radius: 14px;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .rail button[aria-current="page"] {
+      background: var(--ink);
+      color: #fff;
+    }
+
+    .rail button:disabled {
+      opacity: 1;
+      color: inherit;
+      cursor: default;
+    }
+
+    .rail .spacer { margin-top: auto; }
+
+    .rail .broker {
+      display: grid;
+      place-items: center;
+      height: 28px;
+    }
+
+    .rail .broker i {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #178a4c;
+    }
+
+    .yard-tools {
+      position: absolute;
+      z-index: 4;
+      top: 16px;
+      right: 16px;
+      display: flex;
+      gap: 8px;
+    }
+
+    .sample[data-mode="yard-edit"] .yard-tools { right: 332px; }
+
+    .yard-tools button,
+    .sheet-pencil {
+      display: grid;
+      place-items: center;
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      border: 0;
+      border-radius: 12px;
+      background: #fff;
+      box-shadow: 0 8px 20px rgba(22, 24, 40, 0.08);
+      cursor: pointer;
+    }
+
+    .yard-tools button[aria-pressed="true"],
+    .sheet-pencil[aria-pressed="true"] {
+      background: var(--blue);
+      color: #fff;
+    }
+
+    .sheet, .editor {
+      position: absolute;
+      z-index: 3;
+      top: 16px;
+      bottom: 16px;
+      overflow: auto;
+      border-radius: 22px;
+      background: rgba(255, 255, 255, 0.86);
+      box-shadow: 0 16px 40px rgba(22, 24, 40, 0.08);
+    }
+
+    .sheet {
+      left: 100px;
+      width: min(440px, calc(100vw - 132px));
+      padding: 18px 16px 28px;
+    }
+
+    .sample[data-mode="yard"] .sheet,
+    .sample[data-mode="yard-edit"] .sheet { display: none; }
+
+    .editor {
+      right: 16px;
+      width: 300px;
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      padding: 18px 14px;
+    }
+
+    .sample[data-mode="yard-edit"] .editor { display: flex; }
+
+    .stepper {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .stepper h2 {
+      flex: 1;
+      margin: 0;
+      text-align: center;
+      font-size: 1.1rem;
+      font-weight: 650;
+    }
+
+    .stepper button, .actions button, .ranges button, .editor button {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 8px 12px;
+      background: #fff;
+      cursor: pointer;
+    }
+
+    h3 {
+      margin: 14px 0 0;
+      font-size: 1.35rem;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+    }
+
+    .hero {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    .litres {
+      margin: 0;
+      font-size: 2.4rem;
+      font-weight: 650;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .litres span, .pct span { font-size: 1rem; font-weight: 600; color: var(--muted); }
+
+    .pct {
+      margin: 0;
+      font-size: 1.6rem;
+      font-weight: 650;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .bar {
+      margin-top: 10px;
+      height: 8px;
+      border-radius: 999px;
+      background: #e7edf5;
+      overflow: hidden;
+    }
+
+    .bar i {
+      display: block;
+      height: 100%;
+      border-radius: inherit;
+      background: #7ea3cc;
+    }
+
+    .facts {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin: 16px 0 0;
+      font-size: 14px;
+    }
+
+    .facts div {
+      display: grid;
+      grid-template-columns: 7.5rem 1fr;
+      gap: 12px;
+      align-items: baseline;
+    }
+
+    .facts dt { color: var(--muted); }
+    .facts dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
+
+    .history { margin-top: 22px; }
+    .history h3 { margin: 0 0 10px; font-size: 1rem; }
+
+    .ranges { display: flex; flex-wrap: wrap; gap: 8px; }
+
+    .ranges button[aria-pressed="true"] {
+      background: var(--blue);
+      color: #fff;
+      border-color: var(--blue);
+    }
+
+    .chart { width: 100%; height: 148px; margin-top: 12px; display: block; }
+
+    form { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    input {
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fff;
+    }
+
+    .actions { display: flex; gap: 8px; }
+    .actions .save, .editor .done {
+      background: var(--ink);
+      color: #fff;
+      border-color: var(--ink);
+    }
+
+    .warn { margin: 0; color: var(--warn); font-size: 14px; }
+    .editor p { margin: 0; color: var(--muted); font-size: 14px; }
+    .editor h2 { margin: 0; font-size: 1.1rem; }
+  </style>
+</head>
+<body>
+  <header class="picker">
+    <p>Tank page draft. <span id="blurb"></span></p>
+    <a href="yard-menu.html">Menu sample</a>
+    <nav aria-label="Page">
+      <button type="button" data-mode="yard">Yard</button>
+      <button type="button" data-mode="yard-edit">Editing yard</button>
+      <button type="button" data-mode="tank" aria-pressed="true">Tank</button>
+      <button type="button" data-mode="tank-edit">Editing tank</button>
+    </nav>
+    <nav aria-label="Style">
+      <button type="button" data-look="infographic" aria-pressed="true">Infographic</button>
+      <button type="button" data-look="pale">Pale</button>
+    </nav>
+    <nav aria-label="Account">
+      <button type="button" data-auth="in" aria-pressed="true">Signed in</button>
+      <button type="button" data-auth="out">Signed out</button>
+    </nav>
+  </header>
+  <main class="stage">
+    <section class="sample" id="sample" data-look="infographic" data-mode="tank" data-auth="in">
+      <svg class="yard" id="yard" xmlns="http://www.w3.org/2000/svg"></svg>
+      <aside class="rail" aria-label="Watering">
+        <div class="mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M9 2.2l6 3.2v7.2L9 15.8 3 12.6V5.4L9 2.2z" stroke="currentColor" stroke-width="1.6"/></svg>
+        </div>
+        <button type="button" id="nav-yard" aria-label="Yard">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M3 12.5l6-8 6 8" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M5 12.5V15h8v-2.5" stroke="currentColor" stroke-width="1.6"/></svg>
+        </button>
+        <button type="button" id="nav-tank" aria-label="Tanks" aria-current="page">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="4" y="3" width="10" height="12" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M4 9h10" stroke="currentColor" stroke-width="1.6"/></svg>
+        </button>
+        <button type="button" aria-label="Zones" disabled>
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="3" y="3" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="10" y="3" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="10" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="10" y="10" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/></svg>
+        </button>
+        <button type="button" aria-label="Pumps" disabled>
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><circle cx="9" cy="9" r="3" stroke="currentColor" stroke-width="1.6"/><path d="M9 2.5v2.2M9 13.3v2.2M2.5 9h2.2M13.3 9h2.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+        <div class="spacer"></div>
+        <button type="button" aria-label="Account" disabled>
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><circle cx="9" cy="6.2" r="2.2" stroke="currentColor" stroke-width="1.6"/><path d="M4.2 14.2c.8-2.2 2.5-3.3 4.8-3.3s4 .1 4.8 3.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+        <p class="broker" title="Broker connected"><i></i></p>
+      </aside>
+      <div class="yard-tools" id="tools"></div>
+      <section class="sheet" id="sheet" aria-label="Tanks"></section>
+      <aside class="editor" id="editor">
+        <h2>Edit yard</h2>
+        <p>Place, appearance, and link stay in this card.</p>
+        <button type="button" class="done" id="yard-done">Done</button>
+      </aside>
+    </section>
+  </main>
+  <script>
+    const NS = "http://www.w3.org/2000/svg";
+    const GROUND = 0.34;
+
+    /** Blocks other than the two tanks. Tanks are stored separately so their levels can change. */
+    const scenery = [
+      { id: "shed", x: 0.6, z: 0.6, w: 2.2, d: 1.8, h: 1.15 },
+      { id: "path", x: 0.5, z: 4.0, w: 11.4, d: 1.05, h: 0.12 },
+      { id: "lawn", x: 0.6, z: 5.4, w: 5.4, d: 3.8, h: 0.38 },
+      { id: "bed", x: 6.4, z: 5.4, w: 4.2, d: 3.8, h: 0.32 },
+      { id: "pump", x: 11.0, z: 3.7, w: 1.25, d: 1.25, h: 0.95 }
+    ];
+
+    const tanks = [
+      {
+        id: "house",
+        name: "House tank",
+        x: 3.4, z: 0.45, w: 3.2, d: 3.0, h: 2.7,
+        litres: 8400,
+        capacity: 12000,
+        raw: 612,
+        rawEmpty: 400,
+        rawFull: 800,
+        sensor: "watering · slot 1 · channel 2"
+      },
+      {
+        id: "rain",
+        name: "Rain tank",
+        x: 7.7, z: 0.7, w: 2.35, d: 2.35, h: 2.15,
+        litres: 1200,
+        capacity: 5000,
+        raw: 496,
+        rawEmpty: 380,
+        rawFull: 790,
+        sensor: "watering · slot 1 · channel 3"
+      }
+    ];
+
+    const history = {
+      house: {
+        "24h": [0.78, 0.77, 0.75, 0.74, 0.72, 0.71, 0.7],
+        "7d": [0.58, 0.66, 0.84, 0.8, 0.76, 0.73, 0.7],
+        "30d": [0.42, 0.55, 0.92, 0.86, 0.64, 0.68, 0.7],
+        "1y": [0.28, 0.9, 0.48, 0.4, 0.96, 0.62, 0.7]
+      },
+      rain: {
+        "24h": [0.3, 0.29, 0.28, 0.27, 0.26, 0.25, 0.24],
+        "7d": [0.46, 0.4, 0.22, 0.2, 0.18, 0.22, 0.24],
+        "30d": [0.7, 0.62, 0.3, 0.18, 0.16, 0.2, 0.24],
+        "1y": [0.15, 0.8, 0.35, 0.22, 0.88, 0.4, 0.24]
+      }
+    };
+
+    const ranges = [
+      ["24h", "24 hours"],
+      ["7d", "7 days"],
+      ["30d", "30 days"],
+      ["1y", "1 year"]
+    ];
+
+    const blurbs = {
+      yard: "Yard page. The edit pencil is here. The compass stays hidden, and neither tank shows water.",
+      "yard-edit": "Editing the yard. The compass is shown, and the edit pencil is hidden.",
+      tank: "Viewing one tank. Water is drawn only in this tank. The other blocks fade, and the ground stays in frame.",
+      "tank-edit": "Editing this tank. Name, capacity, and the two raw calibration points. The level and history stay on the view."
+    };
+
+    const looks = {
+      infographic: {
+        ground: ["#fbfcfe", "#e6eef6", "#d9e3ee"],
+        block: ["#ffffff", "#f3f6f9", "#e6edf3"],
+        lawn: ["#f7fbfe", "#e7f0f7", "#dbe6f0"],
+        water: ["#d7e7f8", "#8fb0d6", "#7ea3cc"]
+      },
+      pale: {
+        ground: ["#e7eef2", "#d5e0e8", "#c9d5df"],
+        block: ["#e4edf2", "#d3dfe7", "#c5d3dd"],
+        lawn: ["#dce8ef", "#c9d7e1", "#bccad4"],
+        water: ["#d5e4f4", "#8eafd2", "#7b9fc6"]
+      }
+    };
+
+    const params = new URLSearchParams(location.search);
+    let mode = ["yard", "yard-edit", "tank", "tank-edit"].includes(params.get("mode")) ? params.get("mode") : "tank";
+    let look = params.get("look") === "pale" ? "pale" : "infographic";
+    let auth = params.get("auth") !== "out";
+    let index = params.get("tank") === "1" ? 1 : 0;
+    let span = "24h";
+
+    const sample = document.getElementById("sample");
+    const yard = document.getElementById("yard");
+    const tools = document.getElementById("tools");
+    const sheet = document.getElementById("sheet");
+    const blurb = document.getElementById("blurb");
+
+    /**
+     * Project a yard point into the fixed isometric used on the yard page.
+     *
+     * @param {number} x - Easting.
+     * @param {number} y - Height.
+     * @param {number} z - Southing.
+     * @param {number[]} origin - Screen origin.
+     * @param {number} scale - Pixels per yard unit.
+     * @returns {number[]} Screen point.
+     */
+    function project(x, y, z, origin, scale) {
+      const c = Math.cos(Math.PI / 6);
+      const s = Math.sin(Math.PI / 6);
+      return [
+        origin[0] + (x - z) * c * scale,
+        origin[1] + (x + z) * s * scale - y * scale * 0.92
+      ];
+    }
+
+    /**
+     * @param {number[][]} points - Screen corners.
+     * @returns {string} SVG points attribute.
+     */
+    function pointList(points) {
+      return points.map((point) => point[0].toFixed(1) + "," + point[1].toFixed(1)).join(" ");
+    }
+
+    /**
+     * @param {SVGElement} parent - Parent node.
+     * @param {number[][]} points - Screen corners.
+     * @param {string} fill - Fill colour.
+     * @param {string} [stroke] - Stroke colour.
+     * @returns {SVGPolygonElement} The polygon.
+     */
+    function polygon(parent, points, fill, stroke) {
+      const node = document.createElementNS(NS, "polygon");
+      node.setAttribute("points", pointList(points));
+      node.setAttribute("fill", fill);
+      if (stroke) {
+        node.setAttribute("stroke", stroke);
+        node.setAttribute("stroke-width", "1.4");
+        node.setAttribute("stroke-linejoin", "round");
+      }
+      parent.appendChild(node);
+      return node;
+    }
+
+    /**
+     * @param {number} x - West edge.
+     * @param {number} z - North edge.
+     * @param {number} w - Width.
+     * @param {number} d - Depth.
+     * @param {number} y - Height.
+     * @param {number[]} origin - Screen origin.
+     * @param {number} scale - Pixels per yard unit.
+     * @returns {number[][]} Top corners.
+     */
+    function topQuad(x, z, w, d, y, origin, scale) {
+      return [
+        project(x, y, z, origin, scale),
+        project(x + w, y, z, origin, scale),
+        project(x + w, y, z + d, origin, scale),
+        project(x, y, z + d, origin, scale)
+      ];
+    }
+
+    /**
+     * Draw the three visible faces of a solid box.
+     *
+     * @param {SVGElement} parent - Parent node.
+     * @param {object} box - Position and size. `base` is the bottom.
+     * @param {string[]} tone - Top, south, and east colours.
+     * @param {number[]} origin - Screen origin.
+     * @param {number} scale - Pixels per yard unit.
+     * @returns {void}
+     */
+    function drawBox(parent, box, tone, origin, scale) {
+      const y0 = box.base;
+      const y1 = y0 + box.h;
+      const south = [
+        project(box.x, y0, box.z + box.d, origin, scale),
+        project(box.x + box.w, y0, box.z + box.d, origin, scale),
+        project(box.x + box.w, y1, box.z + box.d, origin, scale),
+        project(box.x, y1, box.z + box.d, origin, scale)
+      ];
+      const east = [
+        project(box.x + box.w, y0, box.z, origin, scale),
+        project(box.x + box.w, y0, box.z + box.d, origin, scale),
+        project(box.x + box.w, y1, box.z + box.d, origin, scale),
+        project(box.x + box.w, y1, box.z, origin, scale)
+      ];
+      polygon(parent, south, tone[1]);
+      polygon(parent, east, tone[2]);
+      polygon(parent, topQuad(box.x, box.z, box.w, box.d, y1, origin, scale), tone[0]);
+    }
+
+    /**
+     * Soft shadow on the ground, from the block footprint.
+     *
+     * @param {SVGElement} parent - Parent node.
+     * @param {object} box - Block footprint.
+     * @param {number[]} origin - Screen origin.
+     * @param {number} scale - Pixels per yard unit.
+     * @returns {void}
+     */
+    function drawShadow(parent, box, origin, scale) {
+      const footprint = topQuad(box.x, box.z, box.w, box.d, GROUND, origin, scale);
+      const shifted = footprint.map((point) => [point[0] + 16, point[1] + 10]);
+      const node = polygon(parent, shifted, "rgba(28, 40, 64, 0.16)");
+      node.setAttribute("filter", "url(#soft)");
+    }
+
+    /**
+     * South face of a box between two heights.
+     *
+     * @param {object} box - Footprint.
+     * @param {number} y0 - Bottom.
+     * @param {number} y1 - Top.
+     * @param {number[]} origin - Screen origin.
+     * @param {number} scale - Pixels per yard unit.
+     * @returns {number[][]} Screen corners.
+     */
+    function faceSouth(box, y0, y1, origin, scale) {
+      return [
+        project(box.x, y0, box.z + box.d, origin, scale),
+        project(box.x + box.w, y0, box.z + box.d, origin, scale),
+        project(box.x + box.w, y1, box.z + box.d, origin, scale),
+        project(box.x, y1, box.z + box.d, origin, scale)
+      ];
+    }
+
+    /**
+     * East face of a box between two heights.
+     *
+     * @param {object} box - Footprint.
+     * @param {number} y0 - Bottom.
+     * @param {number} y1 - Top.
+     * @param {number[]} origin - Screen origin.
+     * @param {number} scale - Pixels per yard unit.
+     * @returns {number[][]} Screen corners.
+     */
+    function faceEast(box, y0, y1, origin, scale) {
+      return [
+        project(box.x + box.w, y0, box.z, origin, scale),
+        project(box.x + box.w, y0, box.z + box.d, origin, scale),
+        project(box.x + box.w, y1, box.z + box.d, origin, scale),
+        project(box.x + box.w, y1, box.z, origin, scale)
+      ];
+    }
+
+    /**
+     * Open tank. Walls stay pale, and the water is drawn up the faces and across the open top.
+     *
+     * The upper walls are painted again after the water surface so the near lip
+     * stays in front of the water.
+     *
+     * @param {SVGElement} parent - Parent node.
+     * @param {object} tank - Tank block.
+     * @param {number} fraction - Fill from 0 to 1.
+     * @param {object} palette - Colours for this look.
+     * @param {number[]} origin - Screen origin.
+     * @param {number} scale - Pixels per yard unit.
+     * @returns {void}
+     */
+    function drawOpenTank(parent, tank, fraction, palette, origin, scale) {
+      const shell = { x: tank.x, z: tank.z, w: tank.w, d: tank.d };
+      const y0 = GROUND;
+      const y1 = GROUND + tank.h;
+      drawShadow(parent, shell, origin, scale);
+      polygon(parent, faceSouth(shell, y0, y1, origin, scale), palette.block[1]);
+      polygon(parent, faceEast(shell, y0, y1, origin, scale), palette.block[2]);
+      const clamped = Math.max(0, Math.min(1, fraction));
+      const lip = 0.16;
+      const inner = {
+        x: tank.x + lip,
+        z: tank.z + lip,
+        w: tank.w - lip * 2,
+        d: tank.d - lip * 2
+      };
+      polygon(parent, topQuad(inner.x, inner.z, inner.w, inner.d, y0 + 0.05, origin, scale), palette.block[2]);
+      if (clamped > 0) {
+        const yw = y0 + Math.max(tank.h * clamped, 0.1);
+        const band = { x: tank.x + 0.08, z: tank.z + 0.08, w: tank.w - 0.16, d: tank.d - 0.16 };
+        polygon(parent, faceSouth(band, y0 + 0.05, yw, origin, scale), palette.water[1]);
+        polygon(parent, faceEast(band, y0 + 0.05, yw, origin, scale), palette.water[2]);
+        polygon(parent, topQuad(inner.x, inner.z, inner.w, inner.d, yw, origin, scale), palette.water[0]);
+        if (y1 - yw > 0.05) {
+          polygon(parent, faceSouth(shell, yw, y1, origin, scale), palette.block[1]);
+          polygon(parent, faceEast(shell, yw, y1, origin, scale), palette.block[2]);
+        }
+      }
+      polygon(parent, topQuad(shell.x, shell.z, shell.w, shell.d, y1, origin, scale), "none", "#b7c6d4");
+    }
+
+    /**
+     * @param {object} tank - Tank being viewed.
+     * @returns {number} Litres divided by capacity, clamped when capacity is set.
+     */
+    function fractionOf(tank) {
+      if (!tank.capacity) return 0;
+      return Math.max(0, Math.min(1, tank.litres / tank.capacity));
+    }
+
+    /**
+     * Choose scale and origin so the subject sits in the open part of the page.
+     *
+     * The tank view stays on the same isometric, pulled in and still high
+     * enough that the ground plane has area. A straight-on front face hides it.
+     *
+     * @param {number} width - Stage width.
+     * @param {number} height - Stage height.
+     * @returns {{scale: number, origin: number[]}} Frame for `project`.
+     */
+    function frameFor(width, height) {
+      const viewing = mode === "tank" || mode === "tank-edit";
+      const tank = tanks[index];
+      const scale = viewing
+        ? Math.max(64, Math.min(104, (width - 620) * 0.11))
+        : Math.max(34, Math.min(48, width * 0.032));
+      const focus = viewing
+        ? [tank.x + tank.w / 2, GROUND + tank.h * 0.42, tank.z + tank.d / 2]
+        : [6.2, 0.5, 4.8];
+      const raw = project(focus[0], focus[1], focus[2], [0, 0], scale);
+      const left = viewing ? Math.min(width - 80, 100 + Math.min(440, width - 132)) : 0;
+      const targetX = viewing ? left + (width - left) * 0.5 : width * 0.52;
+      const targetY = height * (viewing ? 0.5 : 0.58);
+      return { scale: scale, origin: [targetX - raw[0], targetY - raw[1]] };
+    }
+
+    /**
+     * Paint the yard for the current page.
+     *
+     * On a tank page only that tank is open and filled. Everything else is
+     * faded. The yard page draws every tank as a closed block.
+     *
+     * @returns {void}
+     */
+    function paintScene() {
+      const width = sample.clientWidth;
+      const height = sample.clientHeight;
+      const frame = frameFor(width, height);
+      const palette = looks[look];
+      const viewing = mode === "tank" || mode === "tank-edit";
+      yard.setAttribute("viewBox", "0 0 " + width + " " + height);
+      yard.replaceChildren();
+      const defs = document.createElementNS(NS, "defs");
+      const filter = document.createElementNS(NS, "filter");
+      filter.setAttribute("id", "soft");
+      filter.setAttribute("x", "-40%");
+      filter.setAttribute("y", "-40%");
+      filter.setAttribute("width", "180%");
+      filter.setAttribute("height", "180%");
+      const blur = document.createElementNS(NS, "feGaussianBlur");
+      blur.setAttribute("stdDeviation", "5");
+      filter.appendChild(blur);
+      defs.appendChild(filter);
+      yard.appendChild(defs);
+
+      const ground = { x: -2.2, z: -2.2, w: 17.2, d: 13.4, h: GROUND, base: 0 };
+      drawBox(yard, ground, palette.ground, frame.origin, frame.scale);
+
+      const faded = document.createElementNS(NS, "g");
+      faded.setAttribute("opacity", viewing ? "0.28" : "1");
+      yard.appendChild(faded);
+      const focus = tanks[index];
+      const blocks = scenery.concat(tanks.map((tank) => ({
+        id: tank.id,
+        x: tank.x,
+        z: tank.z,
+        w: tank.w,
+        d: tank.d,
+        h: tank.h
+      })));
+      blocks.sort((a, b) => (a.x + a.z) - (b.x + b.z));
+      blocks.forEach((block) => {
+        const open = viewing && block.id === focus.id;
+        const parent = open ? yard : faded;
+        if (open) {
+          drawOpenTank(parent, focus, fractionOf(focus), palette, frame.origin, frame.scale);
+          return;
+        }
+        const tone = block.id === "lawn" || block.id === "bed" ? palette.lawn : palette.block;
+        const box = { x: block.x, z: block.z, w: block.w, d: block.d, h: block.h, base: GROUND };
+        drawShadow(parent, box, frame.origin, frame.scale);
+        drawBox(parent, box, tone, frame.origin, frame.scale);
+      });
+    }
+
+    /**
+     * @param {number} value - A litre or raw reading.
+     * @returns {string} Grouped digits, or an em dash when unset.
+     */
+    function digits(value) {
+      return value === null || value === undefined || value === "" ? "—" : Number(value).toLocaleString("en-AU");
+    }
+
+    /**
+     * @param {number[]} values - Fill fractions across the selected span.
+     * @returns {string} Area chart markup.
+     */
+    function chartMarkup(values) {
+      const width = 360;
+      const height = 120;
+      const pad = 8;
+      const step = (width - pad * 2) / (values.length - 1);
+      const yOf = (value) => pad + (1 - value) * (height - pad * 2);
+      const coords = values.map((value, i) => (pad + i * step).toFixed(1) + "," + yOf(value).toFixed(1));
+      const line = coords.join(" ");
+      const area = pad + "," + (height - pad) + " " + line + " " + coords[coords.length - 1].split(",")[0] + "," + (height - pad);
+      const guides = [0, 0.5, 1].map((value) => {
+        const y = yOf(value).toFixed(1);
+        return '<line x1="' + pad + '" y1="' + y + '" x2="' + (width - pad) + '" y2="' + y + '" stroke="#e6e8ee" stroke-width="1"></line>';
+      }).join("");
+      return '<svg class="chart" viewBox="0 0 ' + width + " " + height + '" aria-hidden="true">' +
+        '<polygon points="' + area + '" fill="#d7e7f8"></polygon>' +
+        guides +
+        '<polyline points="' + line + '" fill="none" stroke="#6f97c4" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"></polyline>' +
+        "</svg>";
+    }
+
+    /**
+     * Pencil shared by the yard tools and the tank window.
+     *
+     * @returns {string} Icon markup.
+     */
+    function pencil() {
+      return '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M11.2 3.4l3.4 3.4L7 14.4 3.2 15l.6-3.8 7.4-7.8z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+    }
+
+    /**
+     * Top-right tools for this page.
+     *
+     * The compass exists only while the yard editor is open. The yard
+     * pencil exists only on the yard page, and only when signed in.
+     *
+     * @returns {void}
+     */
+    function paintTools() {
+      const compass = mode === "yard-edit"
+        ? '<button type="button" class="compass" aria-label="North"><svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true" style="transform:rotate(150deg)"><circle cx="16" cy="16" r="12" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M16 5.2 L17.5 16 L16 14.2 L14.5 16 Z" fill="currentColor"/><path d="M16 26.6 L15.2 18.2 L16.8 18.2 Z" fill="currentColor" opacity="0.4"/></svg></button>'
+        : "";
+      const clock = '<button type="button" aria-label="Schedules"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.6"/><path d="M9 6v3.2L11.2 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>';
+      const edit = mode === "yard" && auth
+        ? '<button type="button" id="edit-yard" aria-label="Edit yard">' + pencil() + "</button>"
+        : "";
+      tools.innerHTML = compass + clock + edit;
+      const editButton = document.getElementById("edit-yard");
+      if (editButton) editButton.addEventListener("click", () => setMode("yard-edit"));
+    }
+
+    /**
+     * The tank window: readings on the view, calibration on the edit.
+     *
+     * @returns {void}
+     */
+    function paintSheet() {
+      const viewing = mode === "tank" || mode === "tank-edit";
+      if (!viewing) {
+        sheet.innerHTML = "";
+        return;
+      }
+      const tank = tanks[index];
+      const editing = mode === "tank-edit";
+      const percent = tank.capacity ? Math.round(fractionOf(tank) * 100) : null;
+      const pencilButton = auth
+        ? '<button type="button" class="sheet-pencil" id="edit-tank" aria-label="' + (editing ? "Close edit" : "Edit tank") + '" aria-pressed="' + editing + '">' + pencil() + "</button>"
+        : "";
+      const head = '<div class="stepper"><button type="button" id="prev">Previous</button><h2>Tanks</h2><button type="button" id="next">Next</button>' + pencilButton + "</div>";
+      if (editing) {
+        sheet.innerHTML = head +
+          "<h3>Edit " + escapeText(tank.name) + "</h3>" +
+          '<form id="tank-form">' +
+          '<label>Name <input name="name" aria-label="Name" value="' + escapeAttr(tank.name) + '"></label>' +
+          '<label>Capacity <input name="capacity" aria-label="Capacity" inputmode="decimal" value="' + escapeAttr(tank.capacity ?? "") + '"></label>' +
+          '<label>Empty raw <input name="rawEmpty" aria-label="Empty raw" value="' + escapeAttr(tank.rawEmpty ?? "") + '"></label>' +
+          '<label>Full raw <input name="rawFull" aria-label="Full raw" value="' + escapeAttr(tank.rawFull ?? "") + '"></label>' +
+          '<p class="warn" id="form-error" hidden></p>' +
+          '<div class="actions"><button type="button" id="cancel">Cancel</button><button type="submit" class="save">Save</button></div>' +
+          "</form>";
+      } else {
+        const series = history[tank.id][span];
+        const rangeButtons = ranges.map(([id, label]) =>
+          '<button type="button" data-span="' + id + '" aria-pressed="' + (id === span) + '">' + label + "</button>"
+        ).join("");
+        sheet.innerHTML = head +
+          "<h3>" + escapeText(tank.name) + "</h3>" +
+          '<div class="hero"><p class="litres">' + digits(tank.litres) + " <span>L</span></p><p class=\"pct\">" +
+          (percent === null ? "—" : percent + "<span>%</span>") + "</p></div>" +
+          '<div class="bar" aria-hidden="true"><i style="width:' + (percent === null ? 0 : percent) + '%"></i></div>' +
+          '<dl class="facts">' +
+          "<div><dt>Capacity</dt><dd>" + digits(tank.capacity) + " L</dd></div>" +
+          "<div><dt>Raw</dt><dd>" + digits(tank.raw) + "</dd></div>" +
+          "<div><dt>Sensor</dt><dd>" + escapeText(tank.sensor) + "</dd></div>" +
+          "</dl>" +
+          '<section class="history"><h3>History</h3><div class="ranges">' + rangeButtons + "</div>" +
+          chartMarkup(series) + "</section>";
+      }
+      document.getElementById("prev").addEventListener("click", () => step(-1));
+      document.getElementById("next").addEventListener("click", () => step(1));
+      const editButton = document.getElementById("edit-tank");
+      if (editButton) {
+        editButton.addEventListener("click", () => setMode(editing ? "tank" : "tank-edit"));
+      }
+      if (!editing) {
+        sheet.querySelectorAll("[data-span]").forEach((button) => {
+          button.addEventListener("click", () => {
+            span = button.getAttribute("data-span");
+            paintSheet();
+          });
+        });
+        return;
+      }
+      document.getElementById("cancel").addEventListener("click", () => setMode("tank"));
+      document.getElementById("tank-form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        saveTank(event.currentTarget);
+      });
+    }
+
+    /**
+     * @param {HTMLFormElement} form - Edit form.
+     * @returns {void}
+     */
+    function saveTank(form) {
+      const tank = tanks[index];
+      const name = form.name.value.trim();
+      const capacityText = form.capacity.value.trim();
+      const rawEmpty = form.rawEmpty.value.trim();
+      const rawFull = form.rawFull.value.trim();
+      const error = document.getElementById("form-error");
+      const fail = (message) => {
+        error.hidden = false;
+        error.textContent = message;
+      };
+      if (name.length < 1 || name.length > 80) {
+        fail("The name needs 1 to 80 characters.");
+        return;
+      }
+      const capacity = Number(capacityText);
+      if (capacityText !== "" && (!Number.isFinite(capacity) || capacity <= 0)) {
+        fail("Capacity must be a positive number, or blank.");
+        return;
+      }
+      if ((rawEmpty !== "" && !/^-?\d+$/.test(rawEmpty)) || (rawFull !== "" && !/^-?\d+$/.test(rawFull))) {
+        fail("A raw point must be a whole number, or blank.");
+        return;
+      }
+      tank.name = name;
+      tank.capacity = capacityText === "" ? null : capacity;
+      tank.rawEmpty = rawEmpty === "" ? null : Number(rawEmpty);
+      tank.rawFull = rawFull === "" ? null : Number(rawFull);
+      setMode("tank");
+    }
+
+    /**
+     * @param {number} direction - 1 for next, -1 for previous.
+     * @returns {void}
+     */
+    function step(direction) {
+      index = (index + direction + tanks.length) % tanks.length;
+      paintScene();
+      paintSheet();
+    }
+
+    /**
+     * @param {string} value - Text placed in an attribute.
+     * @returns {string} Escaped text.
+     */
+    function escapeAttr(value) {
+      return String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+    }
+
+    /**
+     * @param {string} value - Text placed in a page.
+     * @returns {string} Escaped text.
+     */
+    function escapeText(value) {
+      return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    }
+
+    /**
+     * @param {string} next - yard, yard-edit, tank, or tank-edit.
+     * @returns {void}
+     */
+    function setMode(next) {
+      if (!auth && (next === "yard-edit" || next === "tank-edit")) {
+        next = next === "yard-edit" ? "yard" : "tank";
+      }
+      mode = next;
+      render();
+    }
+
+    /**
+     * Sync the picker, the rail, the tools, and the scene.
+     *
+     * @returns {void}
+     */
+    function render() {
+      sample.dataset.mode = mode;
+      sample.dataset.look = look;
+      sample.dataset.auth = auth ? "in" : "out";
+      blurb.textContent = blurbs[mode];
+      document.querySelectorAll(".picker [data-mode]").forEach((button) => {
+        button.setAttribute("aria-pressed", button.getAttribute("data-mode") === mode ? "true" : "false");
+      });
+      document.querySelectorAll("[data-look]").forEach((button) => {
+        button.setAttribute("aria-pressed", button.getAttribute("data-look") === look ? "true" : "false");
+      });
+      document.querySelectorAll("[data-auth]").forEach((button) => {
+        const on = (button.getAttribute("data-auth") === "in") === auth;
+        button.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+      const yardOn = mode === "yard" || mode === "yard-edit";
+      document.getElementById("nav-yard").toggleAttribute("aria-current", yardOn);
+      if (yardOn) document.getElementById("nav-yard").setAttribute("aria-current", "page");
+      const tankOn = mode === "tank" || mode === "tank-edit";
+      document.getElementById("nav-tank").toggleAttribute("aria-current", tankOn);
+      if (tankOn) document.getElementById("nav-tank").setAttribute("aria-current", "page");
+      paintScene();
+      paintTools();
+      paintSheet();
+    }
+
+    document.querySelectorAll(".picker [data-mode]").forEach((button) => {
+      button.addEventListener("click", () => setMode(button.getAttribute("data-mode")));
+    });
+    document.querySelectorAll("[data-look]").forEach((button) => {
+      button.addEventListener("click", () => {
+        look = button.getAttribute("data-look");
+        render();
+      });
+    });
+    document.querySelectorAll("[data-auth]").forEach((button) => {
+      button.addEventListener("click", () => {
+        auth = button.getAttribute("data-auth") === "in";
+        if (!auth && (mode === "yard-edit" || mode === "tank-edit")) {
+          mode = mode === "yard-edit" ? "yard" : "tank";
+        }
+        render();
+      });
+    });
+    document.getElementById("nav-yard").addEventListener("click", () => setMode("yard"));
+    document.getElementById("nav-tank").addEventListener("click", () => setMode("tank"));
+    document.getElementById("yard-done").addEventListener("click", () => setMode("yard"));
+    window.addEventListener("resize", paintScene);
+    render();
+  </script>
+</body>
+</html>

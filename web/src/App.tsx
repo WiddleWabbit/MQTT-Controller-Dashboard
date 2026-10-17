@@ -622,6 +622,7 @@ export function App() {
         }}
       />
       <YardTools
+        page={page}
         canEdit={canEdit}
         editing={editing}
         schedulesOpen={schedulesOpen}

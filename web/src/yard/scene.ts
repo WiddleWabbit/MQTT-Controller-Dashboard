@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { blockColour, groundColour, type YardStyle } from "./appearance";
-import { buildBody } from "./body";
+import { buildBody, openVessel } from "./body";
 import { COLOURS, FILL_COLOUR, HIGHLIGHT_COLOUR, mixHex } from "./colours";
 import { applyWeather, daylight, type WeatherName } from "./daylight";
 import { SUN_DISTANCE, sunDirection } from "./frame";
@@ -25,6 +25,11 @@ export interface YardModel {
   highlightedIds: ReadonlySet<string>;
   /** Block drawn at half opacity. Null leaves every block solid. */
   selectedId: string | null;
+  /**
+   * Tank drawn open, with its own water, while every other block fades.
+   * Null or omitted keeps every tank closed and draws no water.
+   */
+  openId?: string | null;
   /** Solar position. Null or omitted keeps the fixed daytime rig. */
   sun?: SunView | null;
   /** Weather grade. Omitted means clear, which leaves the time-of-day light unchanged. */
@@ -50,6 +55,7 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
   disposeContents(scene);
   const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
   const cylinderGeometry = new THREE.CylinderGeometry(0.5, 0.5, 1, 24);
+  const openCylinderGeometry = new THREE.CylinderGeometry(0.5, 0.5, 1, 24, 1, true);
   const hitMaterial = new THREE.MeshBasicMaterial({
     transparent: true,
     opacity: 0,
@@ -147,16 +153,22 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
     group.rotation.y = facingRadians(block.facing);
     const shape = block.shape ?? "box";
     const profile = block.profile ?? { kind: "flat" };
+    const openTank = model.openId === block.id && block.type === "tank";
     const bodyMesh = new THREE.Mesh(
-      bodyGeometry(boxGeometry, cylinderGeometry, shape, [sx, sy, sz], profile),
-      shownMaterial(
+      bodyGeometry(boxGeometry, cylinderGeometry, openCylinderGeometry, shape, [sx, sy, sz], profile, openTank),
+      blockMaterial(
         materialFor(block, model, tokenMaterial, highlightMaterial, openZoneMaterial, pumpMaterial),
         block.id === model.selectedId,
+        openTank,
+        model.openId != null && block.id !== model.openId,
       ),
     );
     bodyMesh.name = "body";
-    const fitted = bodyMesh.geometry !== boxGeometry && bodyMesh.geometry !== cylinderGeometry;
-    bodyMesh.scale.set(fitted ? 1 : sx, fitted ? 1 : sy, fitted ? 1 : sz);
+    const unit =
+      bodyMesh.geometry === boxGeometry ||
+      bodyMesh.geometry === cylinderGeometry ||
+      bodyMesh.geometry === openCylinderGeometry;
+    bodyMesh.scale.set(unit ? sx : 1, unit ? sy : 1, unit ? sz : 1);
     bodyMesh.castShadow = true;
     bodyMesh.receiveShadow = true;
     bodyMesh.userData.objectId = block.id;
@@ -170,13 +182,13 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
       hit.userData.objectId = block.id;
       group.add(hit);
     }
-    if (block.type === "tank") {
+    if (openTank) {
       const fraction = model.fillById.get(block.id) ?? 0;
       if (fraction > 0) {
         const inset = 0.08;
         const height = sy * (1 - inset * 2) * Math.min(fraction, 1);
         const fillGeometry = shape === "box" ? boxGeometry : cylinderGeometry;
-        const fill = new THREE.Mesh(fillGeometry, shownMaterial(fillMaterial, block.id === model.selectedId));
+        const fill = new THREE.Mesh(fillGeometry, fillMaterial);
         fill.name = "fill";
         fill.scale.set(sx * (1 - inset), height, sz * (1 - inset));
         fill.position.y = -sy / 2 + sy * inset + height / 2;
@@ -256,29 +268,37 @@ export function applyPose(
  * Choose the geometry for one block.
  *
  * A flat rectangle returns the shared box. A flat cylinder returns the
- * shared cylinder. The caller scales those. Any other plan is a mesh
- * already sized in local space.
+ * shared cylinder. An open tank uses the open tube or a five-sided box.
+ * The caller scales the shared meshes. Any other plan is a mesh already
+ * sized in local space.
  *
  * @param box - Shared unit box.
- * @param cylinder - Shared unit cylinder.
+ * @param cylinder - Shared unit cylinder, closed.
+ * @param openCylinder - Shared unit cylinder with no caps.
  * @param shape - Solid named on the block.
  * @param size - Edge lengths.
  * @param profile - Surface treatment.
+ * @param open - Whether this block is the open tank.
  * @returns Geometry for the body mesh.
  */
 function bodyGeometry(
   box: THREE.BoxGeometry,
   cylinder: THREE.CylinderGeometry,
+  openCylinder: THREE.CylinderGeometry,
   shape: BlockShape,
   size: [number, number, number],
   profile: SurfaceProfile,
+  open: boolean,
 ): THREE.BufferGeometry {
-  const plan = buildBody(shape, size, profile);
+  const plan = open ? openVessel(shape, size, profile) : buildBody(shape, size, profile);
   if (plan.mode === "box") {
     return box;
   }
   if (plan.mode === "cylinder") {
     return cylinder;
+  }
+  if (plan.mode === "cylinder-open") {
+    return openCylinder;
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(plan.positions, 3));
@@ -308,24 +328,38 @@ function materialFor(
 }
 
 /**
- * Draw the selected block at half opacity.
+ * Choose the material for one block.
  *
- * The clone keeps the source colour. Other blocks that share the source
- * stay solid, and the block does not write depth, so handles behind it
- * remain visible.
+ * The editor selection is a half-transparent clone that does not write
+ * depth, so the handles behind it stay visible. An open tank clones the
+ * colour and draws both sides, so the inside of the vessel can be seen.
+ * Every other block, while a tank is open, is a 0.28 clone. The shared
+ * source stays opaque for the blocks that still use it.
  *
  * @param source - Opaque material chosen for this block.
  * @param selected - Whether this block is the editor selection.
- * @returns The source, or a half-transparent clone.
+ * @param openTank - Whether this block is the open tank.
+ * @param aside - Whether another tank is open and this block should fade.
+ * @returns The material for the body mesh.
  */
-function shownMaterial(source: THREE.MeshLambertMaterial, selected: boolean): THREE.MeshLambertMaterial {
-  if (!selected) {
+function blockMaterial(
+  source: THREE.MeshLambertMaterial,
+  selected: boolean,
+  openTank: boolean,
+  aside: boolean,
+): THREE.MeshLambertMaterial {
+  if (openTank) {
+    const vessel = source.clone();
+    vessel.side = THREE.DoubleSide;
+    return vessel;
+  }
+  if (!selected && !aside) {
     return source;
   }
   const faded = source.clone();
   faded.transparent = true;
-  faded.opacity = 0.5;
-  faded.depthWrite = false;
+  faded.opacity = selected ? 0.5 : 0.28;
+  faded.depthWrite = !selected;
   return faded;
 }
 

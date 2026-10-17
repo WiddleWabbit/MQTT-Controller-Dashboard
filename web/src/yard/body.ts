@@ -8,6 +8,7 @@ type CutProfile = Extract<SurfaceProfile, { kind: "grooves" | "cross" }>;
 export type BodyPlan =
   | { mode: "box" }
   | { mode: "cylinder" }
+  | { mode: "cylinder-open" }
   | { mode: "custom"; positions: Float32Array; normals: Float32Array; indices: Uint32Array };
 
 type Vec3 = [number, number, number];
@@ -56,6 +57,92 @@ export function buildBody(shape: BlockShape, size: [number, number, number], pro
     return buildRound(sx, sy, sz, true, () => 0, 0);
   }
   return { mode: "box" };
+}
+
+/**
+ * Body of a tank with the top left open.
+ *
+ * A rectangle is five faces at the block's size. A cylinder or a rounded
+ * cylinder is an open tube the scene scales. A fence stays a sheet.
+ * Grooves and a cross drop their cuts for this view so the water can be seen.
+ *
+ * @param shape - Solid named on the block.
+ * @param size - Edge lengths.
+ * @param profile - Surface treatment.
+ * @returns A plan with no top cap.
+ */
+export function openVessel(shape: BlockShape, size: [number, number, number], profile: SurfaceProfile): BodyPlan {
+  if (profile.kind === "fence") {
+    return buildBody(shape, size, profile);
+  }
+  if (shape === "cylinder" || shape === "rounded-cylinder") {
+    return { mode: "cylinder-open" };
+  }
+  return openBox(size[0], size[1], size[2]);
+}
+
+/**
+ * Five faces of a box, centred on the origin, with no top.
+ *
+ * @param sx - Width.
+ * @param sy - Height.
+ * @param sz - Depth.
+ * @returns A custom mesh the size of the block.
+ */
+function openBox(sx: number, sy: number, sz: number): BodyPlan {
+  const x0 = -sx / 2;
+  const x1 = sx / 2;
+  const y0 = -sy / 2;
+  const y1 = sy / 2;
+  const z0 = -sz / 2;
+  const z1 = sz / 2;
+  const builder = new Builder();
+  builder.addQuad(
+    [
+      [x0, y0, z1],
+      [x0, y0, z0],
+      [x1, y0, z0],
+      [x1, y0, z1],
+    ],
+    [0, -1, 0],
+  );
+  builder.addQuad(
+    [
+      [x0, y0, z0],
+      [x0, y1, z0],
+      [x1, y1, z0],
+      [x1, y0, z0],
+    ],
+    [0, 0, -1],
+  );
+  builder.addQuad(
+    [
+      [x0, y0, z1],
+      [x1, y0, z1],
+      [x1, y1, z1],
+      [x0, y1, z1],
+    ],
+    [0, 0, 1],
+  );
+  builder.addQuad(
+    [
+      [x0, y0, z0],
+      [x0, y0, z1],
+      [x0, y1, z1],
+      [x0, y1, z0],
+    ],
+    [-1, 0, 0],
+  );
+  builder.addQuad(
+    [
+      [x1, y0, z1],
+      [x1, y0, z0],
+      [x1, y1, z0],
+      [x1, y1, z1],
+    ],
+    [1, 0, 0],
+  );
+  return { mode: "custom", ...builder.build() };
 }
 
 class Builder {

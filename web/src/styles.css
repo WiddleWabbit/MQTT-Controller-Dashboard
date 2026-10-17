@@ -406,6 +406,12 @@ button {
   gap: 8px;
 }
 
+.object-page .stepper h2 {
+  flex: 1;
+  margin: 0;
+  text-align: center;
+}
+
 .object-page .inspector,
 .object-page form {
   display: flex;
@@ -417,6 +423,98 @@ button {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.sheet-pencil {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 20px rgba(22, 24, 40, 0.08);
+  cursor: pointer;
+}
+
+.sheet-pencil[aria-pressed="true"] {
+  background: var(--blue);
+  color: #fff;
+}
+
+.tank-hero {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tank-hero .litres,
+.tank-hero .pct {
+  margin: 0;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.tank-hero .litres {
+  font-size: 2.4rem;
+  letter-spacing: -0.03em;
+}
+
+.tank-hero .pct {
+  font-size: 1.6rem;
+}
+
+.tank-hero .litres span,
+.tank-hero .pct span {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.tank-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: #e7edf5;
+  overflow: hidden;
+}
+
+.tank-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #7ea3cc;
+}
+
+.tank-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
+.tank-facts div {
+  display: grid;
+  grid-template-columns: 7.5rem 1fr;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.tank-facts dt {
+  color: var(--muted);
+}
+
+.tank-facts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
 }
 
 .history {
