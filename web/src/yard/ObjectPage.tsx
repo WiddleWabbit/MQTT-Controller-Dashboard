@@ -22,18 +22,27 @@ const TITLE: Record<WalkType, string> = {
   controller: "Controllers",
 };
 
+const EDIT_LABEL: Record<WalkType, string> = {
+  tank: "Edit tank",
+  zone: "Edit zone",
+  pump: "Edit pump",
+  controller: "Edit controller",
+};
+
 /**
- * Front-face page for one tank, zone, pump, or controller.
+ * Close-up page for one tank, zone, pump, or controller.
  *
  * Arrows move through the objects of this type. Command buttons use the
  * same routes as the hardware page and are omitted until the operator is
  * signed in. A zone command does not start or stop the pump.
  *
- * A tank opens on its readings. Signed in, the pencil switches to the name,
- * capacity, and the two raw points. Cancel returns to the readings.
+ * The page opens on its readings. Signed in, the pencil switches to the
+ * name. A tank's form also has capacity and the two raw points. Cancel
+ * returns to the readings. While the form is open, the readings, commands,
+ * and history stay hidden.
  *
  * @param props - The object, its link, and the live rows that describe it.
- * @param props.tankEditing - Open the tank form on the first paint. Stepping to another block returns to the readings.
+ * @param props.startEditing - Open the form on the first paint. Stepping to another block returns to the readings.
  * @returns The object card.
  */
 export function ObjectPage(props: {
@@ -45,20 +54,20 @@ export function ObjectPage(props: {
   levels: TankLevelView[];
   cutoff: boolean;
   authenticated: boolean;
-  tankEditing?: boolean;
+  startEditing?: boolean;
   onCommand?: CommandSender;
   onStep: (direction: 1 | -1) => void;
   onSave?: (object: SceneObject) => void;
 }) {
   const { object } = props;
-  const [editingTank, setEditingTank] = useState(props.tankEditing === true);
+  const [editing, setEditing] = useState(props.startEditing === true);
   const [seenId, setSeenId] = useState(object?.id ?? "");
   const objectId = object?.id ?? "";
   if (seenId !== objectId) {
     setSeenId(objectId);
-    setEditingTank(false);
+    setEditing(false);
   }
-  const canEditTank = object?.type === "tank" && props.authenticated && props.onSave !== undefined;
+  const canEdit = object !== null && props.authenticated && props.onSave !== undefined;
   return (
     <section className="object-page" aria-label={TITLE[props.type]}>
       <div className="stepper">
@@ -69,13 +78,13 @@ export function ObjectPage(props: {
         <button type="button" aria-label="Next" onClick={() => props.onStep(1)}>
           Next
         </button>
-        {canEditTank ? (
+        {canEdit ? (
           <button
             type="button"
             className="sheet-pencil"
-            aria-label={editingTank ? "Close edit" : "Edit tank"}
-            aria-pressed={editingTank}
-            onClick={() => setEditingTank((current) => !current)}
+            aria-label={editing ? "Close edit" : EDIT_LABEL[props.type]}
+            aria-pressed={editing}
+            onClick={() => setEditing((current) => !current)}
           >
             <PencilIcon />
           </button>
@@ -92,10 +101,10 @@ export function ObjectPage(props: {
           levels={props.levels}
           cutoff={props.cutoff}
           authenticated={props.authenticated}
-          editingTank={editingTank}
+          editing={editing}
           onCommand={props.onCommand}
           onSave={props.onSave}
-          onCloseEdit={() => setEditingTank(false)}
+          onCloseEdit={() => setEditing(false)}
         />
       )}
     </section>
@@ -110,7 +119,7 @@ function ObjectBody(props: {
   levels: TankLevelView[];
   cutoff: boolean;
   authenticated: boolean;
-  editingTank: boolean;
+  editing: boolean;
   onCommand?: CommandSender;
   onSave?: (object: SceneObject) => void;
   onCloseEdit: () => void;
@@ -119,57 +128,59 @@ function ObjectBody(props: {
   const channel = reportedFor(object, props.binding, props.reported);
   const wanted = wantedState(object, props.binding, props.desired);
   const manualHold = held(object, props.binding, props.desired);
+  const onSave = props.onSave;
+  const showingForm = props.editing && onSave !== undefined;
   return (
     <div className="inspector">
-      {object.type === "tank" ? (
-        props.editingTank && props.onSave !== undefined ? (
-          <DetailForm
-            object={object}
-            onSave={props.onSave}
-            onCancel={props.onCloseEdit}
-            onDone={props.onCloseEdit}
-          />
-        ) : (
-          <TankReadout object={object} binding={props.binding} levels={props.levels} />
-        )
-      ) : props.authenticated && props.onSave !== undefined ? (
-        <DetailForm object={object} onSave={props.onSave} />
+      {showingForm ? (
+        <DetailForm
+          object={object}
+          onSave={onSave}
+          onCancel={props.onCloseEdit}
+          onDone={props.onCloseEdit}
+        />
+      ) : object.type === "tank" ? (
+        <TankReadout object={object} binding={props.binding} levels={props.levels} />
       ) : (
         <Details object={object} />
       )}
-      {channel !== undefined ? (
-        <p className="meta">
-          Reported {channel.payload}
-          {channel.stale ? ", stale" : ""}
-        </p>
-      ) : null}
-      {wanted !== null ? <p className="meta">Wanted {wanted}{manualHold ? ", held" : ""}</p> : null}
-      {object.type === "controller" ? (
-        <p className="meta">{props.binding === undefined ? "Not linked." : props.binding.prefix}</p>
-      ) : null}
-      {object.type === "zone" ? (
-        <p>Turning this zone on or off does not start or stop the pump.</p>
-      ) : null}
-      {props.binding === undefined && (object.type === "zone" || object.type === "pump") ? (
-        <p className="meta">Not linked.</p>
-      ) : null}
-      {props.cutoff && object.type === "zone" ? (
-        <p className="warn">
-          This slot cannot be commanded yet. Its output count is not confirmed, so the 15-minute cutoff is not protecting it.
-        </p>
-      ) : (
-        <Commands
-          object={object}
-          binding={props.binding}
-          channel={channel}
-          authenticated={props.authenticated}
-          manualHold={manualHold}
-          onCommand={props.onCommand}
-        />
+      {showingForm ? null : (
+        <>
+          {channel !== undefined ? (
+            <p className="meta">
+              Reported {channel.payload}
+              {channel.stale ? ", stale" : ""}
+            </p>
+          ) : null}
+          {wanted !== null ? <p className="meta">Wanted {wanted}{manualHold ? ", held" : ""}</p> : null}
+          {object.type === "controller" ? (
+            <p className="meta">{props.binding === undefined ? "Not linked." : props.binding.prefix}</p>
+          ) : null}
+          {object.type === "zone" ? (
+            <p>Turning this zone on or off does not start or stop the pump.</p>
+          ) : null}
+          {props.binding === undefined && (object.type === "zone" || object.type === "pump") ? (
+            <p className="meta">Not linked.</p>
+          ) : null}
+          {props.cutoff && object.type === "zone" ? (
+            <p className="warn">
+              This slot cannot be commanded yet. Its output count is not confirmed, so the 15-minute cutoff is not protecting it.
+            </p>
+          ) : (
+            <Commands
+              object={object}
+              binding={props.binding}
+              channel={channel}
+              authenticated={props.authenticated}
+              manualHold={manualHold}
+              onCommand={props.onCommand}
+            />
+          )}
+          {object.type === "zone" || object.type === "pump" || object.type === "tank" ? (
+            <HistoryChart key={object.id} objectId={object.id} />
+          ) : null}
+        </>
       )}
-      {(object.type === "zone" || object.type === "pump" || (object.type === "tank" && !props.editingTank)) ? (
-        <HistoryChart key={object.id} objectId={object.id} />
-      ) : null}
     </div>
   );
 }
@@ -317,7 +328,7 @@ function sensorLabel(binding: BindingItem | undefined): string {
 }
 
 /**
- * Pencil used to open the tank form.
+ * Pencil used to open the name form.
  *
  * @returns The icon.
  */

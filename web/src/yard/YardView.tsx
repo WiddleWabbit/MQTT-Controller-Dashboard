@@ -9,7 +9,7 @@ import { activeObjectIds } from "./activity";
 import { fieldBackground, type YardStyle } from "./appearance";
 import { LIVE_WEATHER } from "./daylight";
 import { applyNudge, emptyNudge, navigationAllowed, orbitByPixels, panByPixels } from "./navigate";
-import { blocksFromLayout, frontPose, highlightedObjectIds, homePose, lerpPose, shiftAside, tankPose } from "./poses";
+import { blocksFromLayout, focusPose, highlightedObjectIds, homePose, lerpPose, shiftAside } from "./poses";
 import { applyPose, buildYard, pulsePumps } from "./scene";
 import type { BindingItem, CameraPose, GridPoint, SceneObject, YardLayout } from "./types";
 import { flightProgress } from "./walk";
@@ -31,9 +31,10 @@ export interface TankLevelView {
  * @param props.reported - Channel rows from the live snapshot.
  * @param props.levels - Tank fills already computed by the server.
  * @param props.editing - When true, a pointer drag moves the grabbed block on the ground.
- * @param props.focusId - Block the camera flies to. A tank keeps the home diagonal,
- *   framed on that tank. Any other block uses its front face. Null is the home pose.
- *   On that overview, the middle button pans and the right button orbits.
+ * @param props.focusId - Block the camera flies to. The close-up keeps the home
+ *   diagonal, framed on that block plus a margin of ground, then shifts into
+ *   the open part of the page. Null is the home pose. On that overview, the
+ *   middle button pans and the right button orbits.
  * @param props.selectedId - Selection owned by the page. Omit it to keep selection local.
  * @param props.onSelect - Called when a block or the ground is clicked.
  * @param props.onMoveObject - Called with the snapped minimum corner while the move handle is dragged.
@@ -109,7 +110,6 @@ export function YardView(props: {
         const current = model.current;
         const blocks = blocksFromLayout(current.layout);
         const focus = current.editing === true ? null : current.focusId ?? null;
-        const openTank = blocks.find((item) => item.id === focus && item.type === "tank");
         const fillById = new Map(current.levels.map((level) => [level.object_id, level.fill_fraction]));
         const style = current.style ?? "infographic";
         drawing.setClearColor(0x000000, 0);
@@ -121,7 +121,7 @@ export function YardView(props: {
             highlightedObjectIds(current.selected, current.layout.objects, current.bindings),
           ),
           selectedId: current.editing === true ? current.selected : null,
-          openId: openTank?.id ?? null,
+          focusId: focus,
           sun: current.sun ?? null,
           weather: LIVE_WEATHER,
           style,
@@ -167,10 +167,7 @@ export function YardView(props: {
           }
           const block = boxes.find((item) => item.id === focus);
           if (block !== undefined) {
-            if (block.type === "tank") {
-              return shiftAside(tankPose(block), width, height);
-            }
-            return frontPose(block);
+            return shiftAside(focusPose(block), width, height);
           }
         }
         return applyNudge(homePose(boxes), nudge);

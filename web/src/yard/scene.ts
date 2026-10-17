@@ -26,8 +26,15 @@ export interface YardModel {
   /** Block drawn at half opacity. Null leaves every block solid. */
   selectedId: string | null;
   /**
+   * Block that stays solid while every other block fades.
+   * When it names a tank, that tank is drawn open and gets the water.
+   * A zone, pump, or controller leaves every tank closed.
+   * Null or omitted falls back to `openId`, then to a solid closed yard.
+   */
+  focusId?: string | null;
+  /**
    * Tank drawn open, with its own water, while every other block fades.
-   * Null or omitted keeps every tank closed and draws no water.
+   * Used when `focusId` is omitted. Null or omitted keeps every tank closed.
    */
   openId?: string | null;
   /** Solar position. Null or omitted keeps the fixed daytime rig. */
@@ -153,14 +160,15 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
     group.rotation.y = facingRadians(block.facing);
     const shape = block.shape ?? "box";
     const profile = block.profile ?? { kind: "flat" };
-    const openTank = model.openId === block.id && block.type === "tank";
+    const subject = model.focusId ?? model.openId ?? null;
+    const openTank = subject === block.id && block.type === "tank";
     const bodyMesh = new THREE.Mesh(
       bodyGeometry(boxGeometry, cylinderGeometry, openCylinderGeometry, shape, [sx, sy, sz], profile, openTank),
       blockMaterial(
         materialFor(block, model, tokenMaterial, highlightMaterial, openZoneMaterial, pumpMaterial),
         block.id === model.selectedId,
         openTank,
-        model.openId != null && block.id !== model.openId,
+        subject != null && block.id !== subject,
       ),
     );
     bodyMesh.name = "body";
@@ -333,13 +341,13 @@ function materialFor(
  * The editor selection is a half-transparent clone that does not write
  * depth, so the handles behind it stay visible. An open tank clones the
  * colour and draws both sides, so the inside of the vessel can be seen.
- * Every other block, while a tank is open, is a 0.28 clone. The shared
- * source stays opaque for the blocks that still use it.
+ * Every other block, while one block is focused, is a 0.28 clone. The
+ * shared source stays opaque for the blocks that still use it.
  *
  * @param source - Opaque material chosen for this block.
  * @param selected - Whether this block is the editor selection.
  * @param openTank - Whether this block is the open tank.
- * @param aside - Whether another tank is open and this block should fade.
+ * @param aside - Whether another block is focused and this block should fade.
  * @returns The material for the body mesh.
  */
 function blockMaterial(

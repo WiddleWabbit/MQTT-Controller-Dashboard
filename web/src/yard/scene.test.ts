@@ -251,6 +251,44 @@ describe("buildYard", () => {
     expect(groundMaterial.transparent).toBe(false);
   });
 
+  it("fades the yard around a zone and leaves every tank closed", () => {
+    const scene = new THREE.Scene();
+    buildYard(scene, {
+      blocks: blocks(),
+      fillById: new Map([["tank-main", 0.5]]),
+      activeIds: new Set(["zone-garden"]),
+      highlightedIds: new Set(),
+      selectedId: null,
+      focusId: "zone-garden",
+    });
+    const zone = scene.getObjectByName("block:zone-garden");
+    const tank = scene.getObjectByName("block:tank-main");
+    const pump = scene.getObjectByName("block:pump-house");
+    const zoneBody = zone?.children.find((child) => child.name === "body");
+    const tankBody = tank?.children.find((child) => child.name === "body");
+    const pumpBody = pump?.children.find((child) => child.name === "body");
+    if (!(zoneBody instanceof THREE.Mesh) || !(tankBody instanceof THREE.Mesh) || !(pumpBody instanceof THREE.Mesh)) {
+      throw new Error("bodies");
+    }
+    expect(tank?.children.some((child) => child.name === "fill")).toBe(false);
+    expect(hasUpwardCap(tankBody.geometry)).toBe(true);
+    const zoneMaterial = zoneBody.material;
+    const tankMaterial = tankBody.material;
+    const pumpMaterial = pumpBody.material;
+    if (
+      !(zoneMaterial instanceof THREE.MeshLambertMaterial) ||
+      !(tankMaterial instanceof THREE.MeshLambertMaterial) ||
+      !(pumpMaterial instanceof THREE.MeshLambertMaterial)
+    ) {
+      throw new Error("materials");
+    }
+    expect(zoneMaterial.opacity).toBe(1);
+    expect(zoneMaterial.transparent).toBe(false);
+    expect(zoneMaterial.color.getHexString()).toBe(COLOURS.royal.slice(1));
+    expect(tankMaterial.opacity).toBeCloseTo(0.28);
+    expect(pumpMaterial.opacity).toBeCloseTo(0.28);
+  });
+
   it("draws no fill at fraction 0 and pulses a pump without replacing its material", () => {
     const scene = new THREE.Scene();
     buildYard(scene, {

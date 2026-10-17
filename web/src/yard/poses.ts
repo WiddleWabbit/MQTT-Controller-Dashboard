@@ -164,20 +164,20 @@ export function frontPose(object: BoxDescriptor): CameraPose {
   };
 }
 
-/** Ground kept in frame around an open tank, in yard units. */
+/** Ground kept in frame around a focused block, in yard units. */
 const TANK_GROUND_MARGIN = 2;
 
 /**
- * Orthographic close-up of one tank on the home diagonal.
+ * Orthographic close-up of one block on the home diagonal.
  *
- * Pitch stays `asin(1 / sqrt(3))`, so the ground has area and the open
- * top is visible. The frame covers the tank plus two yard units of ground
- * on every side.
+ * Pitch stays `asin(1 / sqrt(3))`, so the ground has area. The frame covers
+ * the block plus two yard units of ground on every side. A tank page uses
+ * this so the open top stays visible. A zone, pump, or controller uses it too.
  *
- * @param object - The tank to frame.
- * @returns Pose aimed below the tank's mid height.
+ * @param object - The block to frame.
+ * @returns Pose aimed below the block's mid height.
  */
-export function tankPose(object: BoxDescriptor): CameraPose {
+export function focusPose(object: BoxDescriptor): CameraPose {
   const [px, py, pz] = object.position;
   const [sx, sy, sz] = object.size;
   const target: [number, number, number] = [px + sx / 2, py + sy * 0.42, pz + sz / 2];

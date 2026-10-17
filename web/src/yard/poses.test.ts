@@ -11,7 +11,7 @@ import {
   lerpPose,
   poseContains,
   shiftAside,
-  tankPose,
+  focusPose,
 } from "./poses";
 import type { Facing, YardLayout } from "./types";
 
@@ -114,13 +114,13 @@ describe("frontPose", () => {
   });
 });
 
-describe("tankPose", () => {
-  it("keeps the home diagonal and frames a ring of ground around the tank", () => {
+describe("focusPose", () => {
+  it("keeps the home diagonal and frames a ring of ground around the block", () => {
     const block = blocksFromLayout(layout)[0];
     if (block === undefined) {
       throw new Error("missing block");
     }
-    const pose = tankPose(block);
+    const pose = focusPose(block);
     const offset = pose.position.map((value, index) => value - pose.target[index]) as [
       number,
       number,
@@ -144,7 +144,7 @@ describe("tankPose", () => {
     if (block === undefined) {
       throw new Error("missing block");
     }
-    const pose = tankPose(block);
+    const pose = focusPose(block);
     expect(cardShift(1400, 800)).toEqual({ rightPx: 270, upPx: 0 });
     const wide = shiftAside(pose, 1400, 800);
     expect(viewAxis(wide, pose.target, "right")).toBeGreaterThan(0);
@@ -152,6 +152,14 @@ describe("tankPose", () => {
     const narrow = shiftAside(pose, 600, 900);
     expect(viewAxis(narrow, pose.target, "up")).toBeGreaterThan(0);
     expect(shiftAside(pose, 0, 0)).toBe(pose);
+  });
+
+  it("keeps ground beside a short zone inside the frame", () => {
+    const zone = blocksFromLayout(layout).find((block) => block.id === "zone-garden");
+    if (zone === undefined) {
+      throw new Error("zone");
+    }
+    expect(poseContains(focusPose(zone), [9, 0, 1])).toBe(true);
   });
 });
 

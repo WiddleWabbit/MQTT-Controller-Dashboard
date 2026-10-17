@@ -49,6 +49,7 @@ describe("ObjectPage", () => {
     );
     expect(html).toContain("Garden");
     expect(html).toContain("does not start or stop the pump");
+    expect(html).not.toContain("Edit zone");
     expect(html).not.toContain(">On<");
     expect(html).not.toContain(">Off<");
   });
@@ -95,6 +96,7 @@ describe("ObjectPage", () => {
     expect(html).toContain("Return to schedule");
     expect(html).toContain("Wanted off, held");
     expect(html).toContain("does not start or stop the pump");
+    expect(html).not.toContain("Edit zone");
 
     const signedOut = renderToStaticMarkup(
       <ObjectPage
@@ -250,6 +252,7 @@ describe("ObjectPage", () => {
       />,
     );
     expect(view).toContain('aria-label="Edit tank"');
+    expect(view).not.toContain('aria-label="Edit zone"');
     expect(view).toContain("70");
     expect(view).toContain("24 hours");
     expect(view).not.toContain("Empty raw");
@@ -265,7 +268,7 @@ describe("ObjectPage", () => {
         levels={levels}
         cutoff={false}
         authenticated
-        tankEditing
+        startEditing
         onCommand={() => undefined}
         onStep={() => undefined}
         onSave={() => undefined}
@@ -296,6 +299,143 @@ describe("ObjectPage", () => {
     expect(bare).toContain("Not calibrated.");
     expect(bare).toContain("480");
     expect(bare).toContain("Not linked.");
+  });
+
+  it("keeps a zone, pump, and controller on their readings until the pencil opens the name", () => {
+    const zoneView = renderToStaticMarkup(
+      <ObjectPage
+        type="zone"
+        object={zone}
+        binding={binding}
+        reported={[reported]}
+        desired={[{ prefix: "watering", slot: 1, kind: "solenoid", channel: 2, on: false, manual_hold: false }]}
+        levels={[]}
+        cutoff={false}
+        authenticated
+        onCommand={() => undefined}
+        onStep={() => undefined}
+        onSave={() => undefined}
+      />,
+    );
+    expect(zoneView).toContain('aria-label="Edit zone"');
+    expect(zoneView).toContain("Garden");
+    expect(zoneView).toContain(">On<");
+    expect(zoneView).toContain("24 hours");
+    expect(zoneView).not.toContain(">Save<");
+    expect(zoneView).not.toContain('aria-label="Name"');
+
+    const zoneEdit = renderToStaticMarkup(
+      <ObjectPage
+        type="zone"
+        object={zone}
+        binding={binding}
+        reported={[reported]}
+        desired={[{ prefix: "watering", slot: 1, kind: "solenoid", channel: 2, on: false, manual_hold: false }]}
+        levels={[]}
+        cutoff={false}
+        authenticated
+        startEditing
+        onCommand={() => undefined}
+        onStep={() => undefined}
+        onSave={() => undefined}
+      />,
+    );
+    expect(zoneEdit).toContain('aria-label="Close edit"');
+    expect(zoneEdit).toContain('aria-label="Name"');
+    expect(zoneEdit).toContain(">Cancel<");
+    expect(zoneEdit).toContain(">Save<");
+    expect(zoneEdit).not.toContain("24 hours");
+    expect(zoneEdit).not.toContain(">On<");
+    expect(zoneEdit).not.toContain("does not start or stop the pump");
+    expect(zoneEdit).not.toContain('aria-label="Capacity"');
+
+    const pump: SceneObject = { ...zone, id: "pump-house", type: "pump", name: "House pump", colour: "amber" };
+    const pumpView = renderToStaticMarkup(
+      <ObjectPage
+        type="pump"
+        object={pump}
+        binding={{ ...binding, object_id: "pump-house", channel: 1, kind: "pump" }}
+        reported={[{ ...reported, kind: "pump", channel: null, payload: "fault" }]}
+        desired={[]}
+        levels={[]}
+        cutoff={false}
+        authenticated
+        onCommand={() => undefined}
+        onStep={() => undefined}
+        onSave={() => undefined}
+      />,
+    );
+    expect(pumpView).toContain('aria-label="Edit pump"');
+    expect(pumpView).toContain("House pump");
+    expect(pumpView).toContain(">Reset<");
+    expect(pumpView).toContain("24 hours");
+    expect(pumpView).not.toContain(">Save<");
+
+    const pumpEdit = renderToStaticMarkup(
+      <ObjectPage
+        type="pump"
+        object={pump}
+        binding={{ ...binding, object_id: "pump-house", channel: 1, kind: "pump" }}
+        reported={[{ ...reported, kind: "pump", channel: null, payload: "fault" }]}
+        desired={[]}
+        levels={[]}
+        cutoff={false}
+        authenticated
+        startEditing
+        onCommand={() => undefined}
+        onStep={() => undefined}
+        onSave={() => undefined}
+      />,
+    );
+    expect(pumpEdit).toContain('aria-label="Name"');
+    expect(pumpEdit).toContain(">Cancel<");
+    expect(pumpEdit).toContain(">Save<");
+    expect(pumpEdit).not.toContain("24 hours");
+    expect(pumpEdit).not.toContain(">Reset<");
+    expect(pumpEdit).not.toContain('aria-label="Capacity"');
+
+    const board: SceneObject = { ...zone, id: "controller-board", type: "controller", name: "Board", colour: "slate" };
+    const boardView = renderToStaticMarkup(
+      <ObjectPage
+        type="controller"
+        object={board}
+        binding={undefined}
+        reported={[]}
+        desired={[]}
+        levels={[]}
+        cutoff={false}
+        authenticated
+        onStep={() => undefined}
+        onSave={() => undefined}
+      />,
+    );
+    expect(boardView).toContain('aria-label="Edit controller"');
+    expect(boardView).toContain("Board");
+    expect(boardView).toContain("Not linked.");
+    expect(boardView).not.toContain("24 hours");
+    expect(boardView).not.toContain(">Save<");
+
+    const boardEdit = renderToStaticMarkup(
+      <ObjectPage
+        type="controller"
+        object={board}
+        binding={{ ...binding, object_id: "controller-board", channel: null, kind: "controller" }}
+        reported={[]}
+        desired={[]}
+        levels={[]}
+        cutoff={false}
+        authenticated
+        startEditing
+        onStep={() => undefined}
+        onSave={() => undefined}
+      />,
+    );
+    expect(boardEdit).toContain('aria-label="Name"');
+    expect(boardEdit).toContain(">Cancel<");
+    expect(boardEdit).toContain(">Save<");
+    expect(boardEdit).not.toContain("watering");
+    expect(boardEdit).not.toContain("Not linked.");
+    expect(boardEdit).not.toContain("24 hours");
   });
 
   it("says when a type has no blocks", () => {
