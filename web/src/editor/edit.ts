@@ -1,4 +1,5 @@
 import type { ReportedChannel } from "../live/types";
+import { isFinishedShape } from "../yard/body";
 import type { BlockShape, ColourToken, Facing, GridPoint, ObjectType, SceneObject } from "../yard/types";
 
 /** One discovered channel or controller prefix the editor can offer. */
@@ -155,7 +156,8 @@ export function rotateQuarterBack(object: SceneObject): SceneObject {
  * Name, colour, place, size, and facing stay. A block that is no longer
  * a tank loses its calibration fields, because the layout rejects those
  * keys on any other type. A pump shape is cleared when the block is no
- * longer a pump. Choosing the type it already has returns the same block.
+ * longer a pump. A garden bed or a pot is cleared when the block is no
+ * longer a zone. Choosing the type it already has returns the same block.
  *
  * @param object - Block being edited.
  * @param type - Type chosen in the inspector.
@@ -174,20 +176,24 @@ export function changeObjectType(object: SceneObject, type: ObjectType): SceneOb
   if (type !== "pump" && next.shape === "pump") {
     delete next.shape;
   }
+  if (type !== "zone" && (next.shape === "garden-bed" || next.shape === "pot")) {
+    delete next.shape;
+  }
   return next;
 }
 
 /**
  * Set the solid on one block.
  *
- * The pump body is a finished shape, so choosing it drops the surface.
+ * A finished body drops the surface. A rectangle, a cylinder, and a
+ * rounded cylinder keep it.
  *
  * @param object - Block being edited.
  * @param shape - Solid the operator picked.
  * @returns The block with that shape.
  */
 export function chooseShape(object: SceneObject, shape: BlockShape): SceneObject {
-  if (shape !== "pump") {
+  if (!isFinishedShape(shape)) {
     return { ...object, shape };
   }
   const next: SceneObject = { ...object, shape };

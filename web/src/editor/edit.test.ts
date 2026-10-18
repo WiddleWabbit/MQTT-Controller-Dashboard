@@ -134,6 +134,18 @@ describe("changeObjectType", () => {
     expect(stillRound.shape).toBe("cylinder");
     expect(changeObjectType(pump, "pump")).toBe(pump);
   });
+
+  it("drops a garden bed or a pot when the block stops being a zone", () => {
+    const bed: SceneObject = { ...zone, shape: "garden-bed" };
+    const decor = changeObjectType(bed, "decor");
+    expect(decor.type).toBe("decor");
+    expect(decor).not.toHaveProperty("shape");
+    const pot = changeObjectType({ ...zone, shape: "pot" }, "plant");
+    expect(pot).not.toHaveProperty("shape");
+    const stillRound = changeObjectType({ ...zone, shape: "cylinder" }, "tank");
+    expect(stillRound.shape).toBe("cylinder");
+    expect(changeObjectType(bed, "zone")).toBe(bed);
+  });
 });
 
 describe("chooseShape", () => {
@@ -152,6 +164,22 @@ describe("chooseShape", () => {
     const round = chooseShape(pump, "cylinder");
     expect(round.shape).toBe("cylinder");
     expect(round.profile).toEqual(pump.profile);
+  });
+
+  it("clears the surface when a garden bed or a pot is chosen", () => {
+    const grooved: SceneObject = {
+      ...zone,
+      profile: { kind: "grooves", form: "trapezoid", depth: 0.06, width: 0.12, spacing: 0.4 },
+    };
+    const bed = chooseShape(grooved, "garden-bed");
+    expect(bed.shape).toBe("garden-bed");
+    expect(bed).not.toHaveProperty("profile");
+    const pot = chooseShape(grooved, "pot");
+    expect(pot.shape).toBe("pot");
+    expect(pot).not.toHaveProperty("profile");
+    const round = chooseShape(grooved, "rounded-cylinder");
+    expect(round.shape).toBe("rounded-cylinder");
+    expect(round.profile).toEqual(grooved.profile);
   });
 });
 

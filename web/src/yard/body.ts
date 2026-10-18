@@ -1,6 +1,19 @@
 import type { BlockShape, SurfaceProfile } from "./types";
 import { FENCE_PITCH, FENCE_RIB, SHEET_THICKNESS, profileOffset } from "./profile";
 
+/**
+ * Whether this solid is a finished body.
+ *
+ * A finished body is drawn as its own mesh and keeps a flat face.
+ * The pump, the garden bed, and the pot are finished bodies.
+ *
+ * @param shape - Solid named on the block.
+ * @returns True for a pump, a garden bed, or a pot.
+ */
+export function isFinishedShape(shape: BlockShape): boolean {
+  return shape === "pump" || shape === "garden-bed" || shape === "pot";
+}
+
 /** A groove or a cross. Both cut with the same measurements. */
 type CutProfile = Extract<SurfaceProfile, { kind: "grooves" | "cross" }>;
 
@@ -17,21 +30,27 @@ type Vec3 = [number, number, number];
  * Build the body of one block in local space, centred on the origin.
  *
  * A flat rectangle and a flat cylinder name a shared mesh. The scene
- * scales that mesh by the block size. A pump is a centrifugal body
- * already sized to the block, and it ignores the surface. A fence is a
- * thin sheet across the width and height, centred in the depth. Grooves
- * keep the solid and cut every vertical face. Cross cuts a grid on each
- * face. A rounded cylinder stays inside its size box.
+ * scales that mesh by the block size. A pump, a garden bed, and a pot are
+ * finished bodies already sized to the block, and each ignores the surface.
+ * A fence is a thin sheet across the width and height, centred in the depth.
+ * Grooves keep the solid and cut every vertical face. Cross cuts a grid on
+ * each face. A rounded cylinder stays inside its size box.
  *
- * @param shape - Rectangle, cylinder, rounded cylinder, or pump.
+ * @param shape - Rectangle, cylinder, rounded cylinder, pump, garden bed, or pot.
  * @param size - Edge lengths in yard units.
- * @param profile - Surface treatment. A sheet ignores the solid shape. A pump ignores the treatment.
+ * @param profile - Surface treatment. A sheet ignores the solid shape. A finished body ignores the treatment.
  * @returns A plan the scene can turn into a mesh.
  */
 export function buildBody(shape: BlockShape, size: [number, number, number], profile: SurfaceProfile): BodyPlan {
   const [sx, sy, sz] = size;
   if (shape === "pump") {
     return buildPump(sx, sy, sz);
+  }
+  if (shape === "garden-bed") {
+    return buildGardenBed(sx, sy, sz);
+  }
+  if (shape === "pot") {
+    return buildPot(sx, sy, sz);
   }
   if (profile.kind === "fence") {
     return buildSheet(sx, sy, profile);
@@ -67,18 +86,18 @@ export function buildBody(shape: BlockShape, size: [number, number, number], pro
  * Body of a tank with the top left open.
  *
  * A rectangle is five faces at the block's size. A cylinder or a rounded
- * cylinder is an open tube the scene scales. A pump stays the closed pump
- * body. A fence stays a sheet. Grooves and a cross drop their cuts for
- * this view so the water can be seen.
+ * cylinder is an open tube the scene scales. A finished body stays closed.
+ * A fence stays a sheet. Grooves and a cross drop their cuts for this view
+ * so the water can be seen.
  *
  * @param shape - Solid named on the block.
  * @param size - Edge lengths.
  * @param profile - Surface treatment.
- * @returns A plan with no top cap, or the pump body when that is the shape.
+ * @returns A plan with no top cap, or the finished body when that is the shape.
  */
 export function openVessel(shape: BlockShape, size: [number, number, number], profile: SurfaceProfile): BodyPlan {
-  if (shape === "pump") {
-    return buildPump(size[0], size[1], size[2]);
+  if (isFinishedShape(shape)) {
+    return buildBody(shape, size, profile);
   }
   if (profile.kind === "fence") {
     return buildBody(shape, size, profile);
@@ -520,6 +539,195 @@ function dot(a: Vec3, b: Vec3): number {
 }
 
 /**
+ * Raised rectangular bed inside the size box.
+ *
+ * The walls fill the width and depth. The soil sits about three fifths of
+ * the height below the rim, so a short zone still reads as a tray. The
+ * wall is an eighth of the shorter horizontal edge.
+ *
+ * @param sx - Width.
+ * @param sy - Height.
+ * @param sz - Depth.
+ * @returns A custom mesh.
+ */
+function buildGardenBed(sx: number, sy: number, sz: number): BodyPlan {
+  const builder = new Builder();
+  const y0 = -sy / 2;
+  const y1 = sy / 2;
+  const soilY = y1 - 0.62 * sy;
+  const wall = 0.125 * Math.min(sx, sz);
+  const x0 = -sx / 2;
+  const x1 = sx / 2;
+  const z0 = -sz / 2;
+  const z1 = sz / 2;
+  const ix0 = x0 + wall;
+  const ix1 = x1 - wall;
+  const iz0 = z0 + wall;
+  const iz1 = z1 - wall;
+  builder.addQuad(
+    [
+      [x0, y0, z1],
+      [x0, y0, z0],
+      [x1, y0, z0],
+      [x1, y0, z1],
+    ],
+    [0, -1, 0],
+  );
+  builder.addQuad(
+    [
+      [x0, y0, z0],
+      [x0, y1, z0],
+      [x1, y1, z0],
+      [x1, y0, z0],
+    ],
+    [0, 0, -1],
+  );
+  builder.addQuad(
+    [
+      [x0, y0, z1],
+      [x1, y0, z1],
+      [x1, y1, z1],
+      [x0, y1, z1],
+    ],
+    [0, 0, 1],
+  );
+  builder.addQuad(
+    [
+      [x0, y0, z0],
+      [x0, y0, z1],
+      [x0, y1, z1],
+      [x0, y1, z0],
+    ],
+    [-1, 0, 0],
+  );
+  builder.addQuad(
+    [
+      [x1, y0, z1],
+      [x1, y0, z0],
+      [x1, y1, z0],
+      [x1, y1, z1],
+    ],
+    [1, 0, 0],
+  );
+  builder.addQuad(
+    [
+      [x0, y1, z0],
+      [x0, y1, iz0],
+      [x1, y1, iz0],
+      [x1, y1, z0],
+    ],
+    [0, 1, 0],
+  );
+  builder.addQuad(
+    [
+      [x0, y1, iz1],
+      [x0, y1, z1],
+      [x1, y1, z1],
+      [x1, y1, iz1],
+    ],
+    [0, 1, 0],
+  );
+  builder.addQuad(
+    [
+      [x0, y1, iz0],
+      [x0, y1, iz1],
+      [ix0, y1, iz1],
+      [ix0, y1, iz0],
+    ],
+    [0, 1, 0],
+  );
+  builder.addQuad(
+    [
+      [ix1, y1, iz0],
+      [ix1, y1, iz1],
+      [x1, y1, iz1],
+      [x1, y1, iz0],
+    ],
+    [0, 1, 0],
+  );
+  builder.addQuad(
+    [
+      [ix0, soilY, iz0],
+      [ix1, soilY, iz0],
+      [ix1, y1, iz0],
+      [ix0, y1, iz0],
+    ],
+    [0, 0, 1],
+  );
+  builder.addQuad(
+    [
+      [ix0, soilY, iz1],
+      [ix0, y1, iz1],
+      [ix1, y1, iz1],
+      [ix1, soilY, iz1],
+    ],
+    [0, 0, -1],
+  );
+  builder.addQuad(
+    [
+      [ix0, soilY, iz1],
+      [ix0, soilY, iz0],
+      [ix0, y1, iz0],
+      [ix0, y1, iz1],
+    ],
+    [1, 0, 0],
+  );
+  builder.addQuad(
+    [
+      [ix1, soilY, iz0],
+      [ix1, soilY, iz1],
+      [ix1, y1, iz1],
+      [ix1, y1, iz0],
+    ],
+    [-1, 0, 0],
+  );
+  builder.addQuad(
+    [
+      [ix0, soilY, iz0],
+      [ix0, soilY, iz1],
+      [ix1, soilY, iz1],
+      [ix1, soilY, iz0],
+    ],
+    [0, 1, 0],
+  );
+  return { mode: "custom", ...builder.build() };
+}
+
+/**
+ * Tapered pot inside the size box.
+ *
+ * The foot is narrower than the lip. The lip stays inside the size box,
+ * clear of the corners, so the round plan reads against the placement
+ * outline. A soil disc sits below the lip. The round plan uses the
+ * shorter horizontal edge.
+ *
+ * @param sx - Width.
+ * @param sy - Height.
+ * @param sz - Depth.
+ * @returns A custom mesh.
+ */
+function buildPot(sx: number, sy: number, sz: number): BodyPlan {
+  const builder = new Builder();
+  const span = Math.min(sx, sz);
+  const footR = 0.18 * span;
+  const shoulderR = 0.3 * span;
+  const rimR = 0.36 * span;
+  const y0 = -sy / 2;
+  const y1 = sy / 2;
+  const lipBottom = y1 - 0.16 * sy;
+  const bodyLen = lipBottom - y0;
+  addCylinder(builder, "y", [0, (y0 + lipBottom) / 2, 0], bodyLen, footR, shoulderR, "start");
+  const overlap = Math.min(0.02 * sy, 0.16 * sy * 0.5);
+  const lipStart = lipBottom - overlap;
+  addCylinder(builder, "y", [0, (lipStart + y1) / 2, 0], y1 - lipStart, rimR, rimR, "none");
+  const soilY = lipBottom - 0.22 * sy;
+  const along = (soilY - y0) / bodyLen;
+  const wallR = footR + (shoulderR - footR) * along;
+  addDisc(builder, [0, soilY, 0], wallR);
+  return { mode: "custom", ...builder.build() };
+}
+
+/**
  * Centrifugal pump inside the size box.
  *
  * The outlet elbow aims at local -Z, the block front when facing is 0.
@@ -656,13 +864,18 @@ function addBox(builder: Builder, center: Vec3, size: Vec3): void {
 }
 
 /**
- * Add a closed cylinder along one axis.
+ * Add a cylinder or a frustum along one axis.
+ *
+ * `endRadius` differs from `radius` on a taper. The start cap is the
+ * negative end of the axis. A pot leaves the top open and caps the foot.
  *
  * @param builder - Mesh being filled.
  * @param axis - Length axis.
  * @param center - Cylinder centre.
  * @param length - Length along `axis`.
- * @param radius - Radius. A non-positive value adds nothing.
+ * @param radius - Radius at the negative end. A non-positive value adds nothing.
+ * @param endRadius - Radius at the positive end. Defaults to `radius`.
+ * @param caps - Which ends are closed. Defaults to both.
  */
 function addCylinder(
   builder: Builder,
@@ -670,22 +883,24 @@ function addCylinder(
   center: Vec3,
   length: number,
   radius: number,
+  endRadius = radius,
+  caps: "both" | "start" | "end" | "none" = "both",
 ): void {
-  if (length <= 1e-5 || radius <= 1e-5) {
+  if (length <= 1e-5 || radius <= 1e-5 || endRadius <= 1e-5) {
     return;
   }
   const segments = 16;
   const half = length / 2;
-  const ringAt = (axial: number): Vec3[] => {
+  const ringAt = (axial: number, ringRadius: number): Vec3[] => {
     const ring: Vec3[] = [];
     for (let index = 0; index < segments; index += 1) {
       const theta = (2 * Math.PI * index) / segments;
-      ring.push(placeOnAxis(axis, center, axial, Math.cos(theta) * radius, Math.sin(theta) * radius));
+      ring.push(placeOnAxis(axis, center, axial, Math.cos(theta) * ringRadius, Math.sin(theta) * ringRadius));
     }
     return ring;
   };
-  const start = ringAt(-half);
-  const finish = ringAt(half);
+  const start = ringAt(-half, radius);
+  const finish = ringAt(half, endRadius);
   for (let index = 0; index < segments; index += 1) {
     const next = (index + 1) % segments;
     const a = start[index] ?? center;
@@ -703,8 +918,33 @@ function addCylinder(
     const s1 = start[next] ?? startCenter;
     const e0 = finish[index] ?? endCenter;
     const e1 = finish[next] ?? endCenter;
-    builder.addQuad([startCenter, s1, s0, s0], axisStep(axis, -1));
-    builder.addQuad([endCenter, e0, e1, e1], axisStep(axis, 1));
+    if (caps === "both" || caps === "start") {
+      builder.addQuad([startCenter, s1, s0, s0], axisStep(axis, -1));
+    }
+    if (caps === "both" || caps === "end") {
+      builder.addQuad([endCenter, e0, e1, e1], axisStep(axis, 1));
+    }
+  }
+}
+
+/**
+ * Add a flat disc in the horizontal plane.
+ *
+ * @param builder - Mesh being filled.
+ * @param center - Disc centre.
+ * @param radius - Radius. A non-positive value adds nothing.
+ */
+function addDisc(builder: Builder, center: Vec3, radius: number): void {
+  if (radius <= 1e-5) {
+    return;
+  }
+  const segments = 16;
+  for (let index = 0; index < segments; index += 1) {
+    const theta0 = (2 * Math.PI * index) / segments;
+    const theta1 = (2 * Math.PI * (index + 1)) / segments;
+    const a: Vec3 = [center[0] + Math.cos(theta0) * radius, center[1], center[2] + Math.sin(theta0) * radius];
+    const b: Vec3 = [center[0] + Math.cos(theta1) * radius, center[1], center[2] + Math.sin(theta1) * radius];
+    builder.addQuad([center, b, a, a], [0, 1, 0]);
   }
 }
 

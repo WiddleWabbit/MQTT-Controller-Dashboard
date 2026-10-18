@@ -98,6 +98,96 @@ describe("buildBody", () => {
     expect((depth.max[2] ?? 0) - (depth.min[2] ?? 0)).toBeGreaterThan(0.5);
   });
 
+  it("draws a garden bed as a trough with the soil below the rim", () => {
+    for (const size of [
+      [4, 2, 2],
+      [1, 1, 1],
+    ] as [number, number, number][]) {
+      const mesh = buildBody("garden-bed", size, { kind: "flat" });
+      expect(mesh.mode).toBe("custom");
+      if (mesh.mode !== "custom") {
+        return;
+      }
+      const [sx, sy, sz] = size;
+      const wall = 0.125 * Math.min(sx, sz);
+      const soilY = sy / 2 - 0.62 * sy;
+      expect(insideBox(mesh.positions, size)).toBe(true);
+      const box = extent(mesh.positions);
+      expect(box.max[0] ?? 0).toBeCloseTo(sx / 2, 3);
+      expect(box.min[0] ?? 0).toBeCloseTo(-sx / 2, 3);
+      expect(box.max[2] ?? 0).toBeCloseTo(sz / 2, 3);
+      expect(box.min[2] ?? 0).toBeCloseTo(-sz / 2, 3);
+      expect(box.max[1] ?? 0).toBeCloseTo(sy / 2, 3);
+      expect(box.min[1] ?? 0).toBeCloseTo(-sy / 2, 3);
+      const rim = band(mesh.positions, (y) => y > sy / 2 - 0.02);
+      expect(rim.xSpan).toBeCloseTo(sx, 3);
+      const soil = band(mesh.positions, (y) => Math.abs(y - soilY) < 0.02);
+      expect(soil.xSpan).toBeCloseTo(sx - 2 * wall, 3);
+      expect(soil.xSpan).toBeLessThan(sx - 0.1);
+      expect(soil.minZ).toBeCloseTo(-(sz / 2 - wall), 3);
+      expect(unitNormals(mesh.normals)).toBe(true);
+      expect(indicesInRange(mesh.indices, mesh.positions.length / 3)).toBe(true);
+    }
+    const fenced = buildBody("garden-bed", [4, 2, 2], { kind: "fence", flute: "square" });
+    expect(fenced.mode).toBe("custom");
+    if (fenced.mode !== "custom") {
+      return;
+    }
+    const trough = extent(fenced.positions);
+    expect((trough.max[2] ?? 0) - (trough.min[2] ?? 0)).toBeCloseTo(2, 3);
+  });
+
+  it("draws a pot wider at the lip than the foot, with soil under the rim", () => {
+    for (const size of [
+      [2, 2, 2],
+      [4, 1, 2],
+    ] as [number, number, number][]) {
+      const mesh = buildBody("pot", size, { kind: "flat" });
+      expect(mesh.mode).toBe("custom");
+      if (mesh.mode !== "custom") {
+        return;
+      }
+      const [sx, sy, sz] = size;
+      const span = Math.min(sx, sz);
+      const footR = 0.18 * span;
+      const shoulderR = 0.3 * span;
+      const rimR = 0.36 * span;
+      const y0 = -sy / 2;
+      const y1 = sy / 2;
+      const lipBottom = y1 - 0.16 * sy;
+      const soilY = lipBottom - 0.22 * sy;
+      const along = (soilY - y0) / (lipBottom - y0);
+      const wallR = footR + (shoulderR - footR) * along;
+      expect(insideBox(mesh.positions, size)).toBe(true);
+      const box = extent(mesh.positions);
+      expect(box.max[1] ?? 0).toBeCloseTo(y1, 3);
+      expect(box.min[1] ?? 0).toBeCloseTo(y0, 3);
+      expect(Math.abs((box.max[0] ?? 0) + (box.min[0] ?? 0))).toBeLessThan(0.02);
+      expect(Math.abs((box.max[2] ?? 0) + (box.min[2] ?? 0))).toBeLessThan(0.02);
+      const lip = band(mesh.positions, (y) => y > y1 - 0.02 * sy);
+      const foot = band(mesh.positions, (y) => y < y0 + 0.02 * sy);
+      expect(lip.xSpan).toBeCloseTo(2 * rimR, 3);
+      expect(lip.xSpan).toBeLessThan(span * 0.8);
+      expect(lip.maxZ - lip.minZ).toBeCloseTo(lip.xSpan, 3);
+      expect(foot.xSpan).toBeCloseTo(2 * footR, 3);
+      expect(lip.xSpan).toBeGreaterThan(foot.xSpan);
+      expect(hasVertex(mesh.positions, (x, y, z) => Math.abs(y - soilY) < 1e-3 && Math.hypot(x, z) < 0.02)).toBe(true);
+      expect(
+        hasVertex(mesh.positions, (x, y, z) => Math.abs(y - soilY) < 1e-3 && Math.abs(Math.hypot(x, z) - wallR) < 0.02),
+      ).toBe(true);
+      expect(soilY).toBeLessThan(y1 - 0.1 * sy);
+      expect(unitNormals(mesh.normals)).toBe(true);
+      expect(indicesInRange(mesh.indices, mesh.positions.length / 3)).toBe(true);
+    }
+    const fenced = buildBody("pot", [2, 2, 2], { kind: "fence", flute: "trapezoid" });
+    expect(fenced.mode).toBe("custom");
+    if (fenced.mode !== "custom") {
+      return;
+    }
+    const round = extent(fenced.positions);
+    expect((round.max[0] ?? 0) - (round.min[0] ?? 0)).toBeGreaterThan(1);
+  });
+
   it("cuts a cross pattern along the height as well as the width", () => {
     const mesh = buildBody("box", [2, 1, 1], {
       kind: "cross",

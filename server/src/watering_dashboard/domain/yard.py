@@ -76,7 +76,9 @@ class SurfaceProfile:
 
 
 _FLAT = SurfaceProfile("flat")
-_SHAPES = frozenset({"box", "cylinder", "rounded-cylinder", "pump"})
+_SHAPES = frozenset({"box", "cylinder", "rounded-cylinder", "pump", "garden-bed", "pot"})
+_FINISHED = frozenset({"pump", "garden-bed", "pot"})
+_SHAPE_OWNER = {"pump": "pump", "garden-bed": "zone", "pot": "zone"}
 _FLUTES = frozenset({"trapezoid", "square", "sawtooth"})
 _GROOVE_FORMS = frozenset({"rectangle", "trapezoid"})
 
@@ -98,9 +100,11 @@ class SceneObject:
         raw_empty: Raw count that means empty. Tanks only.
         raw_full: Raw count that means full. Tanks only. May be below
             ``raw_empty``.
-        shape: ``box``, ``cylinder``, ``rounded-cylinder``, or ``pump``.
-            ``pump`` is legal only on a pump, and only with a flat face.
-            An older object that omits it means ``box``.
+        shape: ``box``, ``cylinder``, ``rounded-cylinder``, ``pump``,
+            ``garden-bed``, or ``pot``. ``pump`` is legal only on a pump.
+            ``garden-bed`` and ``pot`` are legal only on a zone. Those
+            three keep a flat face. An older object that omits the field
+            means ``box``.
         profile: Surface treatment. An older object that omits it means
             a flat face.
     """
@@ -414,7 +418,7 @@ def _object(raw: Mapping[str, object]) -> SceneObject:
     capacity, raw_empty, raw_full = _calibration(kind, raw)
     shape = _shape(raw, str(kind))
     profile = _profile(raw)
-    if shape == "pump" and profile.kind != "flat":
+    if shape in _FINISHED and profile.kind != "flat":
         raise ValueError("bad shape")
     return SceneObject(
         id=object_id,
@@ -474,21 +478,26 @@ def _shape(raw: Mapping[str, object], kind: str) -> str:
 
     Args:
         raw: One object mapping.
-        kind: Object type. ``pump`` is legal only when this is ``pump``.
+        kind: Object type. ``pump`` is legal only on a pump.
+            ``garden-bed`` and ``pot`` are legal only on a zone.
 
     Returns:
-        ``box``, ``cylinder``, ``rounded-cylinder``, or ``pump``.
+        ``box``, ``cylinder``, ``rounded-cylinder``, ``pump``,
+        ``garden-bed``, or ``pot``.
 
     Raises:
         ValueError: The field is present and not one of those solids,
-            or ``pump`` is set on another type.
+            or a finished solid is set on the wrong type.
     """
     if "shape" not in raw:
         return "box"
     value = raw.get("shape")
-    if value not in _SHAPES or (value == "pump" and kind != "pump"):
+    if not isinstance(value, str) or value not in _SHAPES:
         raise ValueError("bad shape")
-    return str(value)
+    owner = _SHAPE_OWNER.get(value)
+    if owner is not None and kind != owner:
+        raise ValueError("bad shape")
+    return value
 
 
 def _profile(raw: Mapping[str, object]) -> SurfaceProfile:

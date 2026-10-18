@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { blockColour, groundColour, type YardStyle } from "./appearance";
-import { buildBody, openVessel } from "./body";
+import { buildBody, isFinishedShape, openVessel } from "./body";
 import { COLOURS, FILL_COLOUR, HIGHLIGHT_COLOUR, mixHex } from "./colours";
 import { applyWeather, daylight, type WeatherName } from "./daylight";
 import { SUN_DISTANCE, sunDirection } from "./frame";
@@ -169,6 +169,7 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
         block.id === model.selectedId,
         openTank,
         subject != null && block.id !== subject,
+        isFinishedShape(shape),
       ),
     );
     bodyMesh.name = "body";
@@ -181,9 +182,9 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
     bodyMesh.receiveShadow = true;
     bodyMesh.userData.objectId = block.id;
     group.add(bodyMesh);
-    // A sheet is thinner than its placement box, and a pump is drawn inside
-    // that box. The invisible mesh keeps a click on the footprint.
-    if (isSheet(profile) || shape === "pump") {
+    // A sheet is thinner than its placement box. A finished body is drawn
+    // inside that box. The invisible mesh keeps a click on the footprint.
+    if (isSheet(profile) || isFinishedShape(shape)) {
       const hit = new THREE.Mesh(boxGeometry, hitMaterial);
       hit.name = "hit";
       hit.scale.set(sx, sy, sz);
@@ -340,16 +341,18 @@ function materialFor(
 /**
  * Choose the material for one block.
  *
- * The editor selection is a half-transparent clone that does not write
- * depth, so the handles behind it stay visible. An open tank clones the
- * colour and draws both sides, so the inside of the vessel can be seen.
- * Every other block, while one block is focused, is a 0.28 clone. The
- * shared source stays opaque for the blocks that still use it.
+ * The editor selection is a half-transparent clone. A plain block does not
+ * write depth, so the handles behind it stay visible. A finished body still
+ * writes depth, so its cavity stays readable while it is selected. An open
+ * tank clones the colour and draws both sides, so the inside of the vessel
+ * can be seen. Every other block, while one block is focused, is a 0.28
+ * clone. The shared source stays opaque for the blocks that still use it.
  *
  * @param source - Opaque material chosen for this block.
  * @param selected - Whether this block is the editor selection.
  * @param openTank - Whether this block is the open tank.
  * @param aside - Whether another block is focused and this block should fade.
+ * @param keepDepth - Whether a selected body still writes depth.
  * @returns The material for the body mesh.
  */
 function blockMaterial(
@@ -357,6 +360,7 @@ function blockMaterial(
   selected: boolean,
   openTank: boolean,
   aside: boolean,
+  keepDepth: boolean,
 ): THREE.MeshLambertMaterial {
   if (openTank) {
     const vessel = source.clone();
@@ -369,7 +373,7 @@ function blockMaterial(
   const faded = source.clone();
   faded.transparent = true;
   faded.opacity = selected ? 0.5 : 0.28;
-  faded.depthWrite = !selected;
+  faded.depthWrite = keepDepth || !selected;
   return faded;
 }
 

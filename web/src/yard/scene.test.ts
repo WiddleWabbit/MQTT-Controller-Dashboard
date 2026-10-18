@@ -516,6 +516,58 @@ describe("buildYard", () => {
     }
   });
 
+  it("draws a garden bed and a pot as their own meshes with a full-size hit box", () => {
+    const scene = new THREE.Scene();
+    const zone = blocks().find((block) => block.id === "zone-garden");
+    if (zone === undefined) {
+      throw new Error("zone");
+    }
+    buildYard(scene, {
+      blocks: [
+        { ...zone, id: "bed", shape: "garden-bed" },
+        { ...zone, id: "pot", shape: "pot", position: [8, 0, 0] },
+      ],
+      fillById: new Map(),
+      activeIds: new Set(),
+      highlightedIds: new Set(),
+      selectedId: null,
+    });
+    for (const id of ["bed", "pot"]) {
+      const group = scene.getObjectByName(`block:${id}`);
+      const body = group?.children.find((child) => child.name === "body");
+      const hit = group?.getObjectByName("hit");
+      expect(body instanceof THREE.Mesh && body.geometry.type).toBe("BufferGeometry");
+      expect(body instanceof THREE.Mesh && body.scale.toArray()).toEqual([1, 1, 1]);
+      expect(hit).toBeInstanceOf(THREE.Mesh);
+      if (hit instanceof THREE.Mesh) {
+        expect(hit.scale.toArray()).toEqual([zone.size[0], zone.size[1], zone.size[2]]);
+        const material = hit.material;
+        expect(material instanceof THREE.Material && material.opacity).toBe(0);
+      }
+    }
+  });
+
+  it("writes depth on a selected finished body so the shape stays visible", () => {
+    const zone = blocks().find((block) => block.id === "zone-garden");
+    if (zone === undefined) {
+      throw new Error("zone");
+    }
+    for (const shape of ["garden-bed", "pot", "pump"] as const) {
+      const scene = new THREE.Scene();
+      buildYard(scene, {
+        blocks: [{ ...zone, id: "picked", shape }],
+        fillById: new Map(),
+        activeIds: new Set(),
+        highlightedIds: new Set(),
+        selectedId: "picked",
+      });
+      const body = scene.getObjectByName("block:picked")?.children.find((child) => child.name === "body");
+      const material = body instanceof THREE.Mesh ? body.material : null;
+      expect(material instanceof THREE.MeshLambertMaterial && material.opacity).toBeCloseTo(0.5);
+      expect(material instanceof THREE.MeshLambertMaterial && material.depthWrite).toBe(true);
+    }
+  });
+
   it("fills a round tank with a cylinder", () => {
     const scene = new THREE.Scene();
     const tank = blocks().find((block) => block.id === "tank-main");

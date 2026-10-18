@@ -11,8 +11,9 @@ export type ObjectType = "decor" | "plant" | "tank" | "pump" | "zone" | "control
  * Solid the block fills.
  *
  * A missing value means a rectangle. `pump` is a centrifugal pump stored on a pump block.
+ * `garden-bed` and `pot` are stored on a zone.
  */
-export type BlockShape = "box" | "cylinder" | "rounded-cylinder" | "pump";
+export type BlockShape = "box" | "cylinder" | "rounded-cylinder" | "pump" | "garden-bed" | "pot";
 
 /** Fence rib. */
 export type FenceFlute = "trapezoid" | "square" | "sawtooth";

@@ -173,6 +173,8 @@ describe("Editor", () => {
     expect(look).toContain("Rectangle");
     expect(look).toContain("Cylinder");
     expect(look).toContain("Rounded cylinder");
+    expect(look).not.toContain("Garden bed");
+    expect(look).not.toContain("Pot");
     expect(look).toContain("Fence");
     expect(look).toContain("Cross");
     expect(look).not.toContain("Custom Orb");
@@ -198,7 +200,12 @@ describe("Editor", () => {
       />,
     );
     const pumpLook = pumpHtml.slice(pumpHtml.indexOf('data-panel="appearance"'), pumpHtml.indexOf('data-panel="link"'));
-    expect(pumpLook).toContain("Pump");
+    expect(pumpLook.indexOf("Rectangle")).toBeGreaterThan(-1);
+    expect(pumpLook.indexOf("Cylinder")).toBeGreaterThan(pumpLook.indexOf("Rectangle"));
+    expect(pumpLook.indexOf("Pump")).toBeGreaterThan(pumpLook.indexOf("Cylinder"));
+    expect(pumpLook).not.toContain("Rounded cylinder");
+    expect(pumpLook).not.toContain("Garden bed");
+    expect(pumpLook).not.toContain("Pot");
     expect(pumpLook).toContain("Fence");
     const zone: SceneObject = { ...tank, id: "bed", type: "zone", name: "Bed", colour: "green" };
     const zoneHtml = renderToStaticMarkup(
@@ -218,6 +225,9 @@ describe("Editor", () => {
     );
     const zoneLook = zoneHtml.slice(zoneHtml.indexOf('data-panel="appearance"'), zoneHtml.indexOf('data-panel="link"'));
     expect(zoneLook).toContain("Rectangle");
+    expect(zoneLook).toContain("Rounded cylinder");
+    expect(zoneLook).toContain("Garden bed");
+    expect(zoneLook).toContain("Pot");
     expect(zoneLook).not.toContain("Pump");
     const chosenHtml = renderToStaticMarkup(
       <Editor
@@ -241,6 +251,26 @@ describe("Editor", () => {
     expect(chosen).toContain("Pump");
     expect(chosen).not.toContain("Fence");
     expect(chosen).not.toContain("Flat");
+    for (const shape of ["garden-bed", "pot"] as const) {
+      const planted = renderToStaticMarkup(
+        <Editor
+          draft={{ revision: 1, objects: [{ ...zone, shape }] }}
+          selectedId="bed"
+          choices={choices}
+          bindings={[]}
+          notice=""
+          onAdd={() => undefined}
+          onChange={() => undefined}
+          onDelete={() => undefined}
+          onBind={() => undefined}
+          onSave={() => undefined}
+          onCancel={() => undefined}
+        />,
+      );
+      const plantedLook = planted.slice(planted.indexOf('data-panel="appearance"'), planted.indexOf('data-panel="link"'));
+      expect(plantedLook).not.toContain("Fence");
+      expect(plantedLook).not.toContain("Flat");
+    }
   });
 
   it("shows fence flutes and groove measurements on the appearance tab", () => {

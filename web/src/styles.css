@@ -656,8 +656,9 @@ button {
 }
 
 .choice-row button[aria-pressed="true"] {
+  background: var(--ink);
+  color: #fff;
   border-color: var(--ink);
-  box-shadow: inset 0 0 0 1px var(--ink);
 }
 
 .editor .row,

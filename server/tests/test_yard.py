@@ -205,6 +205,31 @@ def test_pump_shape_is_only_legal_on_a_pump() -> None:
         )
 
 
+def test_zone_bed_and_pot_are_only_legal_on_a_zone() -> None:
+    """A garden bed and a pot round-trip on a zone and are rejected elsewhere."""
+    for shape in ("garden-bed", "pot"):
+        loaded = layout_from_document({"revision": 1, "objects": [_zone(shape=shape)]})
+        assert loaded.objects[0].shape == shape
+        assert loaded.objects[0].profile.kind == "flat"
+        stored = layout_document(loaded)["objects"][0]
+        assert stored["shape"] == shape
+        assert "profile" not in stored
+        for kind in ("pump", "tank", "decor"):
+            with pytest.raises(ValueError):
+                layout_from_document({"revision": 0, "objects": [_zone(type=kind, shape=shape)]})
+        with pytest.raises(ValueError):
+            layout_from_document(
+                {
+                    "revision": 0,
+                    "objects": [_zone(shape=shape, profile={"kind": "fence", "flute": "square"})],
+                }
+            )
+    pump = layout_from_document(
+        {"revision": 0, "objects": [_zone(type="pump", shape="rounded-cylinder")]}
+    )
+    assert pump.objects[0].shape == "rounded-cylinder"
+
+
 def test_layout_delete_conflicts_names_schedules_and_save_does_not() -> None:
     """Schedule references are reported beside save, which ignores them."""
     conflicts = layout_delete_conflicts(["z1", "p1"], {"z1": ["morning"]})
