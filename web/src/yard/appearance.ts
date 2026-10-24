@@ -47,11 +47,14 @@ export function blockColour(style: YardStyle): string {
 /**
  * Ground colour for a style.
  *
+ * A step under the block face, so a flat top still reads when the shadow
+ * is soft. Pale keeps the same ratio under its block colour.
+ *
  * @param style - Infographic or pale.
  * @returns `#rrggbb`.
  */
 export function groundColour(style: YardStyle): string {
-  return style === "pale" ? "#e7eef2" : "#fbfcfe";
+  return style === "pale" ? "#cbd9e3" : "#e3e9ef";
 }
 
 /**

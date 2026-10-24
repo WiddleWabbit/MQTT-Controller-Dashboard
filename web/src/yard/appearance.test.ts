@@ -32,8 +32,8 @@ describe("yard appearance", () => {
     );
     expect(skyBackground("pale", "sun")).toBe("#d5d8dc");
     expect(skyBackground("pale", "night")).toBe("#c5d0de");
-    expect(groundColour("infographic")).toBe("#fbfcfe");
-    expect(groundColour("pale")).toBe("#e7eef2");
+    expect(groundColour("infographic")).toBe("#e3e9ef");
+    expect(groundColour("pale")).toBe("#cbd9e3");
   });
 
   it("picks the sky band from the same east and west limits as the light", () => {

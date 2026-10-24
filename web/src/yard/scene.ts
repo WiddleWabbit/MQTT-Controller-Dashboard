@@ -48,12 +48,13 @@ export interface YardModel {
 }
 
 /**
- * Replace the scene with the ground, two lights, and one group per block.
+ * Replace the scene with the ground, three lights, and one group per block.
  *
  * A flat rectangle shares one box. A flat cylinder shares one cylinder.
  * Any other body has its own mesh. Each colour token has one Lambert
- * material, plus the fill, the highlight, and the pulsing pump. The sun
- * casts a soft shadow onto the ground.
+ * material, plus the fill, the highlight, and the pulsing pump. A hemisphere
+ * lights upward faces and casts nothing. The sun casts a soft shadow onto
+ * the ground.
  *
  * @param scene - Scene to rebuild. Previous children are removed.
  * @param model - Boxes and the live flags that change their colour.
@@ -114,12 +115,16 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
   groundMesh.receiveShadow = true;
   scene.add(groundMesh);
 
-  // Lambert multiplies irradiance by 1/π. The ambient term is a fraction of π
-  // so shadowed faces stay a light gray. A known sun sits along azimuth and
-  // elevation. An unknown sun keeps the fixed rig and the daytime pair.
-  // The moon grade supplies its own aim once the sun is fully down.
+  // Lambert multiplies irradiance by 1/π. The hemisphere keeps upward faces
+  // light when the sun is low. Ambient and sun stay under a full white so a
+  // lit face is not clipped. A known sun sits along azimuth and elevation.
+  // An unknown sun keeps the fixed rig and the daytime pair. The moon grade
+  // supplies its own aim once the sun is fully down.
   const light = applyWeather(daylight(model.sun ?? null), model.weather ?? "clear");
   const ambient = new THREE.AmbientLight(light.ambientColor, light.ambientIntensity);
+  const fill = new THREE.HemisphereLight(light.fillSky, light.fillGround, light.fillIntensity);
+  fill.name = "fill";
+  fill.position.set(0, 1, 0);
   const sun = new THREE.DirectionalLight(light.sunColor, light.sunIntensity);
   const aim = light.aim ?? model.sun ?? null;
   if (aim == null) {
@@ -145,7 +150,7 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
   sun.shadow.camera.right = shadowSpan;
   sun.shadow.camera.top = shadowSpan;
   sun.shadow.camera.bottom = -shadowSpan;
-  scene.add(ambient, sun, sun.target);
+  scene.add(ambient, fill, sun, sun.target);
 
   for (const block of model.blocks) {
     const [sx, sy, sz] = block.size;

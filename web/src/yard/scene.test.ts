@@ -88,7 +88,7 @@ describe("buildYard", () => {
     expect(sun.position.y).toBeGreaterThan(4);
     expect(sun.castShadow).toBe(true);
     expect(sun.intensity).toBeCloseTo(grade.sunIntensity);
-    expect(sun.intensity).not.toBeCloseTo(Math.PI * 0.85);
+    expect(sun.intensity).not.toBeCloseTo(Math.PI * 0.38);
   });
 
   it("aims a dim moon opposite a sun that is fully down", () => {
@@ -113,10 +113,10 @@ describe("buildYard", () => {
       throw new Error("moon");
     }
     const direction = sunDirection(0, aim.azimuth, aim.elevation);
-    expect(ambient?.intensity).toBeCloseTo(Math.PI * 0.45);
-    expect(sun.intensity).toBeCloseTo(Math.PI * 0.34);
+    expect(ambient?.intensity).toBeCloseTo(Math.PI * 0.18);
+    expect(sun.intensity).toBeCloseTo(Math.PI * 0.22);
     expect(sun.intensity).toBeGreaterThan(0);
-    expect(sun.intensity).toBeLessThan(Math.PI * 0.85);
+    expect(sun.intensity).toBeLessThan(Math.PI * 0.38);
     expect(sun.castShadow).toBe(true);
     expect(sun.shadow.radius).toBe(12);
     expect(sun.position.x).toBeCloseTo(ground.position.x + direction[0] * SUN_DISTANCE);
@@ -137,11 +137,11 @@ describe("buildYard", () => {
     buildYard(scene, { ...model, weather: "fog" });
     const fogSun = scene.children.find((child) => child instanceof THREE.DirectionalLight);
     expect(fogSun?.castShadow).toBe(false);
-    expect(fogSun?.intensity).toBeCloseTo(Math.PI * 0.85 * 0.4);
+    expect(fogSun?.intensity).toBeCloseTo(Math.PI * 0.38 * 0.4);
     buildYard(scene, model);
     const clearSun = scene.children.find((child) => child instanceof THREE.DirectionalLight);
     expect(clearSun?.castShadow).toBe(true);
-    expect(clearSun?.intensity).toBeCloseTo(Math.PI * 0.85);
+    expect(clearSun?.intensity).toBeCloseTo(Math.PI * 0.38);
   });
 
   it("adds the ground and every block with shared boxes and a soft sun shadow", () => {
@@ -158,10 +158,18 @@ describe("buildYard", () => {
     expect(scene.getObjectByName("block:zone-garden")).toBeDefined();
     expect(scene.getObjectByName("block:pump-house")).toBeDefined();
     const lights = scene.children.filter((child) => child instanceof THREE.Light);
-    expect(lights).toHaveLength(2);
+    expect(lights).toHaveLength(3);
     const ambient = lights.find((light) => light instanceof THREE.AmbientLight);
     const sun = lights.find((light) => light instanceof THREE.DirectionalLight);
-    expect(ambient?.intensity).toBeCloseTo(Math.PI * 0.62);
+    const fill = lights.find((light) => light instanceof THREE.HemisphereLight);
+    const grade = daylight(null);
+    expect(ambient?.intensity).toBeCloseTo(Math.PI * 0.22);
+    expect(fill?.intensity).toBeCloseTo(grade.fillIntensity);
+    expect(fill?.castShadow).toBe(false);
+    if (fill instanceof THREE.HemisphereLight) {
+      expect(fill.color.equals(new THREE.Color(grade.fillSky))).toBe(true);
+      expect(fill.groundColor.equals(new THREE.Color(grade.fillGround))).toBe(true);
+    }
     expect(sun?.castShadow).toBe(true);
     expect(sun?.position.y).toBe(28);
     expect(scene.background).toBeNull();

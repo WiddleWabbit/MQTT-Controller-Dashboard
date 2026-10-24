@@ -6,12 +6,18 @@ export interface LightAim {
 
 import { mixHex } from "./colours";
 
-/** Colours and intensities for the yard's two lights. */
+/** Colours and intensities for the yard's three lights. */
 export interface Daylight {
   ambientColor: string;
   ambientIntensity: number;
   sunColor: string;
   sunIntensity: number;
+  /** Hemisphere sky. Warms through sunrise and sunset, and casts no shadow. */
+  fillSky: string;
+  /** Hemisphere bounce from the ground. */
+  fillGround: string;
+  /** Hemisphere strength, in the same π units as the other lights. */
+  fillIntensity: number;
   /** False once the sun is too low for a useful contact shadow. */
   castShadow: boolean;
   /** Softness of the contact shadow. Larger is a softer edge. */
@@ -35,14 +41,20 @@ export interface SunSample {
   azimuth: number;
 }
 
-const DAY_AMBIENT = "#f3f6fa";
-const DAY_SUN = "#ffffff";
+const DAY_AMBIENT = "#f6f3ec";
+const DAY_SUN = "#fff6e8";
 const MOON_AMBIENT = "#c5ceda";
 const MOON_SUN = "#d5e4f5";
-const DAY_AMBIENT_INTENSITY = Math.PI * 0.62;
-const MOON_AMBIENT_INTENSITY = Math.PI * 0.45;
-const DAY_SUN_INTENSITY = Math.PI * 0.85;
-const MOON_SUN_INTENSITY = Math.PI * 0.34;
+const DAY_AMBIENT_INTENSITY = Math.PI * 0.22;
+const MOON_AMBIENT_INTENSITY = Math.PI * 0.18;
+const DAY_SUN_INTENSITY = Math.PI * 0.38;
+const MOON_SUN_INTENSITY = Math.PI * 0.22;
+/** Overhead fill. Upward faces stay light when the sun is on the horizon. */
+const DAY_FILL_SKY = "#f7f3ea";
+const DAY_FILL_GROUND = "#e6d9cc";
+const MOON_FILL_SKY = "#e7eef6";
+const MOON_FILL_GROUND = "#c5d0dc";
+const FILL_INTENSITY = Math.PI * 0.48;
 const DAY_SHADOW_RADIUS = 3;
 const MOON_SHADOW_RADIUS = 12;
 /** Below this the sun is fully down and the moon grade takes over. */
@@ -52,10 +64,10 @@ const NIGHT_ELEVATION = -8;
  * A light on the horizon skims the ground and the shadow disappears.
  */
 const LOW_SUN_ELEVATION = 8;
-/** How far the fill drops through the middle of sunrise and sunset. */
-const HORIZON_AMBIENT_DIP = Math.PI * 0.28;
+/** How far the ambient drops through the middle of sunrise and sunset. */
+const HORIZON_AMBIENT_DIP = Math.PI * 0.08;
 /** Extra directional light at the warmest part of sunrise and sunset. */
-const HORIZON_SUN_LIFT = Math.PI * 0.4;
+const HORIZON_SUN_LIFT = Math.PI * 0.2;
 /** Eastern sunrise holds until the sun is this far up. */
 const SUNRISE_ELEVATION = 18;
 /** Western sunset has already finished once the sun is this far up. */
@@ -66,12 +78,19 @@ const SUNRISE_SUN = "#ffb15a";
 const SUNSET_SUN = "#ff8f6a";
 const SUNRISE_AMBIENT = "#ffe0c2";
 const SUNSET_AMBIENT = "#ffd0b8";
+const SUNRISE_FILL_SKY = "#ffd59a";
+const SUNRISE_FILL_GROUND = "#f2c48e";
+const SUNSET_FILL_SKY = "#ffc2a4";
+const SUNSET_FILL_GROUND = "#eab39a";
 
 const DAY: Daylight = {
   ambientColor: DAY_AMBIENT,
   ambientIntensity: DAY_AMBIENT_INTENSITY,
   sunColor: DAY_SUN,
   sunIntensity: DAY_SUN_INTENSITY,
+  fillSky: DAY_FILL_SKY,
+  fillGround: DAY_FILL_GROUND,
+  fillIntensity: FILL_INTENSITY,
   castShadow: true,
   shadowRadius: DAY_SHADOW_RADIUS,
   aim: null,
@@ -85,13 +104,15 @@ const DAY: Daylight = {
  * A western sun reaches day at 15°, so sunrise lasts longer than sunset.
  * Due south is the eastern side, which keeps a winter noon out of the
  * sunset grade. The blend is continuous in colour and intensity. Through
- * that blend the fill drops and the directional light stays stronger, so
- * the faces separate. Below 8° the light is aimed at 8° and the shadow
- * stays on. At and below -8° a dim cool light aims opposite the sun.
- * That moon is a stand-in, not a lunar ephemeris.
+ * that blend the ambient dips and the directional light runs stronger than
+ * the high sun, so vertical faces separate. The hemisphere keeps upward
+ * faces light, and its colour warms with the sunrise and sunset. Below 8°
+ * the light is aimed at 8°
+ * and the shadow stays on. At and below -8° a dim cool light aims opposite
+ * the sun. That moon is a stand-in, not a lunar ephemeris.
  *
  * @param sun - Elevation and azimuth, or null when the site has no coordinates.
- * @returns Ambient and directional colours, intensities, shadow, and an optional aim.
+ * @returns Ambient, hemisphere, and directional colours, intensities, shadow, and an optional aim.
  */
 export function daylight(sun: SunSample | null): Daylight {
   if (sun === null || sun.elevation >= dayElevation(sun.azimuth)) {
@@ -119,6 +140,17 @@ export function daylight(sun: SunSample | null): Daylight {
     sunColor: mixHex(mixHex(moon.sunColor, DAY.sunColor, t), eastern ? SUNRISE_SUN : SUNSET_SUN, warmth),
     sunIntensity:
       moon.sunIntensity + (DAY.sunIntensity - moon.sunIntensity) * t + HORIZON_SUN_LIFT * warmth * warmth,
+    fillSky: mixHex(
+      mixHex(moon.fillSky, DAY.fillSky, t),
+      eastern ? SUNRISE_FILL_SKY : SUNSET_FILL_SKY,
+      warmth,
+    ),
+    fillGround: mixHex(
+      mixHex(moon.fillGround, DAY.fillGround, t),
+      eastern ? SUNRISE_FILL_GROUND : SUNSET_FILL_GROUND,
+      warmth,
+    ),
+    fillIntensity: FILL_INTENSITY,
     castShadow: true,
     shadowRadius: moon.shadowRadius + (DAY.shadowRadius - moon.shadowRadius) * t,
     aim: sun.elevation < LOW_SUN_ELEVATION ? { elevation: LOW_SUN_ELEVATION, azimuth: sun.azimuth } : null,
@@ -169,7 +201,7 @@ export function applyWeather(grade: Daylight, weather: WeatherName): Daylight {
     ...grade,
     sunIntensity: grade.sunIntensity * 0.4,
     ambientColor: mixHex(grade.ambientColor, "#e7eef3", 0.6),
-    ambientIntensity: Math.PI * 0.8,
+    ambientIntensity: Math.PI * 0.25,
     shadowRadius: Math.max(grade.shadowRadius, 10),
     castShadow: false,
   };
@@ -189,6 +221,9 @@ function moonLight(sun: SunSample): Daylight {
     ambientIntensity: MOON_AMBIENT_INTENSITY,
     sunColor: MOON_SUN,
     sunIntensity: MOON_SUN_INTENSITY,
+    fillSky: MOON_FILL_SKY,
+    fillGround: MOON_FILL_GROUND,
+    fillIntensity: FILL_INTENSITY,
     castShadow: true,
     shadowRadius: MOON_SHADOW_RADIUS,
     aim: { elevation, azimuth },
