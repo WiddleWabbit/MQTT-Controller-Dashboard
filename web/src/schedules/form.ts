@@ -1,3 +1,5 @@
+import type { ScheduleColour } from "./colours";
+
 /** Weekday labels. Index 0 is Monday, matching the schedule wire format. */
 export const WEEKDAY_LABELS = [
   "Monday",
@@ -19,6 +21,8 @@ export interface ScheduleRow {
   duration_seconds: number;
   zone_ids: string[];
   pump_id: string;
+  /** Palette token. An unknown value paints as royal. */
+  colour: string;
   phase: string;
   next_edge: string | null;
 }
@@ -39,6 +43,7 @@ export interface ScheduleRequest {
   duration_seconds: number;
   zone_ids: string[];
   pump_id: string;
+  colour: ScheduleColour;
 }
 
 /**
@@ -55,6 +60,7 @@ export interface ScheduleRequest {
  * @param input.durationMinutes - Length of the run, 1 to 240.
  * @param input.zoneIds - Zone object ids.
  * @param input.pumpId - Pump object id.
+ * @param input.colour - Palette token chosen in the form.
  * @returns The JSON body. `days` uses Monday = 0.
  */
 export function scheduleRequest(input: {
@@ -65,6 +71,7 @@ export function scheduleRequest(input: {
   durationMinutes: number;
   zoneIds: readonly string[];
   pumpId: string;
+  colour: ScheduleColour;
 }): ScheduleRequest {
   const days: number[] = [];
   const count = Math.min(input.days.length, WEEKDAY_LABELS.length);
@@ -81,6 +88,7 @@ export function scheduleRequest(input: {
     duration_seconds: input.durationMinutes * 60,
     zone_ids: [...input.zoneIds],
     pump_id: input.pumpId,
+    colour: input.colour,
   };
 }
 

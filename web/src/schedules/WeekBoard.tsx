@@ -8,13 +8,13 @@ import {
   moveWeekday,
   placeRuns,
   resizeDuration,
-  runColor,
   scrollTopForMinute,
   snappedDelta,
   weekDateNumbers,
   weekdayInTimeZone,
   type BoardRun,
 } from "./board";
+import { scheduleColourHex } from "./colours";
 import { clockFromMinute } from "./form";
 
 const DAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
@@ -24,6 +24,8 @@ const HEAD_PX = 40;
 export interface WeekRun extends BoardRun {
   name: string;
   enabled: boolean;
+  /** Palette token stored on the schedule. */
+  colour: string;
 }
 
 /**
@@ -176,6 +178,7 @@ export function WeekBoard(props: {
                       return null;
                     }
                     const box = barBox(bar);
+                    const paint = scheduleColourHex(run.colour);
                     const live =
                       run.enabled &&
                       today === day &&
@@ -197,8 +200,8 @@ export function WeekBoard(props: {
                           left: `${box.left}%`,
                           width: `${box.width}%`,
                           zIndex: bar.lane + 1,
-                          background: run.enabled ? runColor(run.id) : undefined,
-                          borderLeftColor: runColor(run.id),
+                          background: run.enabled ? paint : undefined,
+                          borderLeftColor: paint,
                         }}
                       >
                         <span className={bar.durationMinutes >= 20 ? "nm" : "nm clip"}>{run.name}</span>

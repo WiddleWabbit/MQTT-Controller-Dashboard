@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Editor, EditorFrame } from "./editor/Editor";
 import { createObject, hardwareChoices, nextPlacement } from "./editor/edit";
 import { applySnapshot } from "./live/applySnapshot";
+import { deleteBlockedNotice, deleteControllerOutcome, linkedNames } from "./live/controllers";
 import { browserStore, loadScheduleBar, loadYardStyle, saveScheduleBar, saveYardStyle } from "./preferences";
 import type { CommandSender } from "./StatusPage";
 import { StatusPage } from "./StatusPage";
@@ -12,7 +13,7 @@ import { SettingsPage } from "./settings/SettingsPage";
 import type { SiteRequest } from "./settings/site";
 import { MenuRail } from "./shell/MenuRail";
 import { ScheduleBar } from "./shell/ScheduleBar";
-import { widePage } from "./shell/sheets";
+import { scheduleListVisible, widePage } from "./shell/sheets";
 import { YardTools } from "./shell/YardTools";
 import { fieldBackground, type YardStyle } from "./yard/appearance";
 import { LIVE_WEATHER } from "./yard/daylight";
@@ -48,6 +49,7 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [site, setSite] = useState<SiteSettings>({ timezone: "UTC", latitude: null, longitude: null });
   const [schedules, setSchedules] = useState<ScheduleRow[]>([]);
+  const [schedulesLoaded, setSchedulesLoaded] = useState(false);
   const [style, setStyle] = useState<YardStyle>(() => loadYardStyle(browserStore()));
   const [schedulesOpen, setSchedulesOpen] = useState(() => loadScheduleBar(browserStore()));
   const [posedField, setPosedField] = useState<string | null>(null);
@@ -136,7 +138,7 @@ export function App() {
   }, [ready]);
 
   useEffect(() => {
-    if (page !== "schedules") {
+    if (!scheduleListVisible(page, schedulesOpen)) {
       return;
     }
     let cancelled = false;
@@ -145,6 +147,7 @@ export function App() {
       .then((body: { schedules?: ScheduleRow[] }) => {
         if (!cancelled) {
           setSchedules(body.schedules ?? []);
+          setSchedulesLoaded(true);
         }
       })
       .catch(() => {
@@ -155,7 +158,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [page, snapshot]);
+  }, [page, schedulesOpen, snapshot]);
 
   const onCommand: CommandSender = (path, body) => {
     void fetch(path, {
@@ -370,6 +373,7 @@ export function App() {
       .then((response) => response.json())
       .then((body: { schedules?: ScheduleRow[] }) => {
         setSchedules(body.schedules ?? []);
+        setSchedulesLoaded(true);
       })
       .catch(() => {
         setNotice("Schedules could not be loaded.");
@@ -669,7 +673,6 @@ export function App() {
             snapshot={snapshot}
             authenticated={authenticated}
             notice={notice}
-            onCommand={onCommand}
             onAddPrefix={(prefix) => {
               void postJson("/api/controllers", { prefix }).then((response) => {
                 if (response.status === 204) {
@@ -678,6 +681,31 @@ export function App() {
                 }
                 setNotice(response.status === 409 ? "That controller is already listed." : "The prefix was not accepted.");
               });
+            }}
+            onNotice={setNotice}
+            onDeletePrefix={(prefix) => {
+              void fetch(`/api/controllers/${encodeURIComponent(prefix)}`, {
+                method: "DELETE",
+                credentials: "same-origin",
+              })
+                .then((response) => {
+                  const outcome = deleteControllerOutcome(response.status);
+                  if (outcome.loginMessage !== "") {
+                    setAuthenticated(false);
+                    setNotice("");
+                    setMessage(outcome.loginMessage);
+                    return;
+                  }
+                  if (response.status === 409) {
+                    const names = linkedNames(prefix, bindings?.items ?? [], layout?.objects ?? []);
+                    setNotice(names.length > 0 ? deleteBlockedNotice(names) : outcome.notice);
+                    return;
+                  }
+                  setNotice(outcome.notice);
+                })
+                .catch(() => {
+                  setNotice("The controller was not deleted.");
+                });
             }}
             objects={layout?.objects ?? []}
             bindings={bindings?.items ?? []}
@@ -711,7 +739,7 @@ export function App() {
           />
         </div>
       ) : null}
-      <ScheduleBar open={summaryOpen} schedules={schedules} objects={layout?.objects ?? []} />
+      <ScheduleBar open={summaryOpen} schedules={schedules} loaded={schedulesLoaded} timeZone={site.timezone} />
       <EditorFrame widthPx={width} authenticated={authenticated}>
         {editing && draft !== null && !widePage(page) ? (
           <Editor

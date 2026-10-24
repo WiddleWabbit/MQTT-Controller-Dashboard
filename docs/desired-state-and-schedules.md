@@ -10,7 +10,7 @@ A zone command publishes that slot's solenoid mask only. It does not publish a p
 
 ## Schedules
 
-A schedule stores an id, a name, an enabled flag, at least one weekday, a local start minute, a duration, zone object ids, and one pump object id. Weekdays are Monday = 0 through Sunday = 6. The wire field is `days`. The table stores `days_mask`, bit 0 = Monday. Duration on the wire is `duration_seconds`, 60 to 14400. The form asks for 1 to 240 minutes. Schedules store object ids, not slot numbers. Rebinding a zone does not edit the schedule. Decor and plant are not targets.
+A schedule stores an id, a name, an enabled flag, at least one weekday, a local start minute, a duration, zone object ids, one pump object id, and a colour. Weekdays are Monday = 0 through Sunday = 6. The wire field is `days`. The table stores `days_mask`, bit 0 = Monday. Duration on the wire is `duration_seconds`, 60 to 14400. The form asks for 1 to 240 minutes. Colour is one of `royal`, `green`, `amber`, `violet`, or `teal`. A missing or unknown colour is rejected. A new schedule uses `royal`. Schedules store object ids, not slot numbers. Rebinding a zone does not edit the schedule. Decor and plant are not targets.
 
 `schedule_covers` is true while the instant falls inside a run that started on a selected local day and has not yet reached the duration. The stop may fall on the next civil day, and that day does not have to be selected. A disabled schedule never covers. A start minute that does not exist on that civil date is skipped and is not moved. A start minute that happens twice uses the first occurrence only, and the duration is measured from that instant. The site timezone defaults to `UTC`. The schedules page and the settings page say "Watering times are UTC until a time zone is set." until the operator saves an IANA name. Latitude and longitude are both null or both set, and are edited on the settings page. The process uses `AlwaysAllow`, which allows every occurrence. A refusing advisor is consulted once per occurrence. `NoSun` and the coordinate rules are in `docs/site.md`.
 
@@ -22,8 +22,8 @@ A manual on or off holds until the next start or stop of a schedule that include
 
 Deleting a yard object that a schedule still names is 409 `schedule_ref` and writes nothing. Deleting an active schedule disables it and removes the row once the pump-off wait reaches idle. If the process restarts during that wait, the disabled row remains until it is deleted again.
 
-Schema version 3 adds `site`, `schedule`, and `schedule_runtime` (`phase`, `phase_deadline`, `suppressed_occurrence_start`, `occurrence_start`, `pump_started`). `phase_deadline` is the pump-off wait, not a deadline that starts the pump.
+Schema version 3 adds `site`, `schedule`, and `schedule_runtime` (`phase`, `phase_deadline`, `suppressed_occurrence_start`, `occurrence_start`, `pump_started`). `phase_deadline` is the pump-off wait, not a deadline that starts the pump. Schema version 5 adds `schedule.colour`. Existing rows cycle through the five tokens in row order.
 
-Tests: `server/tests/test_schedule.py` and the schedule cases in `server/tests/test_api.py`. The form payload is `web/src/schedules/form.test.ts`.
+Tests: `server/tests/test_schedule.py` and the schedule cases in `server/tests/test_api.py`. The form payload is `web/src/schedules/form.test.ts`. The morning film is `web/src/schedules/film.test.ts` and `web/src/shell/ScheduleBar.test.tsx`.
 
 Source: `domain/schedule.py`, `schedule_service.py`, `schedule_routes.py`, `web/src/schedules/`.

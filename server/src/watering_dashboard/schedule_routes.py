@@ -162,6 +162,7 @@ def install_schedule_routes(
                 duration_seconds=current.duration_seconds,
                 zone_ids=current.zone_ids,
                 pump_id=current.pump_id,
+                colour=current.colour,
             )
         )
         app.state.plan["retiring"].add(schedule_id)

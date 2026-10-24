@@ -2,7 +2,7 @@
 
 Version 1 is created by the repository. Version 2 adds the yard tables.
 Version 3 adds the site, schedules, and schedule runtime. Version 4 adds
-the history series and samples.
+the history series and samples. Version 5 adds ``schedule.colour``.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import sqlite3
 
+from watering_dashboard.domain.schedule import SCHEDULE_COLOURS
 from watering_dashboard.domain.yard import layout_blob, starter_layout
 
 _YARD = """
@@ -124,4 +125,26 @@ def migrate_to_4(connection: sqlite3.Connection) -> None:
     """
     connection.executescript(_HISTORY)
     connection.execute("UPDATE schema_version SET version = 4")
+    connection.commit()
+
+
+def migrate_to_5(connection: sqlite3.Connection) -> None:
+    """Add a schedule colour and spread existing rows across the palette.
+
+    Args:
+        connection: Open dashboard database on version 4. The caller has
+            not committed this step. Rows already stored keep a token from
+            ``SCHEDULE_COLOURS``, cycling in row order so they are not all
+            the same colour.
+    """
+    columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(schedule)")}
+    if "colour" not in columns:
+        connection.execute("ALTER TABLE schedule ADD COLUMN colour TEXT NOT NULL DEFAULT 'royal'")
+    rows = connection.execute("SELECT id FROM schedule ORDER BY rowid").fetchall()
+    for index, row in enumerate(rows):
+        connection.execute(
+            "UPDATE schedule SET colour = ? WHERE id = ?",
+            (SCHEDULE_COLOURS[index % len(SCHEDULE_COLOURS)], row["id"]),
+        )
+    connection.execute("UPDATE schema_version SET version = 5")
     connection.commit()

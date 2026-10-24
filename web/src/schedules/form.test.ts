@@ -19,8 +19,10 @@ describe("scheduleRequest", () => {
       durationMinutes: 15,
       zoneIds: ["z1"],
       pumpId: "p1",
+      colour: "green",
     });
     expect(body.days).toEqual([0, 2]);
+    expect(body.colour).toBe("green");
     expect(body.start_minute).toBe(360);
     expect(body.duration_seconds).toBe(900);
     expect(body.zone_ids).toEqual(["z1"]);
@@ -38,6 +40,7 @@ describe("scheduleRequest", () => {
       durationMinutes: 1,
       zoneIds: ["z1"],
       pumpId: "p1",
+      colour: "royal",
     });
     const four = scheduleRequest({
       name: "Morning",
@@ -47,6 +50,7 @@ describe("scheduleRequest", () => {
       durationMinutes: 240,
       zoneIds: ["z1"],
       pumpId: "p1",
+      colour: "royal",
     });
     expect(one.duration_seconds).toBe(60);
     expect(four.duration_seconds).toBe(14400);

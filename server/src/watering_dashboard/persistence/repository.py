@@ -3,7 +3,7 @@
 Version 1 is the operator, sessions, controllers, the hardware cache, and
 desired bits. Version 2 adds the layout and the binding set. Version 3
 adds the site, the schedules, and the schedule runtime. Version 4 adds
-history series and samples.
+history series and samples. Version 5 adds a schedule colour.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from watering_dashboard.domain.schedule import (
     mask_to_days,
 )
 from watering_dashboard.domain.yard import YardLayout, layout_blob, layout_from_blob
-from watering_dashboard.persistence.migrations import migrate_to_2, migrate_to_3, migrate_to_4
+from watering_dashboard.persistence.migrations import migrate_to_2, migrate_to_3, migrate_to_4, migrate_to_5
 
 _SCHEMA = """
 CREATE TABLE schema_version (
@@ -205,7 +205,7 @@ class Repository:
         if version_row is None:
             raise RuntimeError("unsupported schema version: None")
         version = int(version_row["version"])
-        if version > 4:
+        if version > 5:
             raise RuntimeError(f"unsupported schema version: {version}")
         if version < 2:
             migrate_to_2(self._connection)
@@ -213,6 +213,8 @@ class Repository:
             migrate_to_3(self._connection)
         if version < 4:
             migrate_to_4(self._connection)
+        if version < 5:
+            migrate_to_5(self._connection)
 
     def seed_controllers_if_empty(self, prefixes: tuple[str, ...] | list[str], now: datetime) -> None:
         """Copy config prefixes into an empty controller table.
@@ -431,6 +433,60 @@ class Repository:
             """,
             (prefix, slot, kind, stored_channel, payload, _millis(received_at)),
         )
+        self._connection.commit()
+
+    def delete_channel(
+        self,
+        prefix: str,
+        slot: int,
+        kind: str,
+        channel: int | None,
+    ) -> None:
+        """Delete one cached channel payload.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            kind: ``sensor``, ``solenoid``, or ``pump``.
+            channel: Channel index. None is the pump row stored as 0.
+        """
+        stored_channel = 0 if channel is None else channel
+        self._connection.execute(
+            """
+            DELETE FROM channel_cache
+            WHERE prefix = ? AND slot = ? AND kind = ? AND channel = ?
+            """,
+            (prefix, slot, kind, stored_channel),
+        )
+        self._connection.commit()
+
+    def forget_other_module(self, prefix: str, slot: int, keep: str) -> None:
+        """Delete cache and desired rows for kinds this slot is not.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            keep: ``sensor``, ``solenoid``, or ``pump``. The matching
+                channel rows stay. A sensor drops solenoid and pump desired
+                rows. History samples are left in place.
+        """
+        self._connection.execute(
+            """
+            DELETE FROM channel_cache
+            WHERE prefix = ? AND slot = ? AND kind != ?
+            """,
+            (prefix, slot, keep),
+        )
+        if keep != "solenoid":
+            self._connection.execute(
+                "DELETE FROM desired_solenoid WHERE prefix = ? AND slot = ?",
+                (prefix, slot),
+            )
+        if keep != "pump":
+            self._connection.execute(
+                "DELETE FROM desired_pump WHERE prefix = ? AND slot = ?",
+                (prefix, slot),
+            )
         self._connection.commit()
 
     def load_slots(self) -> list[SlotRow]:
@@ -802,7 +858,7 @@ class Repository:
         rows = self._connection.execute(
             """
             SELECT id, name, enabled, days_mask, start_minute, duration_seconds,
-                   zone_ids, pump_object_id
+                   zone_ids, pump_object_id, colour
             FROM schedule
             ORDER BY name, id
             """
@@ -817,6 +873,7 @@ class Repository:
                 duration_seconds=int(row["duration_seconds"]),
                 zone_ids=tuple(json.loads(str(row["zone_ids"]))),
                 pump_id=str(row["pump_object_id"]),
+                colour=str(row["colour"]),
             )
             for row in rows
         ]
@@ -831,8 +888,8 @@ class Repository:
             """
             INSERT INTO schedule (
                 id, name, enabled, days_mask, start_minute, duration_seconds,
-                zone_ids, pump_object_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                zone_ids, pump_object_id, colour
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             _schedule_values(schedule),
         )
@@ -851,7 +908,7 @@ class Repository:
             """
             UPDATE schedule SET
                 name = ?, enabled = ?, days_mask = ?, start_minute = ?,
-                duration_seconds = ?, zone_ids = ?, pump_object_id = ?
+                duration_seconds = ?, zone_ids = ?, pump_object_id = ?, colour = ?
             WHERE id = ?
             """,
             (
@@ -862,6 +919,7 @@ class Repository:
                 schedule.duration_seconds,
                 json.dumps(list(schedule.zone_ids)),
                 schedule.pump_id,
+                schedule.colour,
                 schedule.id,
             ),
         )
@@ -1224,6 +1282,7 @@ def _schedule_values(schedule: Schedule) -> tuple:
         schedule.duration_seconds,
         json.dumps(list(schedule.zone_ids)),
         schedule.pump_id,
+        schedule.colour,
     )
 
 

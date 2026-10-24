@@ -1,12 +1,8 @@
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import {
-  desiredFor,
-  pumpCommandBody,
-  pumpId,
-  resetAvailable,
-  zoneCommandBody,
-  zoneId,
-} from "./live/commands";
+import { createPortal } from "react-dom";
+import { desiredFor } from "./live/commands";
+import { deleteBlockedNotice, deleteControllerPrompt, linkedNames } from "./live/controllers";
 import {
   channelShowsStale,
   channelTitle,
@@ -26,14 +22,15 @@ import type { BindingItem, SceneObject } from "./yard/types";
 export type CommandSender = (path: string, body: { state: string }) => void;
 
 /**
- * Status page. Commands appear only after login.
+ * Hardware list. On, Off, and Reset live on the zone and pump pages.
  *
- * @param props - Snapshot and, when logged in, the command callback.
+ * @param props - Snapshot and, when logged in, the link and delete callbacks.
  * @param props.snapshot - Live slots and channels.
- * @param props.authenticated - When true, On, Off, and Reset are shown.
- * @param props.notice - Short result of the last command.
- * @param props.onCommand - Posts a command. Absent for a signed-out page.
+ * @param props.authenticated - When true, linking and Delete are shown.
+ * @param props.notice - Short result of the last add or delete.
  * @param props.onAddPrefix - Registers a controller prefix.
+ * @param props.onDeletePrefix - Deletes a controller prefix. Absent when signed out.
+ * @param props.onNotice - Shows a sentence, including which block is still linked.
  * @param props.objects - Yard objects a channel can be linked to.
  * @param props.bindings - Current links.
  * @param props.onBind - Replaces the binding set. Shown only when signed in.
@@ -43,8 +40,9 @@ export function StatusPage(props: {
   snapshot: WatchSnapshot | null;
   authenticated?: boolean;
   notice?: string;
-  onCommand?: CommandSender;
   onAddPrefix?: (prefix: string) => void;
+  onDeletePrefix?: (prefix: string) => void;
+  onNotice?: (text: string) => void;
   objects?: SceneObject[];
   bindings?: BindingItem[];
   onBind?: (items: BindingItem[]) => void;
@@ -53,12 +51,26 @@ export function StatusPage(props: {
     snapshot,
     authenticated = false,
     notice,
-    onCommand,
     onAddPrefix,
+    onDeletePrefix,
+    onNotice,
     objects = [],
     bindings = [],
     onBind,
   } = props;
+  const [confirming, setConfirming] = useState<string | null>(null);
+  useEffect(() => {
+    if (confirming === null) {
+      return;
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setConfirming(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [confirming]);
   if (snapshot === null) {
     return (
       <main className="page">
@@ -81,7 +93,25 @@ export function StatusPage(props: {
       ) : null}
       {snapshot.prefixes.map((prefix) => (
         <section key={prefix} className="controller">
-          <h2>{prefix}</h2>
+          <div className="controller-head">
+            <h2>{prefix}</h2>
+            {authenticated && onDeletePrefix ? (
+              <button
+                type="button"
+                aria-label={`Delete ${prefix}`}
+                onClick={() => {
+                  const names = linkedNames(prefix, bindings, objects);
+                  if (names.length > 0) {
+                    onNotice?.(deleteBlockedNotice(names));
+                    return;
+                  }
+                  setConfirming(prefix);
+                }}
+              >
+                Delete
+              </button>
+            ) : null}
+          </div>
           {linkControl(authenticated, onBind, objects, bindings, {
             prefix,
             slot: null,
@@ -145,7 +175,6 @@ export function StatusPage(props: {
                           {bindingConflict(slot, bindings, channel) ? (
                             <span className="warn">This link does not match the module in the slot.</span>
                           ) : null}
-                          {controls(channel, cutoff, authenticated, onCommand, wanted?.manual_hold === true)}
                         </li>
                       );
                     })}
@@ -155,80 +184,79 @@ export function StatusPage(props: {
             })}
         </section>
       ))}
+      {confirming !== null && onDeletePrefix
+        ? placeConfirm(
+            <DeleteConfirm
+              prefix={confirming}
+              onCancel={() => setConfirming(null)}
+              onConfirm={() => {
+                onDeletePrefix(confirming);
+                setConfirming(null);
+              }}
+            />,
+          )
+        : null}
     </main>
   );
 }
 
 
 /**
- * On, Off, and Reset for one channel when the operator is logged in.
+ * Confirmation card for deleting one controller.
  *
- * @param channel - Reported channel.
- * @param cutoff - True when this solenoid slot must not be published.
- * @param authenticated - Whether command buttons are shown.
- * @param onCommand - Posts the command.
- * @param manualHold - When true, Return to schedule is shown for this control.
- * @returns Buttons, or null.
+ * @param props - The prefix and the two choices.
+ * @param props.prefix - Controller topic prefix.
+ * @param props.onCancel - Closes the card without deleting.
+ * @param props.onConfirm - Deletes the controller and closes the card.
+ * @returns The dialog.
  */
-function controls(
-  channel: ReportedChannel,
-  cutoff: boolean,
-  authenticated: boolean,
-  onCommand: CommandSender | undefined,
-  manualHold: boolean,
-): ReactNode {
-  if (!authenticated || onCommand === undefined) {
-    return null;
-  }
-  if (channel.kind === "solenoid" && channel.channel !== null && !cutoff) {
-    const id = zoneId(channel.prefix, channel.slot, channel.channel);
-    return (
-      <span className="controls">
-        <button type="button" onClick={() => onCommand(`/api/zones/${id}/command`, zoneCommandBody("on"))}>
-          On
-        </button>
-        <button type="button" onClick={() => onCommand(`/api/zones/${id}/command`, zoneCommandBody("off"))}>
-          Off
-        </button>
-        {manualHold ? (
-          <button type="button" onClick={() => onCommand(`/api/zones/${id}/command`, zoneCommandBody("schedule"))}>
-            Return to schedule
+export function DeleteConfirm(props: {
+  prefix: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div
+      className="confirm-veil"
+      onClick={() => props.onCancel()}
+    >
+      <div
+        className="confirm-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-controller-title"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <h2 id="delete-controller-title">{deleteControllerPrompt(props.prefix)}</h2>
+        <p>It will stop being watched. Its history stays.</p>
+        <div className="confirm-actions">
+          <button type="button" onClick={() => props.onCancel()} autoFocus>
+            Cancel
           </button>
-        ) : null}
-      </span>
-    );
-  }
-  if (channel.kind === "pump") {
-    const id = pumpId(channel.prefix, channel.slot);
-    return (
-      <span className="controls">
-        <button type="button" onClick={() => onCommand(`/api/pumps/${id}/command`, pumpCommandBody("on"))}>
-          On
-        </button>
-        <button type="button" onClick={() => onCommand(`/api/pumps/${id}/command`, pumpCommandBody("off"))}>
-          Off
-        </button>
-        {resetAvailable(channel.payload) ? (
-          <button
-            type="button"
-            onClick={() => {
-              if (window.confirm("Reset the pump? It stays off until you turn it on.")) {
-                onCommand(`/api/pumps/${id}/command`, pumpCommandBody("reset"));
-              }
-            }}
-          >
-            Reset
+          <button type="button" className="confirm-delete" onClick={() => props.onConfirm()}>
+            Delete
           </button>
-        ) : null}
-        {manualHold ? (
-          <button type="button" onClick={() => onCommand(`/api/pumps/${id}/command`, pumpCommandBody("schedule"))}>
-            Return to schedule
-          </button>
-        ) : null}
-      </span>
-    );
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+/**
+ * Draws the confirmation above the hardware sheet.
+ *
+ * The sheet is its own layer and it scrolls, so a card inside it stays under
+ * the rail. Tests have no document, and the card stays where it was created.
+ *
+ * @param card - The confirmation card.
+ * @returns The card, attached to the document when one exists.
+ */
+function placeConfirm(card: ReactNode): ReactNode {
+  if (typeof document === "undefined") {
+    return card;
   }
-  return null;
+  return createPortal(card, document.body);
 }
 
 

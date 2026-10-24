@@ -30,6 +30,27 @@ def test_seed_runs_only_while_the_controller_table_is_empty(tmp_path) -> None:
     second.close()
 
 
+def test_online_module_forgets_the_other_kinds(tmp_path) -> None:
+    """A pump slot keeps its own rows and deletes the solenoid hold."""
+    path = tmp_path / "dashboard.sqlite"
+    connection = connect(str(path))
+    repository = Repository(connection)
+    repository.migrate()
+    assert repository.add_controller("watering", _T0)
+    repository.save_channel("watering", 1, "sensor", 1, "disconnected", _T0)
+    repository.save_channel("watering", 1, "solenoid", 1, "off", _T0)
+    repository.save_channel("watering", 1, "pump", None, "off", _T0)
+    repository.save_solenoid("watering", 1, 1, False, True, _T0)
+    repository.save_pump("watering", 1, True, True, False, _T0)
+    repository.save_channel("watering", 2, "sensor", 1, "connected 10", _T0)
+    repository.forget_other_module("watering", 1, "pump")
+    channels = sorted((row.slot, row.kind, row.channel or 0) for row in repository.load_channels())
+    assert channels == [(1, "pump", 0), (2, "sensor", 1)]
+    assert repository.load_solenoids() == []
+    assert len(repository.load_pumps()) == 1
+    connection.close()
+
+
 def test_argon_hasher_uses_the_specified_costs() -> None:
     """The production hasher is argon2id at 64 MiB, time 3, parallelism 1."""
     from watering_dashboard.auth import ArgonHasher

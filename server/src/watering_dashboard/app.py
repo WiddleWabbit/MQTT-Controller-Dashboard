@@ -26,7 +26,7 @@ from watering_dashboard.domain.bindings import pump_kind_conflicts, solenoid_kin
 from watering_dashboard.domain.yard import YardLayout
 from watering_dashboard.command_service import CommandOutcome
 from watering_dashboard.domain.desired import ChannelId, DesiredState
-from watering_dashboard.domain.live import LiveState
+from watering_dashboard.domain.live import LiveState, online_channel_kind
 from watering_dashboard.domain.advisors import AlwaysAllow, NoSun
 from watering_dashboard.domain.history import DELETE_BATCH, RETENTION
 from watering_dashboard.domain.schedule import Site, active_ids, idle_runtime, persisted_key
@@ -476,8 +476,8 @@ def create_app(
             changed = cache.apply(topic, payload, when)
             discovery.observe(topic, payload, when, retained=retained)
             repository = repo_box.get("repo")
-            if changed and repository is not None:
-                _persist_status(repository, cache.prefixes(), topic, payload, when)
+            if repository is not None:
+                _persist_status(repository, cache, desired, topic, payload, when)
             if changed:
                 advance(when)
                 hub.notify()
@@ -690,25 +690,50 @@ def _load_store(
             row.suppress_auto_on,
             row.updated_at,
         )
+    _reconcile_online_modules(repository, live, desired)
+
+
+def _reconcile_online_modules(
+    repository: Repository,
+    live: LiveState,
+    desired: DesiredState,
+) -> None:
+    """Drop cache and desired rows left by a module this slot no longer is.
+
+    Args:
+        repository: Open repository.
+        live: Reported cache. Online module kinds come from here.
+        desired: Desired bits. A hold for the previous kind is removed.
+    """
+    for prefix, slot, keep in live.online_modules():
+        live.drop_other_channels(prefix, slot, keep)
+        desired.forget_other_kinds(prefix, slot, keep)
+        repository.forget_other_module(prefix, slot, keep)
 
 
 def _persist_status(
     repository: Repository,
-    prefixes: tuple[str, ...],
+    live: LiveState,
+    desired: DesiredState,
     topic: str,
     payload: str,
     received_at: datetime,
 ) -> None:
     """Write one accepted status message into the hardware cache.
 
+    A slot that is online as one module deletes the other kinds' channel
+    rows and desired bits. A channel message for a kind the slot is not
+    is deleted instead of stored, so a retained replay cannot put it back.
+
     Args:
         repository: Open repository.
-        prefixes: Registered prefixes.
+        live: Reported cache, already updated with this message.
+        desired: Desired bits.
         topic: Full MQTT topic.
         payload: Raw payload text.
         received_at: When the message was handled.
     """
-    prefix = matching_prefix(prefixes, topic)
+    prefix = matching_prefix(live.prefixes(), topic)
     if prefix is None:
         return
     device = parse_device_topic(prefix, topic)
@@ -727,9 +752,16 @@ def _persist_status(
             received_at,
         )
         repository.remember_sample(prefix, device.slot, "slot", None, payload.strip(), received_at)
+        keep = online_channel_kind(parsed.state, parsed.kind)
+        if keep is not None:
+            desired.forget_other_kinds(prefix, device.slot, keep)
+            repository.forget_other_module(prefix, device.slot, keep)
         return
     text = _channel_text(device.kind, payload)
     if text is None:
+        return
+    if not live.keeps_channel(prefix, device.slot, device.kind):
+        repository.delete_channel(prefix, device.slot, device.kind, device.channel)
         return
     repository.save_channel(prefix, device.slot, device.kind, device.channel, text, received_at)
     repository.remember_sample(prefix, device.slot, device.kind, device.channel, text, received_at)

@@ -149,8 +149,30 @@ describe("ObjectPage", () => {
         onSave={() => undefined}
       />,
     );
+    expect(faulted).toContain(">On<");
+    expect(faulted).toContain(">Off<");
     expect(faulted).toContain(">Reset<");
     expect(faulted).not.toContain("does not start or stop the pump");
+
+    const running = renderToStaticMarkup(
+      <ObjectPage
+        type="pump"
+        object={pump}
+        binding={{ ...binding, object_id: "pump-house", channel: 1, kind: "pump" }}
+        reported={[{ ...reported, kind: "pump", channel: null, payload: "off" }]}
+        desired={[{ prefix: "watering", slot: 1, kind: "pump", channel: null, on: false, manual_hold: false }]}
+        levels={[]}
+        cutoff={false}
+        authenticated={true}
+        onCommand={() => undefined}
+        onStep={() => undefined}
+        onSave={() => undefined}
+      />,
+    );
+    expect(running).toContain(">On<");
+    expect(running).toContain(">Off<");
+    expect(running).toContain("Wanted off");
+    expect(running).not.toContain(">Reset<");
   });
 
   it("shows history ranges for a zone and not for a controller", () => {

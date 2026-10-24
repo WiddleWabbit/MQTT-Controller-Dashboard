@@ -25,6 +25,7 @@ from watering_dashboard.domain.subscriptions import matching_prefix
 
 _STALE_AFTER = timedelta(seconds=180)
 _EXPECTED_BASE = 0x10
+_MODULE_CHANNEL = {"Sensor": "sensor", "Solenoid": "solenoid", "Pump": "pump"}
 
 
 @dataclass
@@ -63,6 +64,23 @@ def is_stale(received_at: datetime | None, now: datetime) -> bool:
     if received_at is None:
         return False
     return now - received_at >= _STALE_AFTER
+
+
+def online_channel_kind(state: str, kind: str | None) -> str | None:
+    """Return the channel kind an online slot still accepts.
+
+    Args:
+        state: Slot state word.
+        kind: Module word from an online line, such as ``Pump``.
+
+    Returns:
+        ``sensor``, ``solenoid``, or ``pump`` when the slot is online as
+        that module. None while the slot is empty, faulted, enumerating,
+        or not yet identified, so the last report can stay.
+    """
+    if state != "online" or kind is None:
+        return None
+    return _MODULE_CHANNEL.get(kind)
 
 
 def expected_address(slot: int) -> int:
@@ -329,6 +347,9 @@ class LiveState:
             reason=parsed.reason,
             received_at=received_at,
         )
+        keep = online_channel_kind(parsed.state, parsed.kind)
+        if keep is not None:
+            self._drop_other_unlocked(prefix, device.slot, keep)
         return True
 
     def _apply_channel(
@@ -347,13 +368,18 @@ class LiveState:
             received_at: When this process handled the message.
 
         Returns:
-            True when the payload was recognised. Malformed text returns
-            False and leaves the previous record in place.
+            True when the payload was stored, or when a channel of the
+            wrong module was removed. Malformed text returns False and
+            leaves the previous record in place. A channel whose kind is
+            not the online module is not stored.
         """
         text = _channel_text(device.kind, payload)
         if text is None:
             return False
         key = (prefix, device.slot, device.kind, device.channel)
+        keep = self._keep_kind(prefix, device.slot)
+        if keep is not None and device.kind != keep:
+            return self._channels.pop(key, None) is not None
         self._channels[key] = _ChannelRecord(
             kind=device.kind,
             channel=device.channel,
@@ -361,6 +387,78 @@ class LiveState:
             received_at=received_at,
         )
         return True
+
+    def online_modules(self) -> list[tuple[str, int, str]]:
+        """List slots that are online as a known module.
+
+        Returns:
+            ``(prefix, slot, channel kind)`` for each online Sensor,
+            Solenoid, or Pump. Empty and faulted slots are absent.
+        """
+        with self._lock:
+            found: list[tuple[str, int, str]] = []
+            for (prefix, slot), record in self._slots.items():
+                keep = online_channel_kind(record.state, record.kind)
+                if keep is not None:
+                    found.append((prefix, slot, keep))
+            return sorted(found)
+
+    def drop_other_channels(self, prefix: str, slot: int, keep: str) -> None:
+        """Remove cached channels that belong to a different module.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            keep: ``sensor``, ``solenoid``, or ``pump``.
+        """
+        with self._lock:
+            self._drop_other_unlocked(prefix, slot, keep)
+
+    def keeps_channel(self, prefix: str, slot: int, kind: str) -> bool:
+        """Report whether a channel kind still belongs in this slot.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            kind: ``sensor``, ``solenoid``, or ``pump``.
+
+        Returns:
+            False when the slot is online as a different module. True
+            when the kinds match, or when the slot is not online as a
+            known module.
+        """
+        with self._lock:
+            keep = self._keep_kind(prefix, slot)
+            return keep is None or keep == kind
+
+    def _keep_kind(self, prefix: str, slot: int) -> str | None:
+        """Return the channel kind this slot accepts, if it is online.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+
+        Returns:
+            The channel kind, or None when the slot does not name a module.
+        """
+        record = self._slots.get((prefix, slot))
+        if record is None:
+            return None
+        return online_channel_kind(record.state, record.kind)
+
+    def _drop_other_unlocked(self, prefix: str, slot: int, keep: str) -> None:
+        """Remove other kinds. The caller holds the lock.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            keep: Channel kind that stays.
+        """
+        self._channels = {
+            key: record
+            for key, record in self._channels.items()
+            if key[0] != prefix or key[1] != slot or key[2] == keep
+        }
 
     def _slot_view(self, prefix: str, slot: int, record: _SlotRecord) -> dict:
         """Shape one slot for the JSON snapshot.

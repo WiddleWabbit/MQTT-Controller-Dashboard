@@ -7,8 +7,6 @@ export const HOUR_PX = 120;
 /** Drag snap for the week board, in minutes. */
 const SNAP_MINUTES = 5;
 
-const RUN_COLORS = ["#2f5bff", "#178a4c", "#c47a24", "#7c6cf0", "#0e7490"] as const;
-
 const WEEKDAY_INDEX: Record<string, number> = {
   Mon: 0,
   Tue: 1,
@@ -53,20 +51,6 @@ interface ZonedClock {
   day: number;
   weekday: number;
   minute: number;
-}
-
-/**
- * Pick a stable colour for a schedule id.
- *
- * @param id - Schedule id.
- * @returns A CSS colour.
- */
-export function runColor(id: string): string {
-  let hash = 0;
-  for (const char of id) {
-    hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
-  }
-  return RUN_COLORS[hash % RUN_COLORS.length] ?? RUN_COLORS[0];
 }
 
 /**

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { StatusPage } from "./StatusPage";
+import { DeleteConfirm, StatusPage } from "./StatusPage";
 import type { WatchSnapshot } from "./live/types";
 
 const pump = (payload: string): WatchSnapshot => ({
@@ -86,18 +86,18 @@ describe("StatusPage", () => {
     expect(html).not.toContain("<button");
   });
 
-  it("shows Reset only when the pump reports a fault", () => {
-    const signedIn = { authenticated: true, onCommand: () => undefined };
+  it("does not put On, Off, Reset, or Return to schedule on the list", () => {
+    const signedIn = { authenticated: true, onDeletePrefix: () => undefined };
     const off = renderToStaticMarkup(<StatusPage snapshot={pump("off")} {...signedIn} />);
     const fault = renderToStaticMarkup(<StatusPage snapshot={pump("fault")} {...signedIn} />);
+    expect(off).not.toContain(">On<");
+    expect(off).not.toContain(">Off<");
     expect(off).not.toContain("Reset");
-    expect(fault).toContain("Reset");
-    expect(off).toContain(">On<");
-    expect(off).toContain(">Off<");
     expect(off).not.toContain("Return to schedule");
-  });
+    expect(fault).not.toContain(">On<");
+    expect(fault).not.toContain("Reset");
+    expect(fault).not.toContain("Return to schedule");
 
-  it("offers Return to schedule only for a held control", () => {
     const held = pump("off");
     held.desired = [
       {
@@ -109,13 +109,14 @@ describe("StatusPage", () => {
         manual_hold: true,
       },
     ];
-    const signedIn = renderToStaticMarkup(
-      <StatusPage snapshot={held} authenticated={true} onCommand={() => undefined} />,
-    );
-    const signedOut = renderToStaticMarkup(<StatusPage snapshot={held} />);
-    expect(signedIn).toContain("Return to schedule");
-    expect(signedOut).not.toContain("Return to schedule");
+    const heldHtml = renderToStaticMarkup(<StatusPage snapshot={held} {...signedIn} />);
+    expect(heldHtml).toContain("wanted on");
+    expect(heldHtml).toContain(", held");
+    expect(heldHtml).not.toContain("Return to schedule");
+    expect(renderToStaticMarkup(<StatusPage snapshot={held} />)).not.toContain("Return to schedule");
+  });
 
+  it("keeps the cutoff warning and still hides command buttons", () => {
     const blocked: WatchSnapshot = {
       ...snapshot,
       reported: [
@@ -142,9 +143,43 @@ describe("StatusPage", () => {
       cutoff_unprotected: [{ prefix: "watering", slot: 1 }],
     };
     const cutoff = renderToStaticMarkup(
-      <StatusPage snapshot={blocked} authenticated={true} onCommand={() => undefined} />,
+      <StatusPage snapshot={blocked} authenticated={true} onDeletePrefix={() => undefined} />,
     );
     expect(cutoff).toContain("cannot be commanded yet");
+    expect(cutoff).toContain("wanted off");
+    expect(cutoff).not.toContain(">On<");
     expect(cutoff).not.toContain("Return to schedule");
+  });
+
+  it("offers one Delete button per controller when signed in", () => {
+    const two: WatchSnapshot = { ...snapshot, prefixes: ["watering", "shed"] };
+    const html = renderToStaticMarkup(
+      <StatusPage snapshot={two} authenticated={true} onDeletePrefix={() => undefined} />,
+    );
+    expect(html).toContain('aria-label="Delete watering"');
+    expect(html).toContain('aria-label="Delete shed"');
+    expect(html.match(/>Delete</g)).toHaveLength(2);
+    expect(html).not.toContain('role="dialog"');
+  });
+
+  it("hides Delete when signed out", () => {
+    const html = renderToStaticMarkup(
+      <StatusPage snapshot={snapshot} onDeletePrefix={() => undefined} />,
+    );
+    expect(html).not.toContain("Delete");
+    expect(html).not.toContain("<button");
+  });
+});
+
+describe("DeleteConfirm", () => {
+  it("asks on the page and offers Cancel and Delete", () => {
+    const html = renderToStaticMarkup(
+      <DeleteConfirm prefix="watering" onCancel={() => undefined} onConfirm={() => undefined} />,
+    );
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain("Delete watering?");
+    expect(html).toContain("It will stop being watched. Its history stays.");
+    expect(html).toContain(">Cancel<");
+    expect(html).toContain('class="confirm-delete"');
   });
 });

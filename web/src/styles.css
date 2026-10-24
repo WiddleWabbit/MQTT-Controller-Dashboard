@@ -72,6 +72,14 @@ h2 {
   gap: 12px;
 }
 
+.controller-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
 .slot {
   background: var(--paper);
   border: 1px solid var(--line);
@@ -160,6 +168,49 @@ button {
 .notice {
   margin-top: 12px;
   color: var(--warn);
+}
+
+.confirm-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(22, 24, 40, 0.28);
+}
+
+.confirm-card {
+  width: min(380px, 100%);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  box-shadow: 0 18px 50px rgba(22, 24, 40, 0.18);
+  padding: 22px;
+}
+
+.confirm-card h2 {
+  font-size: 1.25rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.confirm-card p {
+  margin-top: 8px;
+  color: var(--muted);
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.confirm-card .confirm-delete {
+  background: var(--ink);
+  color: #fff;
+  border-color: var(--ink);
 }
 
 .banner {
@@ -408,7 +459,7 @@ button {
   align-items: start;
 }
 
-.sheet-wide .controller > h2,
+.sheet-wide .controller > .controller-head,
 .sheet-wide .controller > .link {
   grid-column: 1 / -1;
 }
@@ -1024,24 +1075,183 @@ button {
   left: 100px;
   right: 16px;
   bottom: 16px;
-  display: flex;
-  gap: 16px;
-  max-height: 132px;
-  overflow: auto;
-  padding: 12px 16px;
+  padding: 10px 14px;
   border-radius: 22px;
   box-shadow: 0 16px 40px rgba(22, 24, 40, 0.08);
 }
 
-.schedule-bar article {
-  min-width: 220px;
-  display: grid;
-  gap: 2px;
+.schedule-bar .film {
+  position: relative;
+  margin: 22px 0 2px;
+}
+
+.schedule-bar .lane {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 16px;
+  border-radius: 8px;
+  background: rgba(27, 29, 34, 0.05);
+}
+
+.schedule-bar .block-run {
+  position: absolute;
+  height: 16px;
+  min-width: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+}
+
+.schedule-bar .block-run.run {
+  box-shadow: inset 0 0 0 2px #fff, 0 0 0 1.5px var(--run);
+}
+
+.schedule-bar .block-run[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--run);
+}
+
+.schedule-bar .block-run.past {
+  opacity: 0.45;
+}
+
+.schedule-bar .needle {
+  position: absolute;
+  left: 50%;
+  top: -8px;
+  bottom: -6px;
+  width: 2px;
+  background: #d64545;
+  z-index: 2;
+}
+
+.schedule-bar .needle::before {
+  content: attr(data-time);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 3px);
+  color: #d64545;
+  font-size: 12px;
+  font-weight: 650;
+  transform: translateX(-50%);
+}
+
+.schedule-bar .ticks {
+  position: relative;
+  height: 16px;
+  margin-top: 6px;
+}
+
+.schedule-bar .ticks span {
+  position: absolute;
+  top: 0;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.schedule-bar .ticks .edge {
+  left: 0;
+  transform: none;
+}
+
+.schedule-bar .ticks .edge.end {
+  left: 100%;
+  transform: translateX(-100%);
+}
+
+.schedule-bar .detail {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 8px;
+}
+
+.schedule-bar .shown {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+}
+
+.schedule-bar .idle {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.schedule-bar .later-col {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 14px;
+  border-left: 1px solid rgba(27, 29, 34, 0.08);
+}
+
+.schedule-bar .eyebrow {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.schedule-bar .plate {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--run) 12%, white);
+  box-shadow: inset 3px 0 0 var(--run);
+  text-align: left;
+  font: inherit;
+}
+
+.schedule-bar .plate strong {
+  color: var(--run);
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.schedule-bar .plate .meta {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.schedule-bar .left {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--run);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.schedule-bar .plate.mini {
+  flex: none;
+}
+
+.schedule-bar .plate.off {
+  opacity: 0.62;
+}
+
+.schedule-bar .plate[aria-pressed="true"] {
+  box-shadow: inset 3px 0 0 var(--run), 0 0 0 2px #fff, 0 0 0 4px var(--run);
 }
 
 .shell.schedules-open .sheet,
 .shell.schedules-open .editor {
-  bottom: 172px;
+  bottom: 210px;
 }
 
 .weather-veil {
@@ -1262,6 +1472,17 @@ button {
   .schedule-bar {
     left: 12px;
     right: 12px;
+  }
+
+  .schedule-bar .detail {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .schedule-bar .later-col {
+    padding: 8px 0 0;
+    border-left: 0;
+    border-top: 1px solid rgba(27, 29, 34, 0.08);
   }
 
   .yard-tools {

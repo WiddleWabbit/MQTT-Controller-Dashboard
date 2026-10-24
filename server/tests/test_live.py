@@ -90,6 +90,35 @@ def test_matching_address_is_not_a_warning() -> None:
     assert slot["address_warning"] is False
 
 
+def test_online_pump_drops_channels_from_the_previous_module() -> None:
+    """A slot that comes online as a pump forgets the sensor and solenoid rows."""
+    live = LiveState(("watering",))
+    live.apply("watering/slot/1/sensor/1", "disconnected", _T0)
+    live.apply("watering/slot/1/sensor/2", "connected 6275", _T0)
+    live.apply("watering/slot/1/solenoid/1", "off", _T0)
+    live.apply("watering/slot/2/sensor/1", "connected 10", _T0)
+    live.apply("watering/slot/1", "Online Pump addr=0x10", _T0)
+    reported = live.snapshot(_T0, mqtt_connected=True)["reported"]
+    assert [(row["slot"], row["kind"]) for row in reported] == [(2, "sensor")]
+    assert live.apply("watering/slot/1/sensor/1", "disconnected", _T0) is False
+    assert live.apply("watering/slot/1/pump", "off", _T0) is True
+    again = live.snapshot(_T0, mqtt_connected=True)["reported"]
+    assert [(row["slot"], row["kind"], row["payload"]) for row in again] == [
+        (1, "pump", "off"),
+        (2, "sensor", "connected 10"),
+    ]
+
+
+def test_empty_slot_keeps_the_last_channels() -> None:
+    """Pulling a module does not erase the last report. The next module does."""
+    live = LiveState(("watering",))
+    live.apply("watering/slot/1/solenoid/1", "on", _T0)
+    live.apply("watering/slot/1", "Empty", _T0)
+    assert live.snapshot(_T0, mqtt_connected=True)["reported"][0]["payload"] == "on"
+    live.apply("watering/slot/1", "Online Sensor addr=0x10", _T0)
+    assert live.snapshot(_T0, mqtt_connected=True)["reported"] == []
+
+
 def test_subscription_topics_are_per_prefix_and_never_hash() -> None:
     """The watcher listens on P/slot/# only."""
     topics = subscription_topics(["watering", "shed"])

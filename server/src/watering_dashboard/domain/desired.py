@@ -246,6 +246,25 @@ class DesiredState:
             updated_at=updated_at,
         )
 
+    def forget_other_kinds(self, prefix: str, slot: int, keep: str) -> None:
+        """Remove desired rows for module kinds this slot is not.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            keep: ``sensor``, ``solenoid``, or ``pump``. A sensor drops
+                both a solenoid hold and a pump hold. The matching kind
+                stays, including a manual hold.
+        """
+        if keep != "solenoid":
+            self._solenoids = {
+                key: row
+                for key, row in self._solenoids.items()
+                if key[0] != prefix or key[1] != slot
+            }
+        if keep != "pump":
+            self._pumps.pop((prefix, slot), None)
+
     def drop_prefix(self, prefix: str) -> None:
         """Forget desired bits for one controller.
 

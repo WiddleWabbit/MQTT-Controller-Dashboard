@@ -21,8 +21,11 @@ from watering_dashboard.domain.schedule import (
     resolve_desired,
     return_to_schedule,
     schedule_covers,
+    schedule_document,
     schedule_tick,
 )
+from watering_dashboard.persistence.database import connect
+from watering_dashboard.persistence.repository import Repository
 
 _UTC = timezone.utc
 _MONDAY = datetime(2026, 9, 28, 12, 0, tzinfo=_UTC)
@@ -556,9 +559,11 @@ def test_parse_schedule_and_site_reject_bad_fields() -> None:
         "duration_seconds": 900,
         "zone_ids": ["z1"],
         "pump_id": "p1",
+        "colour": "royal",
     }
     parsed = parse_schedule(body, schedule_id="morning", kinds={"z1": "zone", "p1": "pump"})
     assert parsed.days == frozenset({0, 2})
+    assert parsed.colour == "royal"
     with pytest.raises(ValueError):
         parse_schedule({**body, "days": [True]}, schedule_id="morning")
     with pytest.raises(ValueError):
@@ -574,6 +579,86 @@ def test_parse_schedule_and_site_reject_bad_fields() -> None:
     with pytest.raises(ValueError):
         parse_site({"timezone": "UTC", "latitude": 1, "longitude": None})
     assert idle_runtime().phase == "idle"
+
+
+def test_schedule_colour_is_a_palette_token() -> None:
+    """A schedule stores one palette token and returns it on the wire."""
+    body = {
+        "name": "Morning",
+        "enabled": True,
+        "days": [0],
+        "start_minute": 360,
+        "duration_seconds": 900,
+        "zone_ids": ["z1"],
+        "pump_id": "p1",
+        "colour": "amber",
+    }
+    parsed = parse_schedule(body, schedule_id="morning")
+    assert parsed.colour == "amber"
+    document = schedule_document(parsed, None, _MONDAY, ZoneInfo("UTC"))
+    assert document["colour"] == "amber"
+    with pytest.raises(ValueError):
+        parse_schedule({**body, "colour": "pink"}, schedule_id="morning")
+    missing = {key: value for key, value in body.items() if key != "colour"}
+    with pytest.raises(ValueError):
+        parse_schedule(missing, schedule_id="morning")
+
+
+def test_version_4_schedules_gain_cycled_colours(tmp_path) -> None:
+    """A version 4 file gains a colour, and existing rows cycle through the palette."""
+    connection = connect(str(tmp_path / "v4.sqlite"))
+    connection.execute("CREATE TABLE schema_version (version INTEGER NOT NULL)")
+    connection.execute("INSERT INTO schema_version (version) VALUES (4)")
+    connection.execute(
+        """
+        CREATE TABLE schedule (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            enabled INTEGER NOT NULL,
+            days_mask INTEGER NOT NULL,
+            start_minute INTEGER NOT NULL,
+            duration_seconds INTEGER NOT NULL,
+            zone_ids TEXT NOT NULL,
+            pump_object_id TEXT NOT NULL
+        )
+        """
+    )
+    connection.executemany(
+        """
+        INSERT INTO schedule (
+            id, name, enabled, days_mask, start_minute, duration_seconds, zone_ids, pump_object_id
+        ) VALUES (?, ?, 1, 1, 360, 600, '[]', 'p')
+        """,
+        [("one", "One"), ("two", "Two"), ("three", "Three"), ("four", "Four"), ("five", "Five"), ("six", "Six")],
+    )
+    connection.commit()
+    Repository(connection).migrate()
+    version = connection.execute("SELECT version FROM schema_version").fetchone()
+    assert version is not None
+    assert int(version["version"]) == 5
+    stored = {item.id: item.colour for item in Repository(connection).list_schedules()}
+    assert stored == {
+        "one": "royal",
+        "two": "green",
+        "three": "amber",
+        "four": "violet",
+        "five": "teal",
+        "six": "royal",
+    }
+
+
+def test_schedule_colour_round_trip(tmp_path) -> None:
+    """Insert and update keep the colour token."""
+    connection = connect(str(tmp_path / "fresh.sqlite"))
+    repository = Repository(connection)
+    repository.migrate()
+    version = connection.execute("SELECT version FROM schema_version").fetchone()
+    assert version is not None
+    assert int(version["version"]) == 5
+    repository.insert_schedule(_schedule(colour="teal"))
+    assert repository.list_schedules()[0].colour == "teal"
+    assert repository.update_schedule(_schedule(colour="green"))
+    assert repository.list_schedules()[0].colour == "green"
 
 
 def test_unbound_pump_runs_without_a_pump_command() -> None:

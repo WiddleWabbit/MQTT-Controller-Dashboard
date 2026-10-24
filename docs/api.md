@@ -25,8 +25,8 @@ Authenticated writes: everything that mutates, including pump reset and immediat
 | `GET /api/controllers` | no | Registered prefixes plus discovered slots and channels. |
 | `POST /api/controllers` `{prefix}` | yes | Insert and subscribe. 409 if the prefix exists. 400 if the pattern fails. |
 | `DELETE /api/controllers/{prefix}` | yes | 409 if a binding remains. Otherwise unsubscribe and delete. History rows stay. |
-| `GET /api/schedules` | no | List, including enabled flag and next edge in site local time. |
-| `POST /api/schedules`, `PUT /api/schedules/{id}`, `DELETE /api/schedules/{id}` | yes | Zone ids must be zones. Pump id must be a pump. Duration 60..14400. At least one weekday. |
+| `GET /api/schedules` | no | List, including enabled flag, `colour`, and next edge in site local time. |
+| `POST /api/schedules`, `PUT /api/schedules/{id}`, `DELETE /api/schedules/{id}` | yes | Zone ids must be zones. Pump id must be a pump. Duration 60..14400. At least one weekday. `colour` is `royal`, `green`, `amber`, `violet`, or `teal`. |
 | `GET /api/site`, `PUT /api/site` | write is auth | Timezone, latitude, longitude. Both coordinates null, or both inside range. Otherwise 400 `bad_body` and the stored row stays. |
 | `POST /api/zones/{id}/command` `{state: on\|off\|schedule}` | yes | Persists the hold or clears it. Does not publish a pump topic because of this call. 202 if the solenoid mask cannot be published yet. 204 if the mask was handed to the publisher. |
 | `POST /api/pumps/{id}/command` `{state: on\|off\|reset\|schedule}` | yes | `on` while fault is 409 `pump_fault` and publishes nothing new except the continuing `off` heartbeat. `reset` while not fault is 409. Success publishes `off` then `reset`. |
@@ -103,7 +103,7 @@ Binding write, `PUT /api/bindings`. `revision` is `binding_set.revision`, one in
 Schedule write, `POST /api/schedules`. `days` `[0, 2]` is Monday and Wednesday:
 
 ```json
-{"name": "Morning", "enabled": true, "days": [0, 2], "start_minute": 360, "duration_seconds": 900, "zone_ids": ["z1"], "pump_id": "p1"}
+{"name": "Morning", "enabled": true, "days": [0, 2], "start_minute": 360, "duration_seconds": 900, "zone_ids": ["z1"], "pump_id": "p1", "colour": "royal"}
 ```
 
 Zone command and pump command:

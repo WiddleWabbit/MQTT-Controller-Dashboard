@@ -170,6 +170,54 @@ def test_injected_message_is_on_the_live_snapshot() -> None:
         assert client.get("/api/live").json()["reported"][0]["stale"] is True
 
 
+def test_swapping_in_a_pump_drops_the_previous_module() -> None:
+    """An online pump removes the old channels and a solenoid hold."""
+    app = create_app(_config(), clock_now=lambda: _T0, start_mqtt=False)
+    with TestClient(app) as client:
+        _feed(app, client, "watering/slot/1", "Online Solenoid addr=0x10", _T0)
+        _feed(app, client, "watering/slot/1/solenoid/1", "off", _T0)
+        _feed(app, client, "watering/slot/1/sensor/1", "disconnected", _T0)
+        _on_app_thread(
+            app,
+            lambda: app.state.desired.restore_solenoid("watering", 1, 1, False, True, _T0),
+        )
+        _feed(app, client, "watering/slot/1", "Online Pump addr=0x10", _T0)
+        live = client.get("/api/live").json()
+        assert live["reported"] == []
+        assert live["desired"] == []
+        _feed(app, client, "watering/slot/1/sensor/2", "connected 1", _T0)
+        assert client.get("/api/live").json()["reported"] == []
+        _feed(app, client, "watering/slot/1/pump", "off", _T0)
+        reported = client.get("/api/live").json()["reported"]
+        assert [(row["kind"], row["payload"]) for row in reported] == [("pump", "off")]
+
+
+def test_restart_drops_channels_the_slot_no_longer_is(tmp_path: Path) -> None:
+    """A stored pump slot does not come back with the previous module's rows."""
+    from watering_dashboard.persistence.database import connect
+    from watering_dashboard.persistence.repository import Repository
+
+    path = tmp_path / "dashboard.sqlite"
+    connection = connect(str(path))
+    repository = Repository(connection)
+    repository.migrate()
+    assert repository.add_controller("watering", _T0)
+    repository.save_slot("watering", 1, "online", "Pump", 0x10, None, None, _T0)
+    repository.save_channel("watering", 1, "sensor", 1, "disconnected", _T0)
+    repository.save_channel("watering", 1, "solenoid", 1, "off", _T0)
+    repository.save_solenoid("watering", 1, 1, False, True, _T0)
+    repository.save_slot("watering", 2, "online", "Sensor", 0x11, None, None, _T0)
+    repository.save_channel("watering", 2, "sensor", 1, "connected 10", _T0)
+    connection.close()
+    app = create_app(_config(str(path)), start_mqtt=False)
+    with TestClient(app) as client:
+        live = client.get("/api/live").json()
+        assert [row for row in live["reported"] if row["slot"] == 1] == []
+        slot2 = [row for row in live["reported"] if row["slot"] == 2]
+        assert [(row["kind"], row["payload"]) for row in slot2] == [("sensor", "connected 10")]
+        assert live["desired"] == []
+
+
 def test_injected_message_is_on_the_websocket_snapshot() -> None:
     """A socket receives the cache after an injected status message."""
     app = create_app(_config(), start_mqtt=False)
@@ -871,8 +919,14 @@ def test_schedule_round_trip_and_layout_conflict() -> None:
         assert listed[0]["pump_id"] == "pump-house"
         assert listed[0]["phase"] == "idle"
         assert listed[0]["duration_seconds"] == 900
+        assert listed[0]["colour"] == "royal"
         rejected = client.post("/api/schedules", json={**_later_schedule(), "duration_seconds": 59})
         assert rejected.status_code == 400
+        pink = client.post("/api/schedules", json={**_later_schedule(), "colour": "pink"})
+        assert pink.status_code == 400
+        omitted = _later_schedule()
+        del omitted["colour"]
+        assert client.post("/api/schedules", json=omitted).status_code == 400
         tank = client.post(
             "/api/schedules",
             json={**_later_schedule(), "zone_ids": ["tank-main"]},
@@ -1007,6 +1061,7 @@ def _later_schedule() -> dict:
         "duration_seconds": 900,
         "zone_ids": ["zone-garden"],
         "pump_id": "pump-house",
+        "colour": "royal",
     }
 
 

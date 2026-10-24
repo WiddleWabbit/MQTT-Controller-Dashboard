@@ -1106,7 +1106,7 @@ Binding write, `PUT /api/bindings`. `revision` is `binding_set.revision`, one in
 Schedule write, `POST /api/schedules`. `days` `[0, 2]` is Monday and Wednesday:
 
 ```json
-{"name": "Morning", "enabled": true, "days": [0, 2], "start_minute": 360, "duration_seconds": 900, "zone_ids": ["z1"], "pump_id": "p1"}
+{"name": "Morning", "enabled": true, "days": [0, 2], "start_minute": 360, "duration_seconds": 900, "zone_ids": ["z1"], "pump_id": "p1", "colour": "royal"}
 ```
 
 Zone command and pump command:
@@ -1177,7 +1177,7 @@ One SQLite file, `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, `b
 | `channel_cache` | prefix, slot, kind, channel, payload, received_at. |
 | `desired_solenoid` | prefix, slot, channel, on, manual_hold, updated_at. |
 | `desired_pump` | prefix, slot, on, manual_hold, suppress_auto_on, updated_at. |
-| `schedule` | id, name, enabled, days_mask, start_minute, duration_seconds, zone_ids JSON, pump_object_id. |
+| `schedule` | id, name, enabled, days_mask, start_minute, duration_seconds, zone_ids JSON, pump_object_id, colour. `colour` is `royal`, `green`, `amber`, `violet`, or `teal`. |
 | `schedule_runtime` | schedule_id, phase, phase_deadline, suppressed_occurrence_start. Survives a restart so an in-window run can resume and a missed stop can be synthesized. `phase_deadline` is the pump-off wait on a stop, not a deadline that starts the pump. |
 | `sample` | id, series_id, payload, received_at. |
 | `series` | id, prefix, slot, kind, channel. Unique on those four. |

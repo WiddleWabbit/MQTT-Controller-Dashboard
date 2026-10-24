@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { SceneObject } from "../yard/types";
 import { WeekBoard, type WeekRun } from "./WeekBoard";
+import { SCHEDULE_COLOUR_TOKENS, SCHEDULE_COLOURS, scheduleColour, type ScheduleColour } from "./colours";
 import {
   WEEKDAY_LABELS,
   clockFromMinute,
@@ -45,6 +46,7 @@ export function SchedulesPage(props: {
   const [duration, setDuration] = useState(first ? String(first.duration_seconds / 60) : "15");
   const [zoneIds, setZoneIds] = useState<string[]>(first ? [...first.zone_ids] : []);
   const [pumpId, setPumpId] = useState(first?.pump_id ?? "");
+  const [colour, setColour] = useState<ScheduleColour>(scheduleColour(first?.colour ?? "royal"));
   const [error, setError] = useState("");
   const loadedId = useRef<string | null>(first?.id ?? null);
   const knownIds = useRef<string[]>(props.schedules.map((row) => row.id));
@@ -62,6 +64,7 @@ export function SchedulesPage(props: {
     setDuration(String(row.duration_seconds / 60));
     setZoneIds([...row.zone_ids]);
     setPumpId(row.pump_id);
+    setColour(scheduleColour(row.colour));
     setError("");
   };
 
@@ -74,6 +77,7 @@ export function SchedulesPage(props: {
     setDuration("15");
     setZoneIds([]);
     setPumpId("");
+    setColour("royal");
     setError("");
   };
 
@@ -158,6 +162,7 @@ export function SchedulesPage(props: {
       days: editing ? checkedDays(days) : row.days,
       startMinute,
       durationMinutes,
+      colour: editing ? colour : row.colour,
     };
   });
 
@@ -209,6 +214,7 @@ export function SchedulesPage(props: {
               duration={duration}
               zoneIds={zoneIds}
               pumpId={pumpId}
+              colour={colour}
               error={error}
               zones={props.objects.filter((object) => object.type === "zone")}
               pumps={props.objects.filter((object) => object.type === "pump")}
@@ -219,6 +225,7 @@ export function SchedulesPage(props: {
               onDuration={setDuration}
               onZones={setZoneIds}
               onPump={setPumpId}
+              onColour={setColour}
               onDelete={selectedId === null || creating ? undefined : () => props.onDelete(selectedId)}
               onSave={() => {
                 const startMinute = minuteFromClock(start);
@@ -256,6 +263,7 @@ export function SchedulesPage(props: {
                     durationMinutes,
                     zoneIds,
                     pumpId,
+                    colour,
                   }),
                   creating ? null : selectedId,
                 );
@@ -380,6 +388,7 @@ function ScheduleForm(props: {
   duration: string;
   zoneIds: string[];
   pumpId: string;
+  colour: ScheduleColour;
   error: string;
   zones: SceneObject[];
   pumps: SceneObject[];
@@ -390,6 +399,7 @@ function ScheduleForm(props: {
   onDuration: (value: string) => void;
   onZones: (value: string[]) => void;
   onPump: (value: string) => void;
+  onColour: (value: ScheduleColour) => void;
   onDelete?: () => void;
   onSave: () => void;
 }) {
@@ -449,6 +459,18 @@ function ScheduleForm(props: {
           onChange={(event) => props.onDuration(event.target.value)}
         />
       </label>
+      <div className="swatches" role="group" aria-label="Colour">
+        {SCHEDULE_COLOUR_TOKENS.map((token) => (
+          <button
+            key={token}
+            type="button"
+            aria-label={token}
+            aria-pressed={props.colour === token}
+            style={{ background: SCHEDULE_COLOURS[token] }}
+            onClick={() => props.onColour(token)}
+          />
+        ))}
+      </div>
       <label>
         Zones
         <select

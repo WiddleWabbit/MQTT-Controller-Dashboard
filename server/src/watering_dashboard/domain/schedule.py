@@ -21,6 +21,9 @@ from watering_dashboard.domain.live import is_stale
 _ACTIVE = frozenset({"starting", "running", "stopping"})
 _PUMP_WAIT = timedelta(seconds=5)
 
+# Saturated tokens for a schedule bar. Yard layout colours are a separate palette.
+SCHEDULE_COLOURS = ("royal", "green", "amber", "violet", "teal")
+
 
 @dataclass(frozen=True)
 class Schedule:
@@ -35,6 +38,7 @@ class Schedule:
         duration_seconds: Run length, 60..14400.
         zone_ids: Yard zone ids. Empty is treated as no bound zone.
         pump_id: Yard pump object id.
+        colour: One of ``SCHEDULE_COLOURS``. New schedules use ``royal``.
     """
 
     id: str
@@ -45,6 +49,7 @@ class Schedule:
     duration_seconds: int
     zone_ids: tuple[str, ...]
     pump_id: str
+    colour: str = "royal"
 
 
 @dataclass(frozen=True)
@@ -299,6 +304,9 @@ def parse_schedule(
     pump_id = body.get("pump_id")
     if not isinstance(pump_id, str) or pump_id == "":
         raise ValueError("pump_id")
+    colour = body.get("colour")
+    if colour not in SCHEDULE_COLOURS:
+        raise ValueError("colour")
     if kinds is not None:
         for zone_id in zone_ids:
             if kinds.get(zone_id) != "zone":
@@ -314,6 +322,7 @@ def parse_schedule(
         duration_seconds=duration_seconds,
         zone_ids=zone_ids,
         pump_id=pump_id,
+        colour=str(colour),
     )
 
 
@@ -382,8 +391,8 @@ def schedule_document(
         tz: Site timezone.
 
     Returns:
-        The wire object, including ``days`` and ``next_edge``. A disabled
-        schedule has ``next_edge`` null.
+        The wire object, including ``days``, ``colour``, and ``next_edge``.
+        A disabled schedule has ``next_edge`` null.
     """
     phase = "idle" if runtime is None else runtime.phase
     edge = next_edge(schedule, at, tz)
@@ -396,6 +405,7 @@ def schedule_document(
         "duration_seconds": schedule.duration_seconds,
         "zone_ids": list(schedule.zone_ids),
         "pump_id": schedule.pump_id,
+        "colour": schedule.colour,
         "phase": phase,
         "next_edge": None if edge is None else edge.isoformat(),
     }

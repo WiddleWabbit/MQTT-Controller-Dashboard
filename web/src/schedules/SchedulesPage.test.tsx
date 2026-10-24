@@ -35,6 +35,7 @@ const morning: ScheduleRow = {
   pump_id: "pump-house",
   phase: "idle",
   next_edge: "2026-10-06T06:00:00+00:00",
+  colour: "amber",
 };
 
 const utc: SiteSettings = { timezone: "UTC", latitude: null, longitude: null };
@@ -67,6 +68,8 @@ describe("SchedulesPage", () => {
     expect(html).not.toContain(">Delete<");
     expect(html).not.toContain('aria-label="New run"');
     expect(html).not.toContain("Australia/Sydney");
+    expect(html).not.toContain('aria-label="Colour"');
+    expect(html).toContain("#c47a24");
   });
 
   it("offers the form and a time zone field once signed in", () => {
@@ -91,6 +94,13 @@ describe("SchedulesPage", () => {
     expect(html).toContain(">Delete<");
     expect(html).toContain('aria-label="New run"');
     expect(html).not.toContain(">New run<");
+    expect(html).toContain('aria-label="Colour"');
+    expect(html).toContain('aria-label="royal"');
+    expect(html).toContain('aria-label="green"');
+    expect(html).toContain('aria-label="amber"');
+    expect(html).toContain('aria-label="violet"');
+    expect(html).toContain('aria-label="teal"');
+    expect(html).toContain('aria-label="amber" aria-pressed="true"');
   });
 
   it("hides the banner once a time zone is set", () => {
@@ -107,5 +117,20 @@ describe("SchedulesPage", () => {
     );
     expect(html).not.toContain("Watering times are UTC until a time zone is set.");
     expect(html).toContain("No schedules yet.");
+  });
+
+  it("starts a new schedule on royal", () => {
+    const html = renderToStaticMarkup(
+      <SchedulesPage
+        schedules={[]}
+        site={utc}
+        objects={[zone, pump]}
+        authenticated={true}
+        onSave={() => undefined}
+        onDelete={() => undefined}
+        onSite={() => undefined}
+      />,
+    );
+    expect(html).toContain('aria-label="royal" aria-pressed="true"');
   });
 });
