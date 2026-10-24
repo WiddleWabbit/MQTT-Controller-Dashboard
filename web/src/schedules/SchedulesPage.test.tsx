@@ -61,8 +61,11 @@ describe("SchedulesPage", () => {
     expect(html).toContain("House pump");
     expect(html).toContain("idle");
     expect(html).toContain("Next 2026-10-06T06:00:00+00:00");
+    expect(html).toContain('data-day="0"');
+    expect(html).toContain('data-day="6"');
     expect(html).not.toContain(">Save<");
     expect(html).not.toContain(">Delete<");
+    expect(html).not.toContain('aria-label="New run"');
     expect(html).not.toContain("Australia/Sydney");
   });
 
@@ -86,6 +89,8 @@ describe("SchedulesPage", () => {
     expect(html).toContain('aria-label="Duration"');
     expect(html).toContain(">Save<");
     expect(html).toContain(">Delete<");
+    expect(html).toContain('aria-label="New run"');
+    expect(html).not.toContain(">New run<");
   });
 
   it("hides the banner once a time zone is set", () => {

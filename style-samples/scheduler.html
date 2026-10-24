@@ -1,0 +1,1228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Watering dashboard — scheduler mockups</title>
+  <style>
+    :root {
+      color: #1b1d22;
+      font-family: "Segoe UI", sans-serif;
+      line-height: 1.4;
+      --ink: #1b1d22;
+      --muted: #8b909a;
+      --line: #e6e8ee;
+      --blue: #2f5bff;
+      --field: #d5d8dc;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #121418;
+    }
+
+    button, input, select { font: inherit; color: inherit; }
+
+    .picker {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 48px;
+      padding: 8px 16px;
+      color: #eceff4;
+      background: #121418;
+    }
+
+    .picker p { margin: 0; font-size: 13px; flex: 1; }
+    .picker p span, .picker a { color: #9aa3b2; }
+    .picker a:hover { color: #eceff4; }
+
+    .picker nav { display: flex; gap: 6px; }
+
+    .picker button {
+      border: 0;
+      border-radius: 999px;
+      padding: 6px 12px;
+      background: #2a2e36;
+      color: #eceff4;
+      cursor: pointer;
+    }
+
+    .picker button[aria-pressed="true"] { background: #f4f6f8; color: #121418; }
+
+    body.shot .picker { display: none; }
+
+    .stage { height: calc(100% - 48px); min-height: 640px; }
+    body.shot .stage { height: 100%; }
+
+    .app {
+      position: relative;
+      height: 100%;
+      overflow: hidden;
+      background: var(--field);
+      color: var(--ink);
+    }
+
+    body[data-frame="phone"] .stage {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    body[data-frame="phone"] .app {
+      width: 390px;
+      height: min(844px, calc(100% - 24px));
+      border-radius: 28px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+    }
+
+    .ground {
+      position: absolute;
+      left: 46%;
+      top: 52%;
+      width: 780px;
+      height: 780px;
+      transform: translate(-50%, -50%) rotateX(58deg) rotateZ(45deg);
+      background: #e4e7eb;
+      border-radius: 36px;
+      box-shadow: 0 28px 40px rgba(22, 24, 40, 0.08);
+    }
+
+    .block {
+      position: absolute;
+      border-radius: 10px;
+      background: #f7f8fa;
+      box-shadow: 0 10px 16px rgba(22, 24, 40, 0.06);
+    }
+
+    .block.lawn { left: 58%; top: 46%; width: 150px; height: 90px; }
+    .block.bed { left: 52%; top: 58%; width: 120px; height: 70px; background: #e7efe4; }
+    .block.tank { left: 70%; top: 40%; width: 70px; height: 70px; }
+
+    .rail {
+      position: absolute;
+      z-index: 5;
+      top: 16px;
+      bottom: 16px;
+      left: 16px;
+      width: 68px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px 8px;
+      border-radius: 22px;
+      background: #fff;
+      box-shadow: 0 16px 40px rgba(22, 24, 40, 0.08);
+    }
+
+    .rail .mark {
+      display: grid;
+      place-items: center;
+      height: 36px;
+      color: var(--blue);
+    }
+
+    .rail nav {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .rail button {
+      display: grid;
+      place-items: center;
+      width: 100%;
+      height: 40px;
+      padding: 0;
+      border: 0;
+      border-radius: 12px;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .rail button:hover { background: #f3f5f8; }
+
+    .rail button[aria-current="page"],
+    .rail button[aria-current="page"]:hover {
+      background: var(--ink);
+      color: #fff;
+    }
+
+    .rail .account {
+      margin-top: auto;
+      display: grid;
+      place-items: center;
+      gap: 8px;
+    }
+
+    .broker-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 99px;
+      background: #178a4c;
+    }
+
+    body[data-frame="phone"] .rail {
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: auto;
+      width: auto;
+      height: 60px;
+      flex-direction: row;
+      align-items: center;
+      border-radius: 28px 28px 0 0;
+      padding: 0 8px;
+    }
+
+    body[data-frame="phone"] .rail nav {
+      flex-direction: row;
+      flex: 1;
+      min-width: 0;
+    }
+
+    body[data-frame="phone"] .rail .account {
+      margin-top: 0;
+      grid-auto-flow: column;
+    }
+
+    body[data-frame="phone"] .rail button { height: 36px; }
+
+    .card {
+      position: absolute;
+      z-index: 3;
+      top: 16px;
+      right: 16px;
+      bottom: 16px;
+      left: 100px;
+      display: flex;
+      flex-direction: column;
+      border-radius: 22px;
+      background: rgba(255, 255, 255, 0.94);
+      box-shadow: 0 16px 40px rgba(22, 24, 40, 0.08);
+      overflow: hidden;
+    }
+
+    .card.narrow {
+      right: auto;
+      width: min(440px, calc(100% - 124px));
+    }
+
+    body[data-frame="phone"] .card {
+      top: 72px;
+      left: 10px;
+      right: 10px;
+      bottom: 10px;
+      width: auto;
+    }
+
+    body[data-frame="phone"] .card.narrow {
+      top: auto;
+      height: 46%;
+    }
+
+    .head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 18px 8px;
+    }
+
+    .head h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+    }
+
+    .sub, .meta { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+
+    .head-actions, .segment {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      justify-content: flex-end;
+    }
+
+    .segment button, .text-btn, .inspector button, .hw button {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fff;
+      padding: 7px 10px;
+      cursor: pointer;
+    }
+
+    .segment button[aria-pressed="true"], .text-btn.primary {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: #fff;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      padding: 0 18px 8px;
+      font-size: 12px;
+    }
+
+    .legend i {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      margin-right: 6px;
+      border-radius: 99px;
+      vertical-align: middle;
+    }
+
+    .scroll {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      padding: 0 12px 12px;
+      overflow: auto;
+    }
+
+    .cal {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+    }
+
+    .cal.all-day { flex: none; height: 920px; }
+
+    .gutter {
+      width: 52px;
+      flex: none;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .gutter .spacer { height: 36px; flex: none; }
+
+    .hours {
+      position: relative;
+      flex: 1;
+    }
+
+    .hours span, .now-pill {
+      position: absolute;
+      right: 8px;
+      transform: translateY(-50%);
+      color: var(--muted);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hours .edge { transform: none; }
+    .hours .end { top: auto; bottom: 0; }
+
+    .now-pill {
+      right: 6px;
+      z-index: 2;
+      padding: 1px 5px;
+      border-radius: 999px;
+      background: #e23b4a;
+      color: #fff;
+    }
+
+    .week-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+    .heads, .tracks { display: flex; }
+
+    .heads { height: 36px; flex: none; }
+
+    .heads div, .tracks .track { flex: 1; min-width: 0; }
+
+    .heads div {
+      font-size: 12px;
+      font-weight: 650;
+      padding: 8px 4px 0;
+    }
+
+    .heads div small {
+      display: block;
+      font-weight: 500;
+      color: var(--muted);
+    }
+
+    .heads div[data-today] { color: var(--blue); }
+    .heads div[data-today] small { color: var(--blue); }
+
+    .tracks {
+      position: relative;
+      flex: 1;
+      background-image: repeating-linear-gradient(
+        to bottom,
+        transparent 0,
+        transparent calc(100% / var(--bands) - 1px),
+        #eef0f3 calc(100% / var(--bands) - 1px),
+        #eef0f3 calc(100% / var(--bands))
+      );
+    }
+
+    .track {
+      position: relative;
+      overflow: hidden;
+      border-left: 1px solid #eef0f3;
+      cursor: pointer;
+    }
+
+    .track[data-today] { background: rgba(47, 91, 255, 0.05); }
+
+    .now-line {
+      position: absolute;
+      z-index: 3;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: #e23b4a;
+      pointer-events: none;
+    }
+
+    .bar {
+      position: absolute;
+      z-index: 1;
+      overflow: hidden;
+      padding: 3px 6px 8px;
+      border: 0;
+      border-radius: 8px;
+      color: #fff;
+      text-align: left;
+      cursor: grab;
+      box-shadow: 0 4px 10px rgba(22, 24, 40, 0.08);
+    }
+
+    .bar .nm, .bar .tm {
+      display: block;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      font-size: 11px;
+      line-height: 1.25;
+    }
+
+    .bar .nm { font-weight: 650; }
+
+    .bar.off {
+      background: #fff !important;
+      color: var(--ink);
+      box-shadow: none;
+      outline: 1.5px dashed #8b909a;
+    }
+
+    .bar[data-selected="true"] {
+      outline: 2px solid var(--ink);
+      outline-offset: 1px;
+      z-index: 2;
+    }
+
+    .grip {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 8px;
+      cursor: ns-resize;
+    }
+
+    .later {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      padding: 8px 6px 0;
+      font-size: 12px;
+    }
+
+    .later span { color: var(--muted); }
+
+    .chip, .agenda button {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 1px;
+      max-width: 100%;
+      border: 0;
+      border-radius: 10px;
+      padding: 6px 8px;
+      color: #fff;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .chip small, .agenda button small { font-size: 11px; opacity: 0.9; }
+
+    .chip.off, .agenda button.off {
+      background: #fff !important;
+      color: var(--ink);
+      outline: 1.5px dashed #8b909a;
+    }
+
+    .chip[data-selected="true"], .agenda button[data-selected="true"] {
+      outline: 2px solid var(--ink);
+      outline-offset: 1px;
+    }
+
+    .lanes { flex: 1; min-height: 0; overflow: auto; padding: 0 18px 16px; }
+
+    .lane, .lane-head {
+      display: grid;
+      grid-template-columns: 120px repeat(7, 1fr);
+      gap: 6px;
+    }
+
+    .lane-head { color: var(--muted); font-size: 12px; font-weight: 650; padding-bottom: 6px; }
+    .lane-head [data-today] { color: var(--blue); }
+
+    .lane { min-height: 84px; margin-bottom: 8px; }
+    .lane .zone-name { font-weight: 650; padding-top: 8px; }
+
+    .cell {
+      min-height: 76px;
+      padding: 4px;
+      border-radius: 12px;
+      background: #f6f7f9;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .cell[data-today] { background: rgba(47, 91, 255, 0.08); }
+
+    .today-wrap {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(260px, 360px) 1fr;
+      gap: 16px;
+      padding: 0 18px 16px;
+      overflow: auto;
+    }
+
+    .hero {
+      padding: 16px;
+      border-radius: 16px;
+      background: #f4f6ff;
+    }
+
+    .hero .kicker {
+      margin: 0;
+      color: var(--blue);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .hero h2 { margin: 4px 0; font-size: 28px; letter-spacing: -0.03em; }
+
+    .agenda { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+
+    .agenda .now-mark {
+      color: #e23b4a;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .rest {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      align-content: start;
+    }
+
+    .rest section {
+      min-height: 120px;
+      padding: 8px;
+      border-radius: 12px;
+      background: #f6f7f9;
+    }
+
+    .rest h3 { margin: 0 0 8px; font-size: 13px; }
+    .rest .chip { width: 100%; }
+
+    .inspector {
+      width: 300px;
+      flex: none;
+      overflow: auto;
+      padding: 16px;
+      border-left: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .split { flex: 1; min-height: 0; display: flex; }
+    .board { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+
+    .inspector h2 { margin: 0; font-size: 18px; }
+    .inspector label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+
+    .inspector input, .inspector select, .hw select {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fff;
+    }
+
+    .check { display: flex !important; align-items: center; gap: 8px; color: var(--ink) !important; }
+    .check input { width: auto; }
+
+    .picks { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .picks button[aria-pressed="true"] {
+      background: var(--blue);
+      border-color: var(--blue);
+      color: #fff;
+    }
+
+    .inspector .row { display: flex; gap: 8px; }
+    .warn { color: #d64545; font-size: 13px; min-height: 1em; }
+
+    .narrow-body, .hw { padding: 8px 18px 18px; overflow: auto; }
+    .level { margin: 8px 0; font-size: 42px; font-weight: 650; letter-spacing: -0.03em; }
+    .level small { font-size: 16px; color: var(--muted); font-weight: 500; }
+    .fill { height: 10px; border-radius: 99px; background: #e6e8ee; overflow: hidden; }
+    .fill i { display: block; width: 70%; height: 100%; background: #9eb6e8; }
+
+    .hw h2 { margin: 0 0 10px; font-size: 13px; color: var(--blue); text-transform: lowercase; }
+
+    .hw-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .slot {
+      padding: 14px;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: #fff;
+    }
+
+    .slot h3 { margin: 0; font-size: 16px; }
+    .slot ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
+    .slot li { display: grid; gap: 4px; }
+    .slot .who { display: flex; justify-content: space-between; gap: 8px; }
+    .slot .controls { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .summary {
+      position: absolute;
+      z-index: 4;
+      left: 100px;
+      right: 16px;
+      bottom: 16px;
+      display: flex;
+      gap: 16px;
+      padding: 12px 16px;
+      border-radius: 22px;
+      background: rgba(255, 255, 255, 0.94);
+      box-shadow: 0 16px 40px rgba(22, 24, 40, 0.08);
+    }
+
+    .summary article { min-width: 180px; display: grid; gap: 2px; }
+    .summary span { color: var(--muted); font-size: 13px; }
+
+    body[data-frame="phone"] .summary { left: 10px; right: 10px; bottom: 10px; overflow: auto; }
+    body[data-frame="phone"] .head { flex-direction: column; }
+    body[data-frame="phone"] .head-actions { justify-content: flex-start; }
+    body[data-frame="phone"] .today-wrap,
+    body[data-frame="phone"] .split { display: flex; flex-direction: column; overflow: auto; }
+    body[data-frame="phone"] .board { flex: none; min-height: 460px; }
+    body[data-frame="phone"] .cal { min-width: 560px; }
+    body[data-frame="phone"] .gutter { position: sticky; left: 0; z-index: 4; background: #fff; }
+    body[data-frame="phone"] .inspector { width: auto; max-height: none; border-left: 0; border-top: 1px solid var(--line); }
+    body[data-frame="phone"] .hw-grid,
+    body[data-frame="phone"] .lane,
+    body[data-frame="phone"] .lane-head,
+    body[data-frame="phone"] .rest { grid-template-columns: 1fr; }
+    body[data-frame="phone"] .lane .zone-name { padding-top: 12px; }
+
+    body[data-auth="out"] .needs-auth { display: none; }
+
+    @media (max-width: 900px) {
+      .today-wrap { grid-template-columns: 1fr; }
+      .hw-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="picker">
+    <p>Scheduler mockups. <span>Unwired. Sunday 18 October 2026, 07:08, Australia/Perth.</span></p>
+    <a href="index.html">Style samples</a>
+    <a href="yard-menu.html">Menu sample</a>
+    <a href="schedule-bar.html">Schedule bar</a>
+    <nav aria-label="Frame">
+      <button type="button" data-frame="desk" aria-pressed="true">Desk</button>
+      <button type="button" data-frame="phone">Phone</button>
+    </nav>
+    <nav aria-label="Sign-in">
+      <button type="button" data-auth="in" aria-pressed="true">Signed in</button>
+      <button type="button" data-auth="out">Signed out</button>
+    </nav>
+  </header>
+  <div class="stage"><div class="app" id="app"></div></div>
+  <script>
+    const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const DATES = [12, 13, 14, 15, 16, 17, 18];
+    const ZONES = ["Front lawn", "Veggie beds", "Side path"];
+    const TODAY = 6;
+    const NOW = 7 * 60 + 8;
+    const PALETTE = ["#2f5bff", "#178a4c", "#c47a24", "#7c6cf0", "#0e7490"];
+
+    const params = new URLSearchParams(location.search);
+    const state = {
+      frame: params.get("frame") === "phone" ? "phone" : "desk",
+      auth: params.get("auth") === "out" ? "out" : "in",
+      page: params.get("page") || "schedules",
+      mode: params.get("mode") || "week",
+      span: params.get("span") === "day" ? "day" : "morning",
+      selected: "side",
+      note: "",
+      runs: [
+        { id: "lawn", name: "Front lawn", enabled: true, days: [0, 2, 4, 5], start: 6 * 60, duration: 20, zones: ["Front lawn"], pump: "House pump", color: "#2f5bff" },
+        { id: "veg", name: "Veggie beds", enabled: true, days: [1, 3, 5], start: 6 * 60 + 10, duration: 15, zones: ["Veggie beds"], pump: "House pump", color: "#178a4c" },
+        { id: "side", name: "Side garden", enabled: true, days: [6], start: 7 * 60, duration: 25, zones: ["Side path", "Front lawn"], pump: "House pump", color: "#c47a24" },
+        { id: "soak", name: "Deep soak", enabled: false, days: [6], start: 18 * 60, duration: 40, zones: ["Front lawn", "Veggie beds", "Side path"], pump: "House pump", color: "#7c6cf0" },
+      ],
+    };
+
+    let drag = null;
+
+    function clock(minute) {
+      const hours = Math.floor(minute / 60);
+      const rest = minute % 60;
+      return String(hours).padStart(2, "0") + ":" + String(rest).padStart(2, "0");
+    }
+
+    function parseClock(value) {
+      const match = /^(\d{2}):(\d{2})$/.exec(value);
+      if (match === null) return null;
+      const hours = Number(match[1]);
+      const minutes = Number(match[2]);
+      if (hours > 23 || minutes > 59) return null;
+      return hours * 60 + minutes;
+    }
+
+    function snap(minute) {
+      return Math.max(0, Math.min(23 * 60 + 55, Math.round(minute / 5) * 5));
+    }
+
+    function range() {
+      return state.span === "morning" ? { from: 5 * 60, to: 10 * 60 } : { from: 0, to: 24 * 60 };
+    }
+
+    function runById(id) {
+      return state.runs.find((run) => run.id === id) || null;
+    }
+
+    function selectedRun() {
+      return runById(state.selected);
+    }
+
+    function coversNow(run) {
+      return run.enabled && run.days.includes(TODAY) && run.start <= NOW && NOW < run.start + run.duration;
+    }
+
+    function nextEdge(run) {
+      if (!run.enabled || run.days.length === 0) return "No next run";
+      for (let add = 0; add < 8; add += 1) {
+        const day = (TODAY + add) % 7;
+        if (!run.days.includes(day)) continue;
+        if (add === 0 && run.start <= NOW) continue;
+        const when = add === 0 ? "Today" : DAYS[day];
+        return when + " " + clock(run.start);
+      }
+      return "No next run";
+    }
+
+    function statusLine(run) {
+      if (!run.enabled) return "Disabled";
+      if (coversNow(run)) return "Running · " + (run.start + run.duration - NOW) + " min left";
+      return "Idle · next " + nextEdge(run);
+    }
+
+    function visibleOn(run, day, window) {
+      if (!run.days.includes(day)) return null;
+      const end = run.start + run.duration;
+      const visStart = Math.max(run.start, window.from);
+      const visEnd = Math.min(end, window.to);
+      if (visEnd <= visStart) return null;
+      const span = window.to - window.from;
+      return {
+        run,
+        start: run.start,
+        end,
+        top: ((visStart - window.from) / span) * 100,
+        height: ((visEnd - visStart) / span) * 100,
+      };
+    }
+
+    function withLanes(items) {
+      const sorted = [...items].sort((a, b) => a.start - b.start || b.end - a.end);
+      const ends = [];
+      for (const item of sorted) {
+        let lane = ends.findIndex((end) => end <= item.start);
+        if (lane < 0) {
+          lane = ends.length;
+          ends.push(item.end);
+        } else {
+          ends[lane] = item.end;
+        }
+        item.lane = lane;
+      }
+      const count = Math.max(1, ends.length);
+      for (const item of sorted) item.count = count;
+      return sorted;
+    }
+
+    function barHtml(item) {
+      const run = item.run;
+      const shift = item.count === 1 ? 0 : item.lane * Math.min(38, 70 / item.count);
+      const live = coversNow(run);
+      const name = run.duration >= 20 ? '<span class="nm">' + escapeHtml(run.name) + "</span>" : "";
+      const on = live ? " · on" : "";
+      return '<div class="bar' + (run.enabled ? "" : " off") + '" data-id="' + run.id + '" data-selected="' + (run.id === state.selected) + '" title="' + escapeHtml(run.name) + " " + clock(run.start) + '" style="top:' + item.top + "%;height:" + Math.max(item.height, 0) + "%;left:" + (3 + shift) + "%;width:" + (94 - shift) + "%;z-index:" + (item.lane + 1) + ";background:" + run.color + '">' +
+        name + '<span class="tm">' + clock(run.start) + " · " + run.duration + "m" + on + "</span>" +
+        '<i class="grip" data-grip="1"></i></div>';
+    }
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[char]));
+    }
+
+    function chipHtml(run, detail) {
+      return '<button type="button" class="chip' + (run.enabled ? "" : " off") + '" data-id="' + run.id + '" data-selected="' + (run.id === state.selected) + '" style="background:' + run.color + '"><b>' +
+        clock(run.start) + " · " + run.duration + ' min</b><small>' + escapeHtml(detail || run.name) + "</small></button>";
+    }
+
+    function weekHtml() {
+      const window = range();
+      const bands = (window.to - window.from) / 60;
+      const hours = [];
+      for (let minute = window.from; minute <= window.to; minute += 60) {
+        const top = ((minute - window.from) / (window.to - window.from)) * 100;
+        const edge = minute === window.from ? " edge" : minute === window.to ? " edge end" : "";
+        const style = minute === window.to ? "" : ' style="top:' + top + '%"';
+        hours.push('<span class="tick' + edge + '"' + style + ">" + clock(minute % (24 * 60)) + "</span>");
+      }
+      const nowTop = ((NOW - window.from) / (window.to - window.from)) * 100;
+      const nowPill = nowTop >= 0 && nowTop <= 100 ? '<span class="now-pill" style="top:' + nowTop + '%">07:08</span>' : "";
+      const nowLine = nowTop >= 0 && nowTop <= 100 ? '<div class="now-line" style="top:' + nowTop + '%"></div>' : "";
+      const heads = DAYS.map((label, day) => {
+        const today = day === TODAY ? " data-today=\"true\"" : "";
+        return "<div" + today + ">" + label + "<small>" + DATES[day] + "</small></div>";
+      }).join("");
+      const tracks = DAYS.map((_, day) => {
+        const items = withLanes(state.runs.map((run) => visibleOn(run, day, window)).filter(Boolean));
+        const today = day === TODAY ? " data-today=\"true\"" : "";
+        return '<div class="track" data-day="' + day + '"' + today + ">" + items.map(barHtml).join("") + "</div>";
+      }).join("");
+      const later = state.runs.filter((run) => run.start >= window.to || run.start + run.duration <= window.from);
+      const laterRow = later.length === 0 ? "" : '<div class="later"><span>' + (state.span === "morning" ? "After 10:00" : "Outside this day") + "</span>" + later.map((run) => chipHtml(run, run.days.map((day) => DAYS[day]).join(" "))).join("") + "</div>";
+      const legend = state.runs.map((run) => '<span><i style="background:' + run.color + '"></i>' + escapeHtml(run.name) + (run.enabled ? "" : " · off") + "</span>").join("");
+      return '<div class="legend">' + legend + "</div>" +
+        '<div class="scroll"><div class="cal' + (state.span === "day" ? " all-day" : "") + '">' +
+        '<div class="gutter"><div class="spacer"></div><div class="hours">' + hours.join("") + nowPill + "</div></div>" +
+        '<div class="week-col"><div class="heads">' + heads + '</div><div class="tracks" style="--bands:' + bands + '">' +
+        nowLine + tracks + "</div></div></div>" + laterRow + "</div>";
+    }
+
+    function bedsHtml() {
+      const head = '<div></div>' + DAYS.map((label, day) => {
+        const today = day === TODAY ? " data-today=\"true\"" : "";
+        return "<div" + today + ">" + label + " " + DATES[day] + "</div>";
+      }).join("");
+      const rows = ZONES.map((zone) => {
+        const cells = DAYS.map((_, day) => {
+          const chips = state.runs
+            .filter((run) => run.zones.includes(zone) && run.days.includes(day))
+            .sort((a, b) => a.start - b.start)
+            .map((run) => chipHtml(run))
+            .join("");
+          const today = day === TODAY ? " data-today=\"true\"" : "";
+          return '<div class="cell" data-day="' + day + '" data-zone="' + escapeHtml(zone) + '"' + today + ">" + chips + "</div>";
+        }).join("");
+        return '<div class="lane"><div class="zone-name">' + zone + "</div>" + cells + "</div>";
+      }).join("");
+      return '<div class="lanes"><div class="lane-head">' + head + "</div>" + rows + "</div>";
+    }
+
+    function todayHtml() {
+      const live = state.runs.find(coversNow);
+      const hero = live
+        ? '<p class="kicker">Running</p><h2>' + escapeHtml(live.name) + "</h2><p>House pump is on. About " + (live.start + live.duration - NOW) + " minutes left.</p><p class=\"meta\">" + live.zones.join(" and ") + " · started " + clock(live.start) + "</p>"
+        : '<p class="kicker">Quiet</p><h2>Nothing is watering</h2><p class="meta">The next run is the earliest enabled start after 07:08.</p>';
+      const sunday = state.runs.filter((run) => run.days.includes(TODAY)).sort((a, b) => a.start - b.start);
+      const items = [];
+      let marked = false;
+      for (const run of sunday) {
+        if (!marked && run.start > NOW) {
+          items.push('<li class="now-mark">Now 07:08</li>');
+          marked = true;
+        }
+        items.push("<li>" + chipHtml(run) + "</li>");
+      }
+      if (!marked) items.push('<li class="now-mark">Now 07:08</li>');
+      const rest = DAYS.map((label, day) => {
+        if (day === TODAY) return "";
+        const chips = state.runs.filter((run) => run.days.includes(day)).sort((a, b) => a.start - b.start).map((run) => chipHtml(run)).join("");
+        return "<section><h3>" + label + " " + DATES[day] + "</h3>" + (chips || '<p class="meta">Quiet</p>') + "</section>";
+      }).join("");
+      return '<div class="today-wrap"><div><div class="hero">' + hero + '</div><ul class="agenda">' + items.join("") + '</ul></div><div class="rest">' + rest + "</div></div>";
+    }
+
+    function inspectorHtml() {
+      const run = selectedRun();
+      if (run === null) {
+        return '<aside class="inspector"><h2>Schedule</h2><p class="meta">Select a run, or click an empty morning time.</p></aside>';
+      }
+      const locked = state.auth === "out" ? " disabled" : "";
+      const days = DAYS.map((label, day) => {
+        const pressed = run.days.includes(day) ? "true" : "false";
+        return '<button type="button" data-day-toggle="' + day + '" aria-pressed="' + pressed + '"' + locked + ">" + label + "</button>";
+      }).join("");
+      const zones = ZONES.map((zone) => {
+        const pressed = run.zones.includes(zone) ? "true" : "false";
+        return '<button type="button" data-zone-toggle="' + escapeHtml(zone) + '" aria-pressed="' + pressed + '"' + locked + ">" + zone + "</button>";
+      }).join("");
+      return '<form class="inspector" id="inspector">' +
+        "<h2>" + escapeHtml(statusLine(run).split(" · ")[0]) + "</h2>" +
+        '<p class="meta">' + escapeHtml(statusLine(run)) + "</p>" +
+        '<label>Name<input id="insp-name" value="' + escapeHtml(run.name) + '"' + locked + "></label>" +
+        '<label class="check"><input id="insp-on" type="checkbox"' + (run.enabled ? " checked" : "") + locked + "> Enabled</label>" +
+        '<div><p class="meta">Days</p><div class="picks">' + days + "</div></div>" +
+        '<label>Start<input id="insp-start" type="time" value="' + clock(run.start) + '"' + locked + "></label>" +
+        '<label>Duration (minutes)<input id="insp-dur" type="number" min="1" max="240" step="1" value="' + run.duration + '"' + locked + "></label>" +
+        '<div><p class="meta">Zones</p><div class="picks">' + zones + "</div></div>" +
+        '<label>Pump<select id="insp-pump"' + locked + '><option>House pump</option></select></label>' +
+        '<p class="meta">Every selected day uses this start and length. A run past midnight continues into the next morning.</p>' +
+        '<p class="meta">Deleting a running schedule turns it off and removes it after the pump stops.</p>' +
+        '<div class="row needs-auth"><button type="submit" class="primary text-btn" id="insp-save">Save</button><button type="button" id="insp-delete">Delete</button></div>' +
+        '<p class="warn" id="insp-note">' + escapeHtml(state.note) + "</p></form>";
+    }
+
+    function schedulesHtml() {
+      const mode = (id, label) => '<button type="button" data-mode="' + id + '" aria-pressed="' + (state.mode === id) + '">' + label + "</button>";
+      const span = state.mode === "week"
+        ? '<div class="segment" aria-label="Clock"><button type="button" data-span="morning" aria-pressed="' + (state.span === "morning") + '">Morning</button><button type="button" data-span="day" aria-pressed="' + (state.span === "day") + '">All day</button></div>'
+        : "";
+      const board = state.mode === "beds" ? bedsHtml() : state.mode === "today" ? todayHtml() : weekHtml();
+      return '<header class="head"><div><h1>Schedules</h1><p class="sub">Sunday 18 October · Australia/Perth</p></div>' +
+        '<div class="head-actions"><div class="segment" aria-label="Scheduler">' + mode("week", "Week") + mode("beds", "Beds") + mode("today", "Today") + "</div>" +
+        span + '<button type="button" class="text-btn primary needs-auth" id="new-run">New run</button></div></header>' +
+        '<div class="split"><div class="board">' + board + "</div>" + inspectorHtml() + "</div>";
+    }
+
+    function channel(name, payload, wanted, link) {
+      const buttons = state.auth === "in"
+        ? '<div class="controls"><button type="button">On</button><button type="button">Off</button></div>'
+        : "";
+      return "<li><div class=\"who\"><b>" + name + "</b><span>" + payload + "</span></div><span class=\"meta\">wanted " + wanted + "</span><select aria-label=\"Link " + name + "\"><option>" + link + "</option></select>" + buttons + "</li>";
+    }
+
+    function hardwareHtml() {
+      return '<header class="head"><div><h1>Hardware</h1><p class="sub">Reported and wanted state, with the yard link for each channel.</p></div></header>' +
+        '<div class="hw"><h2>watering</h2><div class="hw-grid">' +
+        '<article class="slot"><div class="slot-head"><h3>Slot 1</h3><p class="meta">Online Solenoid · 4 outputs</p></div><ul>' +
+        channel("Solenoid 1", "on", "on", "Front lawn") +
+        channel("Solenoid 2", "off", "off", "Veggie beds") +
+        channel("Solenoid 4", "on", "on", "Side path") +
+        "</ul></article>" +
+        '<article class="slot"><div class="slot-head"><h3>Slot 2</h3><p class="meta">Online Pump</p></div><ul>' +
+        channel("Pump", "on", "on", "House pump") +
+        "</ul></article>" +
+        '<article class="slot"><div class="slot-head"><h3>Slot 3</h3><p class="meta">Sensor</p></div><ul>' +
+        '<li><div class="who"><b>Level</b><span>8,400 L</span></div><span class="meta">70% of 12,000 L</span><select aria-label="Link level"><option>House tank</option></select></li>' +
+        "</ul></article></div></div>";
+    }
+
+    function narrowHtml() {
+      const titles = { tank: "House tank", zone: "Front lawn", pump: "House pump", controller: "Shed board", settings: "Settings" };
+      const title = titles[state.page] || "House tank";
+      if (state.page === "settings") {
+        return '<header class="head"><div><h1>Settings</h1><p class="sub">Australia/Perth</p></div></header><div class="narrow-body"><p class="meta">Time zone and the yard coordinates stay in this card. Style stays a preference in this browser.</p></div>';
+      }
+      if (state.page === "tank") {
+        return '<header class="head"><div><h1>House tank</h1></div></header><div class="narrow-body"><p class="level">8,400 <small>L</small></p><div class="fill"><i></i></div><p class="meta">70% of 12,000 L</p></div>';
+      }
+      return '<header class="head"><div><h1>' + title + '</h1><p class="sub">Reported and wanted, beside the yard.</p></div></header><div class="narrow-body"><p class="meta">On · wanted on</p></div>';
+    }
+
+    function summaryHtml() {
+      return state.runs.map((run) => {
+        const days = run.days.map((day) => DAYS[day]).join(" ");
+        return "<article><b>" + escapeHtml(run.name) + "</b><span>" + days + " · " + clock(run.start) + " · " + run.duration + " min</span></article>";
+      }).join("");
+    }
+
+    function railHtml() {
+      const items = [
+        ["yard", "Yard", yardIcon()],
+        ["tank", "Tanks", tankIcon()],
+        ["zone", "Zones", zoneIcon()],
+        ["pump", "Pumps", pumpIcon()],
+        ["controller", "Controllers", boardIcon()],
+        ["hardware", "Hardware", hardwareIcon()],
+        ["schedules", "Schedules", clockIcon()],
+        ["settings", "Settings", gearIcon()],
+      ];
+      const buttons = items.map(([id, label, icon]) => {
+        const current = state.page === id ? ' aria-current="page"' : "";
+        return '<button type="button" data-page="' + id + '" aria-label="' + label + '"' + current + ">" + icon + "</button>";
+      }).join("");
+      return '<aside class="rail" aria-label="Watering"><div class="mark">' + markIcon() + '</div><nav>' + buttons + '</nav><div class="account"><button type="button" aria-label="Account">' + personIcon() + '</button><i class="broker-dot" title="Broker connected"></i></div></aside>';
+    }
+
+    function icon(paths) {
+      return '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">' + paths + "</svg>";
+    }
+
+    function markIcon() { return icon('<path d="M9 2.2l6 3.2v7.2L9 15.8 3 12.6V5.4L9 2.2z" stroke="currentColor" stroke-width="1.6"/>'); }
+    function yardIcon() { return icon('<path d="M3 12.5l6-8 6 8" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M5 12.5V15h8v-2.5" stroke="currentColor" stroke-width="1.6"/>'); }
+    function tankIcon() { return icon('<rect x="4" y="3" width="10" height="12" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M4 9h10" stroke="currentColor" stroke-width="1.6"/>'); }
+    function zoneIcon() { return icon('<rect x="3" y="3" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="10" y="3" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="10" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="10" y="10" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/>'); }
+    function pumpIcon() { return icon('<circle cx="9" cy="9" r="3" stroke="currentColor" stroke-width="1.6"/><path d="M9 2.5v2.2M9 13.3v2.2M2.5 9h2.2M13.3 9h2.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'); }
+    function boardIcon() { return icon('<rect x="3" y="4" width="12" height="10" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M9 8h3M9 11h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'); }
+    function hardwareIcon() { return icon('<path d="M4 13V5h6l4 4v4H4z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>'); }
+    function clockIcon() { return icon('<circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.6"/><path d="M9 6v3.2L11.2 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'); }
+    function gearIcon() { return icon('<circle cx="9" cy="9" r="2.2" stroke="currentColor" stroke-width="1.6"/><path d="M9 2.8v2M9 13.2v2M2.8 9h2M13.2 9h2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'); }
+    function personIcon() { return icon('<circle cx="9" cy="6.2" r="2.2" stroke="currentColor" stroke-width="1.6"/><path d="M4.5 14.2c.8-2.4 2.4-3.6 4.5-3.6s3.7 1.2 4.5 3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'); }
+
+    function cardHtml() {
+      if (state.page === "schedules") return '<div class="card">' + schedulesHtml() + "</div>";
+      if (state.page === "hardware") return '<div class="card">' + hardwareHtml() + "</div>";
+      if (state.page === "yard") return "";
+      return '<div class="card narrow">' + narrowHtml() + "</div>";
+    }
+
+    function render() {
+      const focus = document.activeElement;
+      const focusId = focus && focus.id ? focus.id : "";
+      const selectionStart = focus && typeof focus.selectionStart === "number" ? focus.selectionStart : null;
+      const selectionEnd = focus && typeof focus.selectionEnd === "number" ? focus.selectionEnd : null;
+      document.body.dataset.frame = state.frame;
+      document.body.dataset.auth = state.auth;
+      if (params.get("shot") === "1") document.body.classList.add("shot");
+      const yard = '<div class="ground"></div><div class="block tank"></div><div class="block lawn"></div><div class="block bed"></div>';
+      const summary = state.page === "yard" ? '<div class="summary">' + summaryHtml() + "</div>" : "";
+      document.getElementById("app").innerHTML = yard + railHtml() + cardHtml() + summary;
+      document.querySelectorAll("[data-frame]").forEach((button) => {
+        button.setAttribute("aria-pressed", button.dataset.frame === state.frame ? "true" : "false");
+      });
+      document.querySelectorAll("[data-auth]").forEach((button) => {
+        if (button.dataset.auth) button.setAttribute("aria-pressed", button.dataset.auth === state.auth ? "true" : "false");
+      });
+      if (focusId) {
+        const next = document.getElementById(focusId);
+        if (next) {
+          next.focus();
+          if (selectionStart !== null && next.setSelectionRange) next.setSelectionRange(selectionStart, selectionEnd);
+        }
+      }
+    }
+
+    function createDraft(partial) {
+      const id = "new-" + Math.random().toString(36).slice(2, 7);
+      state.runs.push({
+        id,
+        name: "New run",
+        enabled: true,
+        days: partial.days,
+        start: partial.start,
+        duration: 15,
+        zones: partial.zones,
+        pump: "House pump",
+        color: PALETTE[state.runs.length % PALETTE.length],
+      });
+      state.selected = id;
+      state.note = "";
+    }
+
+    function applyField(target) {
+      const run = selectedRun();
+      if (run === null || state.auth !== "in") return;
+      if (target.id === "insp-name") run.name = target.value;
+      if (target.id === "insp-on") run.enabled = target.checked;
+      if (target.id === "insp-start") {
+        const minute = parseClock(target.value);
+        if (minute !== null) run.start = minute;
+      }
+      if (target.id === "insp-dur") {
+        const duration = Number(target.value);
+        if (Number.isInteger(duration) && duration >= 1 && duration <= 240) run.duration = duration;
+      }
+      state.note = "";
+    }
+
+    const app = document.getElementById("app");
+
+    document.querySelector(".picker").addEventListener("click", (event) => {
+      const frame = event.target.closest("[data-frame]");
+      const auth = event.target.closest("[data-auth]");
+      if (frame) state.frame = frame.dataset.frame;
+      if (auth) state.auth = auth.dataset.auth;
+      if (frame || auth) render();
+    });
+
+    app.addEventListener("click", (event) => {
+      const page = event.target.closest("[data-page]");
+      if (page) {
+        state.page = page.dataset.page;
+        render();
+        return;
+      }
+      const mode = event.target.closest("[data-mode]");
+      if (mode) {
+        state.mode = mode.dataset.mode;
+        render();
+        return;
+      }
+      const span = event.target.closest("[data-span]");
+      if (span) {
+        state.span = span.dataset.span;
+        render();
+        return;
+      }
+      if (event.target.closest("#new-run")) {
+        createDraft({ days: [TODAY], start: 6 * 60, zones: [] });
+        render();
+        return;
+      }
+      if (event.target.closest("#insp-delete")) {
+        const run = selectedRun();
+        state.note = run && coversNow(run) ? "This mockup removes it now. The app would turn it off and drop it after the pump stops." : "";
+        state.runs = state.runs.filter((item) => item.id !== state.selected);
+        state.selected = state.runs.length ? state.runs[0].id : "";
+        render();
+        return;
+      }
+      const dayToggle = event.target.closest("[data-day-toggle]");
+      if (dayToggle && state.auth === "in") {
+        const run = selectedRun();
+        const day = Number(dayToggle.dataset.dayToggle);
+        if (run) {
+          run.days = run.days.includes(day) ? run.days.filter((item) => item !== day) : run.days.concat(day).sort();
+          state.note = run.days.length === 0 ? "Choose at least one day." : "";
+          render();
+        }
+        return;
+      }
+      const zoneToggle = event.target.closest("[data-zone-toggle]");
+      if (zoneToggle && state.auth === "in") {
+        const run = selectedRun();
+        const zone = zoneToggle.dataset.zoneToggle;
+        if (run) {
+          run.zones = run.zones.includes(zone) ? run.zones.filter((item) => item !== zone) : run.zones.concat(zone);
+          state.note = run.zones.length === 0 ? "Choose at least one zone." : "";
+          render();
+        }
+        return;
+      }
+      const choice = event.target.closest(".bar, .chip");
+      if (choice) {
+        state.selected = choice.dataset.id;
+        state.note = "";
+        render();
+        return;
+      }
+      if (state.auth !== "in") return;
+      const track = event.target.closest(".track");
+      if (track && !event.target.closest(".bar")) {
+        const rect = track.getBoundingClientRect();
+        const window = range();
+        const ratio = rect.height === 0 ? 0 : (event.clientY - rect.top) / rect.height;
+        createDraft({ days: [Number(track.dataset.day)], start: snap(window.from + ratio * (window.to - window.from)), zones: [] });
+        render();
+        return;
+      }
+      const cell = event.target.closest(".cell");
+      if (cell && !event.target.closest(".chip")) {
+        createDraft({ days: [Number(cell.dataset.day)], start: 6 * 60, zones: [cell.dataset.zone] });
+        render();
+      }
+    });
+
+    app.addEventListener("input", (event) => {
+      applyField(event.target);
+      if (event.target.id === "insp-name") {
+        const run = selectedRun();
+        document.querySelectorAll('.bar[data-id="' + run.id + '"] .nm, .chip[data-id="' + run.id + '"] small').forEach((node) => {
+          node.textContent = run.name || "Untitled";
+        });
+      }
+    });
+
+    app.addEventListener("change", (event) => {
+      applyField(event.target);
+      if (event.target.id !== "insp-name") render();
+    });
+
+    app.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const run = selectedRun();
+      if (run === null) return;
+      if (run.name.trim() === "") state.note = "Give the schedule a name.";
+      else if (run.days.length === 0) state.note = "Choose at least one day.";
+      else if (run.zones.length === 0) state.note = "Choose at least one zone and a pump.";
+      else state.note = "Saved in this mockup.";
+      render();
+    });
+
+    app.addEventListener("pointerdown", (event) => {
+      if (state.auth !== "in" || state.mode !== "week" || state.page !== "schedules") return;
+      const bar = event.target.closest(".bar");
+      if (!bar) return;
+      const run = runById(bar.dataset.id);
+      const track = bar.closest(".track");
+      if (!run || !track) return;
+      const rect = track.getBoundingClientRect();
+      const window = range();
+      drag = {
+        id: run.id,
+        mode: event.target.closest(".grip") ? "resize" : "move",
+        fromDay: Number(track.dataset.day),
+        otherDays: run.days.filter((day) => day !== Number(track.dataset.day)),
+        originY: event.clientY,
+        originStart: run.start,
+        originDuration: run.duration,
+        pxPerMin: rect.height / (window.to - window.from),
+      };
+      state.selected = run.id;
+      event.preventDefault();
+    });
+
+    window.addEventListener("pointermove", (event) => {
+      if (!drag) return;
+      const run = runById(drag.id);
+      if (!run) return;
+      const delta = Math.round((event.clientY - drag.originY) / drag.pxPerMin / 5) * 5;
+      if (drag.mode === "resize") run.duration = Math.max(5, Math.min(240, drag.originDuration + delta));
+      else {
+        run.start = snap(drag.originStart + delta);
+        const under = document.elementFromPoint(event.clientX, event.clientY);
+        const track = under && under.closest ? under.closest(".track") : null;
+        if (track) {
+          const day = Number(track.dataset.day);
+          run.days = drag.otherDays.includes(day) ? drag.otherDays.slice() : drag.otherDays.concat(day).sort();
+        }
+      }
+      render();
+    });
+
+    window.addEventListener("pointerup", () => {
+      drag = null;
+    });
+
+    render();
+  </script>
+</body>
+</html>

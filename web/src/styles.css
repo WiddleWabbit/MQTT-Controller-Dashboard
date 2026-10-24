@@ -392,6 +392,256 @@ button {
   margin: 0;
 }
 
+.sheet-wide {
+  right: 16px;
+  width: auto;
+}
+
+.sheet-wide:has(.schedule-page) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sheet-wide .controller {
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  align-items: start;
+}
+
+.sheet-wide .controller > h2,
+.sheet-wide .controller > .link {
+  grid-column: 1 / -1;
+}
+
+.schedule-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  background: rgba(255, 255, 255, 0.94);
+}
+
+.schedule-page .top {
+  align-items: flex-start;
+  flex-direction: row;
+}
+
+.schedule-split {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 8px;
+}
+
+.schedule-inspector {
+  width: 300px;
+  flex: none;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 8px;
+}
+
+.plus {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 12px;
+  background: var(--ink);
+  color: #fff;
+  border-color: var(--ink);
+}
+
+.week-scroll {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.week-cal {
+  display: flex;
+  min-width: 760px;
+}
+
+.week-gutter {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  width: 56px;
+  flex: none;
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.week-headspace {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  height: 40px;
+  background: inherit;
+}
+
+.week-hours {
+  position: relative;
+}
+
+.week-hours .tick,
+.week-hours .now-pill {
+  position: absolute;
+  right: 8px;
+  transform: translateY(-50%);
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.week-hours .edge-start {
+  top: 0;
+  transform: none;
+}
+
+.week-hours .edge-end {
+  top: auto;
+  bottom: 0;
+  transform: none;
+}
+
+.week-hours .now-pill {
+  z-index: 2;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #e23b4a;
+  color: #fff;
+}
+
+.week-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.week-heads {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  height: 40px;
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.week-heads div {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 650;
+  padding: 6px 4px 0;
+}
+
+.week-heads small {
+  display: block;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.week-heads div[data-today="true"],
+.week-heads div[data-today="true"] small {
+  color: var(--blue);
+}
+
+.week-tracks {
+  position: relative;
+  display: flex;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent calc(var(--hour) - 1px),
+    #eef0f3 calc(var(--hour) - 1px),
+    #eef0f3 var(--hour)
+  );
+}
+
+.week-track {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  border-left: 1px solid #eef0f3;
+}
+
+.week-track[data-today="true"] {
+  background: rgba(47, 91, 255, 0.05);
+}
+
+.now-line {
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #e23b4a;
+  pointer-events: none;
+}
+
+.week-bar {
+  position: absolute;
+  overflow: hidden;
+  padding: 3px 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  color: #fff;
+  text-align: left;
+  font-size: 11px;
+  line-height: 1.25;
+  cursor: grab;
+  touch-action: none;
+}
+
+.week-bar .nm,
+.week-bar .tm {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.week-bar .nm {
+  font-weight: 650;
+}
+
+.week-bar .nm.clip {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.week-bar.off {
+  background: #fff;
+  color: var(--ink);
+  outline: 1.5px dashed #8b909a;
+  border-left: 4px solid;
+}
+
+.week-bar[aria-pressed="true"] {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+.week-bar .grip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 8px;
+  cursor: ns-resize;
+}
+
 .object-page {
   padding: 18px 16px 28px;
   display: flex;
@@ -983,6 +1233,30 @@ button {
     bottom: 12px;
     width: auto;
     max-height: 42vh;
+  }
+
+  .sheet:not(.sheet-wide) {
+    top: calc(100vh - 42vh - 12px);
+    height: 42vh;
+  }
+
+  .sheet-wide {
+    top: 88px;
+    max-height: none;
+  }
+
+  .schedule-split {
+    flex-direction: column;
+    overflow: auto;
+  }
+
+  .schedule-inspector {
+    width: auto;
+  }
+
+  .week-scroll {
+    flex: none;
+    min-height: 480px;
   }
 
   .schedule-bar {

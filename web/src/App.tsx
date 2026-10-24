@@ -12,6 +12,7 @@ import { SettingsPage } from "./settings/SettingsPage";
 import type { SiteRequest } from "./settings/site";
 import { MenuRail } from "./shell/MenuRail";
 import { ScheduleBar } from "./shell/ScheduleBar";
+import { widePage } from "./shell/sheets";
 import { YardTools } from "./shell/YardTools";
 import { fieldBackground, type YardStyle } from "./yard/appearance";
 import { LIVE_WEATHER } from "./yard/daylight";
@@ -507,7 +508,8 @@ export function App() {
     }
   };
 
-  const shellClass = ["shell", schedulesOpen ? "schedules-open" : "", canEdit && editing ? "editing" : ""]
+  const summaryOpen = schedulesOpen && !widePage(page);
+  const shellClass = ["shell", summaryOpen ? "schedules-open" : "", canEdit && editing ? "editing" : ""]
     .filter((part) => part !== "")
     .join(" ");
   const homeField = fieldBackground(style, sun, shownLayout?.north ?? layout?.north ?? 0, HOME_VIEW_BACK);
@@ -645,7 +647,7 @@ export function App() {
       />
       <WeatherVeil weather={LIVE_WEATHER} />
       {isWalkType(page) && shownLayout !== null ? (
-        <div className="sheet frost">
+        <div className={widePage(page) ? "sheet sheet-wide frost" : "sheet frost"}>
           <ObjectPage
             type={page}
             object={focused}
@@ -662,7 +664,7 @@ export function App() {
         </div>
       ) : null}
       {page === "hardware" ? (
-        <div className="sheet frost">
+        <div className={widePage(page) ? "sheet sheet-wide frost" : "sheet frost"}>
           <StatusPage
             snapshot={snapshot}
             authenticated={authenticated}
@@ -684,7 +686,7 @@ export function App() {
         </div>
       ) : null}
       {page === "schedules" ? (
-        <div className="sheet frost">
+        <div className={widePage(page) ? "sheet sheet-wide frost" : "sheet frost"}>
           <SchedulesPage
             schedules={schedules}
             site={site}
@@ -698,7 +700,7 @@ export function App() {
         </div>
       ) : null}
       {page === "settings" ? (
-        <div className="sheet frost">
+        <div className={widePage(page) ? "sheet sheet-wide frost" : "sheet frost"}>
           <SettingsPage
             site={site}
             authenticated={authenticated}
@@ -709,9 +711,9 @@ export function App() {
           />
         </div>
       ) : null}
-      <ScheduleBar open={schedulesOpen} schedules={schedules} objects={layout?.objects ?? []} />
+      <ScheduleBar open={summaryOpen} schedules={schedules} objects={layout?.objects ?? []} />
       <EditorFrame widthPx={width} authenticated={authenticated}>
-        {editing && draft !== null ? (
+        {editing && draft !== null && !widePage(page) ? (
           <Editor
             draft={draft}
             selectedId={selectedId}

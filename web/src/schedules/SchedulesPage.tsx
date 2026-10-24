@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SceneObject } from "../yard/types";
+import { WeekBoard, type WeekRun } from "./WeekBoard";
 import {
   WEEKDAY_LABELS,
   clockFromMinute,
@@ -9,16 +10,18 @@ import {
   type ScheduleRow,
   type SiteSettings,
 } from "./form";
+import { adoptedScheduleId, keptScheduleId } from "./selection";
 import { objectNames, scheduleWhen } from "./summary";
 
 /**
- * List schedules and, once signed in, edit them and the site time zone.
+ * Show the week and, once signed in, edit a schedule from its bar.
  *
- * Logged-out visitors can read the list. The time zone field is the control
- * that clears the UTC banner. Latitude and longitude are not edited here.
+ * A new schedule starts from the plus. Clicking an empty time does nothing.
+ * Logged-out visitors can read the selected run. The time zone field clears
+ * the UTC banner. Latitude and longitude are not edited here.
  *
  * @param props - Schedules, site, yard objects, and write callbacks.
- * @returns The schedules card.
+ * @returns The schedules page.
  */
 export function SchedulesPage(props: {
   schedules: ScheduleRow[];
@@ -26,53 +29,312 @@ export function SchedulesPage(props: {
   objects: SceneObject[];
   authenticated: boolean;
   notice?: string;
+  /** Fixed clock for tests. The page uses the browser clock when this is omitted. */
+  now?: Date;
   onSave: (body: ScheduleRequest, id: string | null) => void;
   onDelete: (id: string) => void;
   onSite: (timezone: string) => void;
 }) {
-  const zones = props.objects.filter((object) => object.type === "zone");
-  const pumps = props.objects.filter((object) => object.type === "pump");
+  const first = props.schedules[0] ?? null;
+  const [selectedId, setSelectedId] = useState<string | null>(first?.id ?? null);
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState(first?.name ?? "");
+  const [enabled, setEnabled] = useState(first?.enabled ?? true);
+  const [days, setDays] = useState<boolean[]>(() => daysFrom(first));
+  const [start, setStart] = useState(first ? clockFromMinute(first.start_minute) : "06:00");
+  const [duration, setDuration] = useState(first ? String(first.duration_seconds / 60) : "15");
+  const [zoneIds, setZoneIds] = useState<string[]>(first ? [...first.zone_ids] : []);
+  const [pumpId, setPumpId] = useState(first?.pump_id ?? "");
+  const [error, setError] = useState("");
+  const loadedId = useRef<string | null>(first?.id ?? null);
+  const knownIds = useRef<string[]>(props.schedules.map((row) => row.id));
+  const awaitingCreate = useRef(false);
+  const liveNow = useNow();
+  const now = props.now ?? liveNow;
+  const selected = props.schedules.find((row) => row.id === selectedId) ?? null;
+
+  const applyRow = (row: ScheduleRow) => {
+    loadedId.current = row.id;
+    setName(row.name);
+    setEnabled(row.enabled);
+    setDays(daysFrom(row));
+    setStart(clockFromMinute(row.start_minute));
+    setDuration(String(row.duration_seconds / 60));
+    setZoneIds([...row.zone_ids]);
+    setPumpId(row.pump_id);
+    setError("");
+  };
+
+  /** Reset the inspector to an unsaved blank run. */
+  const blankFields = () => {
+    setName("");
+    setEnabled(true);
+    setDays(WEEKDAY_LABELS.map(() => false));
+    setStart("06:00");
+    setDuration("15");
+    setZoneIds([]);
+    setPumpId("");
+    setError("");
+  };
+
+  useEffect(() => {
+    if (creating || selectedId !== null) {
+      return;
+    }
+    const row = props.schedules[0];
+    if (row === undefined) {
+      return;
+    }
+    setSelectedId(row.id);
+    applyRow(row);
+  }, [props.schedules, creating, selectedId]);
+
+  useEffect(() => {
+    const nextIds = props.schedules.map((row) => row.id);
+    const previousIds = knownIds.current;
+    knownIds.current = nextIds;
+    if (creating && awaitingCreate.current) {
+      const adopted = adoptedScheduleId(previousIds, nextIds);
+      if (adopted === null) {
+        return;
+      }
+      awaitingCreate.current = false;
+      const row = props.schedules.find((item) => item.id === adopted);
+      if (row === undefined) {
+        return;
+      }
+      setCreating(false);
+      setSelectedId(row.id);
+      applyRow(row);
+      return;
+    }
+    if (creating) {
+      return;
+    }
+    const kept = keptScheduleId(selectedId, nextIds);
+    if (kept === selectedId) {
+      return;
+    }
+    setSelectedId(kept);
+    const row = kept === null ? undefined : props.schedules.find((item) => item.id === kept);
+    if (row !== undefined) {
+      applyRow(row);
+      return;
+    }
+    blankFields();
+  }, [props.schedules, creating, selectedId]);
+
+  const select = (id: string) => {
+    const row = props.schedules.find((item) => item.id === id);
+    if (row === undefined) {
+      return;
+    }
+    awaitingCreate.current = false;
+    setCreating(false);
+    setSelectedId(id);
+    if (loadedId.current !== id) {
+      applyRow(row);
+    }
+  };
+
+  const startNew = () => {
+    awaitingCreate.current = false;
+    setCreating(true);
+    setSelectedId(null);
+    loadedId.current = null;
+    blankFields();
+  };
+
+  const runs: WeekRun[] = props.schedules.map((row) => {
+    const editing = props.authenticated && !creating && row.id === selectedId;
+    const startMinute = editing ? minuteFromClock(start) ?? row.start_minute : row.start_minute;
+    const typed = Number(duration);
+    const durationMinutes =
+      editing && Number.isInteger(typed) && typed >= 1 && typed <= 240 ? typed : row.duration_seconds / 60;
+    return {
+      id: row.id,
+      name: editing ? name : row.name,
+      enabled: editing ? enabled : row.enabled,
+      days: editing ? checkedDays(days) : row.days,
+      startMinute,
+      durationMinutes,
+    };
+  });
+
   return (
-    <main className="page">
+    <main className="page schedule-page">
       <header className="top">
-        <h1>Schedules</h1>
+        <div>
+          <h1>Schedules</h1>
+          {props.site.timezone === "UTC" ? (
+            <p className="banner">Watering times are UTC until a time zone is set.</p>
+          ) : null}
+        </div>
+        {props.authenticated ? (
+          <button type="button" className="plus" aria-label="New run" onClick={startNew}>
+            <PlusIcon />
+          </button>
+        ) : null}
       </header>
-      {props.site.timezone === "UTC" ? (
-        <p className="banner">Watering times are UTC until a time zone is set.</p>
-      ) : null}
       {props.notice ? <p className="notice">{props.notice}</p> : null}
-      {props.authenticated ? (
-        <TimeZoneForm timezone={props.site.timezone} onSite={props.onSite} />
-      ) : null}
       {props.schedules.length === 0 ? <p className="empty">No schedules yet.</p> : null}
-      <div className="schedule-list">
-        {props.schedules.map((row) => (
-          <article key={row.id} className="slot">
-            <div className="slot-head">
-              <h2>{row.name}</h2>
-              <p>{row.enabled ? "Enabled" : "Disabled"}</p>
-              <p className="meta">{row.phase}</p>
-            </div>
-            <p>{scheduleWhen(row.days, row.start_minute, row.duration_seconds)}</p>
-            <p className="meta">Zones {objectNames(row.zone_ids, props.objects)}</p>
-            <p className="meta">Pump {objectNames([row.pump_id], props.objects)}</p>
-            <p className="meta">{row.next_edge === null ? "No next run" : `Next ${row.next_edge}`}</p>
-          </article>
-        ))}
-      </div>
-      {props.authenticated ? (
-        <ScheduleForm
-          schedules={props.schedules}
-          zones={zones}
-          pumps={pumps}
-          onSave={props.onSave}
-          onDelete={props.onDelete}
+      <div className="schedule-split">
+        <WeekBoard
+          runs={runs}
+          timeZone={props.site.timezone}
+          now={now}
+          selectedId={creating ? null : selectedId}
+          interactive={props.authenticated}
+          onSelect={select}
+          onMove={(id, startMinute, nextDays) => {
+            select(id);
+            setStart(clockFromMinute(startMinute));
+            setDays(WEEKDAY_LABELS.map((_, index) => nextDays.includes(index)));
+          }}
+          onResize={(id, durationMinutes) => {
+            select(id);
+            setDuration(String(durationMinutes));
+          }}
         />
-      ) : null}
+        <aside className="schedule-inspector">
+          {props.authenticated ? <TimeZoneForm timezone={props.site.timezone} onSite={props.onSite} /> : null}
+          {!props.authenticated && selected !== null ? <Readout row={selected} objects={props.objects} /> : null}
+          {props.authenticated ? (
+            <ScheduleForm
+              creating={creating || selectedId === null}
+              name={name}
+              enabled={enabled}
+              days={days}
+              start={start}
+              duration={duration}
+              zoneIds={zoneIds}
+              pumpId={pumpId}
+              error={error}
+              zones={props.objects.filter((object) => object.type === "zone")}
+              pumps={props.objects.filter((object) => object.type === "pump")}
+              onName={setName}
+              onEnabled={setEnabled}
+              onDays={setDays}
+              onStart={setStart}
+              onDuration={setDuration}
+              onZones={setZoneIds}
+              onPump={setPumpId}
+              onDelete={selectedId === null || creating ? undefined : () => props.onDelete(selectedId)}
+              onSave={() => {
+                const startMinute = minuteFromClock(start);
+                const durationMinutes = Number(duration);
+                if (name.trim() === "") {
+                  setError("Give the schedule a name.");
+                  return;
+                }
+                if (!days.some(Boolean)) {
+                  setError("Choose at least one day.");
+                  return;
+                }
+                if (startMinute === null) {
+                  setError("Choose a start time.");
+                  return;
+                }
+                if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 240) {
+                  setError("Duration is 1 to 240 minutes.");
+                  return;
+                }
+                if (zoneIds.length === 0 || pumpId === "") {
+                  setError("Choose at least one zone and a pump.");
+                  return;
+                }
+                setError("");
+                if (creating || selectedId === null) {
+                  awaitingCreate.current = true;
+                }
+                props.onSave(
+                  scheduleRequest({
+                    name: name.trim(),
+                    enabled,
+                    days,
+                    startMinute,
+                    durationMinutes,
+                    zoneIds,
+                    pumpId,
+                  }),
+                  creating ? null : selectedId,
+                );
+              }}
+            />
+          ) : null}
+        </aside>
+      </div>
     </main>
   );
 }
 
+/**
+ * Remember the browser clock and refresh it once a minute.
+ *
+ * @returns The current instant.
+ */
+function useNow(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+/**
+ * Weekday checks for a stored schedule. Monday is index 0.
+ *
+ * @param row - The schedule, or null for a blank form.
+ * @returns Seven booleans.
+ */
+function daysFrom(row: ScheduleRow | null): boolean[] {
+  return WEEKDAY_LABELS.map((_, index) => row?.days.includes(index) ?? false);
+}
+
+/**
+ * Weekday numbers for the checked boxes.
+ *
+ * @param days - Seven booleans, Monday first.
+ * @returns The checked indexes.
+ */
+function checkedDays(days: readonly boolean[]): number[] {
+  const checked: number[] = [];
+  days.forEach((value, index) => {
+    if (value) {
+      checked.push(index);
+    }
+  });
+  return checked;
+}
+
+/**
+ * Read-only facts for the selected schedule.
+ *
+ * @param props - The row and the yard names.
+ * @returns The summary.
+ */
+function Readout(props: { row: ScheduleRow; objects: SceneObject[] }) {
+  const row = props.row;
+  return (
+    <article>
+      <h2>{row.name}</h2>
+      <p>{row.enabled ? "Enabled" : "Disabled"}</p>
+      <p>{scheduleWhen(row.days, row.start_minute, row.duration_seconds)}</p>
+      <p>Zones {objectNames(row.zone_ids, props.objects)}</p>
+      <p>Pump {objectNames([row.pump_id], props.objects)}</p>
+      <p className="meta">{row.phase}</p>
+      <p>{row.next_edge === null ? "No next run" : `Next ${row.next_edge}`}</p>
+    </article>
+  );
+}
+
+/**
+ * Save an IANA time zone without touching the coordinates.
+ *
+ * @param props - The stored name and the save callback.
+ * @returns The time zone form.
+ */
 function TimeZoneForm(props: { timezone: string; onSite: (timezone: string) => void }) {
   const [timezone, setTimezone] = useState(props.timezone);
   useEffect(() => {
@@ -103,101 +365,55 @@ function TimeZoneForm(props: { timezone: string; onSite: (timezone: string) => v
   );
 }
 
+/**
+ * Edit the selected schedule, or a new one.
+ *
+ * @param props - Form values and the yard's zones and pumps.
+ * @returns The schedule form.
+ */
 function ScheduleForm(props: {
-  schedules: ScheduleRow[];
+  creating: boolean;
+  name: string;
+  enabled: boolean;
+  days: boolean[];
+  start: string;
+  duration: string;
+  zoneIds: string[];
+  pumpId: string;
+  error: string;
   zones: SceneObject[];
   pumps: SceneObject[];
-  onSave: (body: ScheduleRequest, id: string | null) => void;
-  onDelete: (id: string) => void;
+  onName: (value: string) => void;
+  onEnabled: (value: boolean) => void;
+  onDays: (value: boolean[]) => void;
+  onStart: (value: string) => void;
+  onDuration: (value: string) => void;
+  onZones: (value: string[]) => void;
+  onPump: (value: string) => void;
+  onDelete?: () => void;
+  onSave: () => void;
 }) {
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [name, setName] = useState("");
-  const [enabled, setEnabled] = useState(true);
-  const [days, setDays] = useState<boolean[]>(() => WEEKDAY_LABELS.map(() => false));
-  const [start, setStart] = useState("06:00");
-  const [duration, setDuration] = useState("15");
-  const [zoneIds, setZoneIds] = useState<string[]>([]);
-  const [pumpId, setPumpId] = useState("");
-  const [error, setError] = useState("");
-
-  const load = (row: ScheduleRow) => {
-    setEditingId(row.id);
-    setName(row.name);
-    setEnabled(row.enabled);
-    setDays(WEEKDAY_LABELS.map((_, index) => row.days.includes(index)));
-    setStart(clockFromMinute(row.start_minute));
-    setDuration(String(row.duration_seconds / 60));
-    setZoneIds([...row.zone_ids]);
-    setPumpId(row.pump_id);
-    setError("");
-  };
-
-  const clear = () => {
-    setEditingId(null);
-    setName("");
-    setEnabled(true);
-    setDays(WEEKDAY_LABELS.map(() => false));
-    setStart("06:00");
-    setDuration("15");
-    setZoneIds([]);
-    setPumpId("");
-    setError("");
-  };
-
   return (
     <form
       className="schedule-form"
       onSubmit={(event) => {
         event.preventDefault();
-        const startMinute = minuteFromClock(start);
-        const durationMinutes = Number(duration);
-        if (name.trim() === "") {
-          setError("Give the schedule a name.");
-          return;
-        }
-        if (!days.some(Boolean)) {
-          setError("Choose at least one day.");
-          return;
-        }
-        if (startMinute === null) {
-          setError("Choose a start time.");
-          return;
-        }
-        if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 240) {
-          setError("Duration is 1 to 240 minutes.");
-          return;
-        }
-        if (zoneIds.length === 0 || pumpId === "") {
-          setError("Choose at least one zone and a pump.");
-          return;
-        }
-        setError("");
-        props.onSave(
-          scheduleRequest({
-            name: name.trim(),
-            enabled,
-            days,
-            startMinute,
-            durationMinutes,
-            zoneIds,
-            pumpId,
-          }),
-          editingId,
-        );
+        props.onSave();
       }}
     >
-      <h2>{editingId === null ? "New schedule" : "Edit schedule"}</h2>
+      <h2>{props.creating ? "New schedule" : "Edit schedule"}</h2>
       <p className="meta">Deleting a running schedule turns it off and removes it after the pump stops.</p>
+      <p className="meta">Every selected day uses this start and length.</p>
       <label>
         Name
-        <input aria-label="Schedule name" value={name} onChange={(event) => setName(event.target.value)} />
+        <input aria-label="Schedule name" value={props.name} onChange={(event) => props.onName(event.target.value)} />
       </label>
       <label className="check">
         <input
           aria-label="Enabled"
           type="checkbox"
-          checked={enabled}
-          onChange={(event) => setEnabled(event.target.checked)}
+          checked={props.enabled}
+          onChange={(event) => props.onEnabled(event.target.checked)}
         />
         Enabled
       </label>
@@ -208,9 +424,9 @@ function ScheduleForm(props: {
             <input
               aria-label={label}
               type="checkbox"
-              checked={days[index] === true}
+              checked={props.days[index] === true}
               onChange={(event) => {
-                setDays((current) => current.map((value, item) => (item === index ? event.target.checked : value)));
+                props.onDays(props.days.map((value, item) => (item === index ? event.target.checked : value)));
               }}
             />
             {label}
@@ -219,7 +435,7 @@ function ScheduleForm(props: {
       </fieldset>
       <label>
         Start
-        <input aria-label="Start" type="time" value={start} onChange={(event) => setStart(event.target.value)} />
+        <input aria-label="Start" type="time" value={props.start} onChange={(event) => props.onStart(event.target.value)} />
       </label>
       <label>
         Duration (minutes)
@@ -229,8 +445,8 @@ function ScheduleForm(props: {
           min={1}
           max={240}
           step={1}
-          value={duration}
-          onChange={(event) => setDuration(event.target.value)}
+          value={props.duration}
+          onChange={(event) => props.onDuration(event.target.value)}
         />
       </label>
       <label>
@@ -238,9 +454,9 @@ function ScheduleForm(props: {
         <select
           aria-label="Zones"
           multiple
-          value={zoneIds}
+          value={props.zoneIds}
           onChange={(event) => {
-            setZoneIds(Array.from(event.currentTarget.selectedOptions, (option) => option.value));
+            props.onZones(Array.from(event.currentTarget.selectedOptions, (option) => option.value));
           }}
         >
           {props.zones.map((object) => (
@@ -252,7 +468,7 @@ function ScheduleForm(props: {
       </label>
       <label>
         Pump
-        <select aria-label="Pump" value={pumpId} onChange={(event) => setPumpId(event.target.value)}>
+        <select aria-label="Pump" value={props.pumpId} onChange={(event) => props.onPump(event.target.value)}>
           <option value="">Choose a pump</option>
           {props.pumps.map((object) => (
             <option key={object.id} value={object.id}>
@@ -261,32 +477,28 @@ function ScheduleForm(props: {
           ))}
         </select>
       </label>
-      {error !== "" ? <p className="warn">{error}</p> : null}
+      {props.error !== "" ? <p className="warn">{props.error}</p> : null}
       <span className="controls">
         <button type="submit">Save</button>
-        <button type="button" onClick={clear}>
-          Clear
-        </button>
+        {props.onDelete ? (
+          <button type="button" onClick={props.onDelete}>
+            Delete
+          </button>
+        ) : null}
       </span>
-      {props.schedules.length > 0 ? (
-        <ul>
-          {props.schedules.map((row) => (
-            <li key={row.id}>
-              <span>{row.name}</span>
-              <span className="controls">
-                <button type="button" onClick={() => load(row)}>
-                  Edit
-                </button>
-                <button type="button" onClick={() => props.onDelete(row.id)}>
-                  Delete
-                </button>
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
     </form>
   );
 }
 
-
+/**
+ * Plus used to start a schedule.
+ *
+ * @returns The icon.
+ */
+function PlusIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+      <path d="M9 3.5v11M3.5 9h11" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
