@@ -14,7 +14,6 @@
       --line: #e6e8ee;
       --field: #f4f6f8;
       --blue: #2f5bff;
-      --ok: #178a4c;
       --warn: #d64545;
       --shadow: 0 12px 36px rgba(28, 39, 58, 0.08);
     }
@@ -42,9 +41,7 @@
     }
 
     .picker p { margin: 0; font-size: 13px; }
-
     .picker span, .picker a { color: #9aa3b2; }
-
     .picker a:hover { color: #eceff4; }
 
     .picker nav {
@@ -127,7 +124,6 @@
     }
 
     .rail button[aria-current="page"] { background: #1b1e24; color: #fff; }
-
     .rail .spacer { flex: 1; }
 
     .rail .dot {
@@ -156,22 +152,26 @@
       box-shadow: var(--shadow);
     }
 
-    .object-page {
+    .object-page, .body, .main {
       display: flex;
       flex-direction: column;
       min-height: 0;
+    }
+
+    .object-page {
       height: 100%;
       gap: 12px;
     }
 
-    .top, .stepper, .tools, .name-row, .log-head, .ranges, .actions, .facts div {
+    .body, .main { flex: 1; }
+
+    .top, .stepper, .tools, .log-head, .ranges, .actions, .facts div, .hero-row, .controls {
       display: flex;
       align-items: center;
       gap: 8px;
     }
 
     .top { justify-content: space-between; }
-
     .stepper { flex: 1; min-width: 0; }
 
     .stepper h2 {
@@ -183,7 +183,7 @@
       letter-spacing: -0.02em;
     }
 
-    .icon-btn, .stepper .nav {
+    .icon-btn, .stepper .nav, .cmd {
       width: 36px;
       height: 36px;
       border: 1px solid var(--line);
@@ -194,9 +194,8 @@
       place-items: center;
     }
 
-    .icon-btn:hover, .stepper .nav:hover { border-color: #cfd3da; }
+    .icon-btn:hover, .stepper .nav:hover, .cmd:hover { border-color: #cfd3da; }
 
-    .log-btn[aria-pressed="true"],
     .icon-btn[aria-pressed="true"] {
       background: #1b1e24;
       border-color: #1b1e24;
@@ -215,29 +214,8 @@
     }
 
     .name-btn:hover { color: var(--blue); }
-
     .name-field { width: 100%; height: 36px; font-size: 18px; font-weight: 650; }
-
     .prefix { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
-
-    .body {
-      display: flex;
-      flex-direction: column;
-      min-height: 0;
-      flex: 1;
-      gap: 12px;
-    }
-
-    .card {
-      position: relative;
-      padding: 16px 16px 14px;
-      background: #fff;
-      border: 1px solid var(--line);
-      border-radius: 16px;
-      box-shadow: 0 8px 22px rgba(22, 24, 29, 0.04);
-    }
-
-    .card.on { border-color: #1b1e24; }
 
     .eyebrow {
       margin: 0;
@@ -248,31 +226,83 @@
       text-transform: uppercase;
     }
 
-    .kind {
-      margin: 4px 0 0;
-      font-size: 26px;
-      letter-spacing: -0.03em;
+    .hero-row {
+      justify-content: space-between;
+      margin-top: 8px;
     }
 
-    table {
-      width: 100%;
-      margin-top: 12px;
-      border-collapse: collapse;
-      font-size: 14px;
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-top: 18px;
     }
 
-    th {
-      padding: 0 8px 6px 0;
-      color: var(--muted);
+    .status-word,
+    .overridden {
+      display: inline-block;
+      margin: 0;
+      padding: 4px 10px;
+      border: 0;
+      border-radius: 999px;
+      background: #f2f4f7;
+      color: #5d6573;
       font-size: 12px;
-      font-weight: 600;
-      text-align: left;
+      font-weight: 650;
+      letter-spacing: 0.06em;
+      line-height: 18px;
+      text-transform: uppercase;
     }
 
-    td {
-      padding: 8px 8px 0 0;
-      border-top: 1px solid var(--line);
-      vertical-align: middle;
+    .status-word.is-on { background: #e8eeff; color: var(--blue); }
+    .status-word.is-fault { background: #fff4f4; color: #8f2d2d; }
+
+    .overridden {
+      background: #eef0ff;
+      color: #3d47a8;
+    }
+
+    button.overridden { cursor: pointer; }
+    button.overridden:hover { background: #e0e4ff; }
+
+    .wanted-line {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+
+    .litres, .pct {
+      margin: 0;
+      font-weight: 650;
+      letter-spacing: -0.04em;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .litres { font-size: 2.4rem; }
+    .pct { font-size: 1.6rem; }
+
+    .litres span, .pct span {
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    .bar {
+      margin-top: 10px;
+      height: 8px;
+      border-radius: 999px;
+      background: #e7edf5;
+      overflow: hidden;
+    }
+
+    .bar i {
+      display: block;
+      height: 100%;
+      width: 70%;
+      border-radius: inherit;
+      background: #7ea3cc;
     }
 
     .stale {
@@ -300,88 +330,59 @@
     }
 
     .notices .warn { margin: 0; color: #8f2d2d; font-size: 13px; }
+    .note { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
 
-    .note {
-      margin: 10px 0 0;
-      color: var(--muted);
-      font-size: 13px;
+    .head-block {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      column-gap: 12px;
+      row-gap: 10px;
+      align-items: start;
     }
+
+    .head-block .identity { grid-column: 1; grid-row: 1; min-width: 0; }
+    .head-block .hero { grid-column: 1; grid-row: 2; min-width: 0; }
 
     .controls {
+      grid-column: 2;
       display: flex;
       flex-wrap: wrap;
+      align-items: center;
       gap: 8px;
-      margin-top: 12px;
-    }
-
-    .controls button, .actions button {
-      height: 36px;
-      padding: 0 14px;
-      border: 1px solid var(--line);
-      border-radius: 10px;
-      background: #fff;
-    }
-
-    .controls .on, .actions .save {
-      background: #1b1e24;
-      border-color: #1b1e24;
-      color: #fff;
-    }
-
-    .controls .ghost { background: var(--field); }
-
-    .hero-row {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 12px;
-      margin-top: 8px;
-    }
-
-    .litres, .status-word {
       margin: 0;
-      font-size: 2.4rem;
-      font-weight: 650;
-      letter-spacing: -0.04em;
-      font-variant-numeric: tabular-nums;
     }
 
-    .litres span, .pct span {
-      font-size: 1rem;
-      font-weight: 600;
-      color: var(--muted);
+    .place-name .controls { grid-row: 1; align-self: center; }
+    .place-chip .controls { grid-row: 2; align-self: center; }
+    .place-column .controls {
+      grid-row: 1 / span 2;
+      align-self: center;
+      flex-direction: column;
     }
 
-    .pct {
-      margin: 0;
-      font-size: 1.6rem;
-      font-weight: 650;
-      font-variant-numeric: tabular-nums;
+    .cmd {
+      width: 32px;
+      height: 32px;
+      border: 1.6px solid currentColor;
+      border-radius: 50%;
+      background: transparent;
     }
 
-    .bar {
-      margin-top: 10px;
-      height: 8px;
-      border-radius: 999px;
-      background: #e7edf5;
-      overflow: hidden;
-    }
+    .cmd.go { color: #1f9d55; }
+    .cmd.stop { color: #d64545; }
+    .cmd.cal { color: #2f5bff; }
+    .cmd.reset { color: #c98911; }
 
-    .bar i {
-      display: block;
-      height: 100%;
-      border-radius: inherit;
-      background: #7ea3cc;
-    }
-
-    .bar.on i { background: #1b1e24; width: 100%; }
-    .bar.off i { width: 0; }
+    .cmd.go.is-live { background: rgba(31, 157, 85, 0.16); }
+    .cmd.stop.is-live { background: rgba(214, 69, 69, 0.16); }
+    .cmd.cal.is-live { background: rgba(47, 91, 255, 0.14); }
+    .cmd.reset.is-live { background: rgba(201, 137, 17, 0.18); }
 
     .facts {
       display: flex;
       flex-direction: column;
-      gap: 8px;
-      margin: 14px 0 0;
+      gap: 12px;
+      margin: 32px 0 0;
       font-size: 14px;
     }
 
@@ -389,68 +390,19 @@
     .facts dt { color: var(--muted); }
     .facts dd { margin: 0; font-variant-numeric: tabular-nums; }
 
-    .ticket .pill {
-      border-radius: 999px;
-      background: #f2f4f7;
-      color: #5d6573;
-      font-size: 11px;
-      padding: 3px 8px;
-    }
-
-    .ticket .pill.live {
-      background: #e8eeff;
-      color: var(--blue);
-    }
-
-    .ticket .pill.fault {
-      background: #fff4f4;
-      color: #8f2d2d;
-    }
-
-    .ticket header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .ticket h3 { margin: 0; font-size: 16px; }
-
-    .ticket .band {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      margin: 12px -16px -14px;
-      padding: 10px 12px;
-      border-radius: 0 0 16px 16px;
-      background: #1b1e24;
-      color: #fff;
-    }
-
-    .ticket .band button {
-      height: 32px;
-      padding: 0 12px;
-      border: 0;
-      border-radius: 10px;
-      background: #fff;
-      color: var(--ink);
-    }
-
-    .ticket .band .ghost {
-      background: transparent;
-      color: #fff;
-      border: 1px solid rgba(255, 255, 255, 0.28);
-    }
-
-    .history, .log-pane {
+    .pane {
       display: flex;
       flex-direction: column;
       min-height: 0;
       flex: 1;
+      margin-top: 16px;
+      padding: 12px 12px 8px;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 16px;
     }
 
-    .history h3, .log-pane h3 {
+    .pane h3 {
       margin: 0;
       font-size: 14px;
       font-weight: 650;
@@ -482,15 +434,7 @@
 
     .on-time { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
 
-    .log-pane {
-      padding: 12px 12px 8px;
-      background: #fff;
-      border: 1px solid var(--line);
-      border-radius: 16px;
-    }
-
     .log-head { justify-content: space-between; align-items: flex-start; }
-
     .rows { min-height: 0; margin-top: 4px; overflow: auto; }
 
     .msg {
@@ -511,17 +455,11 @@
     }
 
     .dir.out { color: var(--blue); }
-
     .msg .body { grid-column: 1 / -1; font-weight: 650; }
-
     .topic, .extra { color: var(--muted); }
     .msg .extra { grid-column: 1 / -1; }
 
-    form {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
+    form { display: flex; flex-direction: column; gap: 10px; }
 
     label {
       display: grid;
@@ -538,10 +476,19 @@
       background: #fff;
     }
 
-    .look-modules .hero-row { margin-top: 2px; }
-    .look-hero .card { border: 0; box-shadow: none; padding: 0; background: transparent; }
-    .look-hero .kind { font-size: 2.4rem; }
-    .look-ticket .card { padding-bottom: 14px; }
+    .actions button {
+      height: 36px;
+      padding: 0 14px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+    }
+
+    .actions .save {
+      background: #1b1e24;
+      border-color: #1b1e24;
+      color: #fff;
+    }
 
     .caption {
       position: absolute;
@@ -560,22 +507,13 @@
 </head>
 <body>
   <header class="picker">
-    <p>Object pages <span>Same 440px card. Sample data, not wired.</span></p>
+    <p>Object pages <span>Hero chip. 440px card. Sample data.</span></p>
     <nav aria-label="Page">
-      <button type="button" data-page="tank" aria-pressed="true">Tank</button>
-      <button type="button" data-page="zone">Zone</button>
+      <button type="button" data-page="tank">Tank</button>
+      <button type="button" data-page="zone" aria-pressed="true">Zone</button>
       <button type="button" data-page="pump">Pump</button>
     </nav>
-    <nav aria-label="Look">
-      <button type="button" data-look="modules" aria-pressed="true">Modules</button>
-      <button type="button" data-look="hero">Hero</button>
-      <button type="button" data-look="ticket">Ticket</button>
-    </nav>
     <nav aria-label="Scene" id="scenes"></nav>
-    <nav aria-label="Log">
-      <button type="button" data-log="0" aria-pressed="true">Chart</button>
-      <button type="button" data-log="1">Log open</button>
-    </nav>
     <nav aria-label="Account">
       <button type="button" data-auth="in" aria-pressed="true">Signed in</button>
       <button type="button" data-auth="out">Signed out</button>
@@ -590,7 +528,7 @@
       </div>
       <button type="button" data-rail="yard" aria-label="Yard"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M3 14.5 9 4l6 10.5H3Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></button>
       <button type="button" data-rail="tank" aria-label="Tanks"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="4" y="3" width="10" height="12" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M4 10h10" stroke="currentColor" stroke-width="1.6"/></svg></button>
-      <button type="button" data-rail="zone" aria-label="Zones"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="3" y="3" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="10" y="3" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="10" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="10" y="10" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/></svg></button>
+      <button type="button" data-rail="zone" aria-label="Zones" aria-current="page"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="3" y="3" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="10" y="3" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="10" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="10" y="10" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/></svg></button>
       <button type="button" data-rail="pump" aria-label="Pumps"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><circle cx="7" cy="10" r="3.2" stroke="currentColor" stroke-width="1.6"/><path d="M10 8.2 14 5.5V8M10 10h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
       <button type="button" aria-label="Controllers"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="3" y="4" width="12" height="10" rx="1.5" stroke="currentColor" stroke-width="1.6"/><path d="M6 8h2M10 8h2M6 11h2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
       <button type="button" aria-label="Hardware"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="3" y="3" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M7 3v3M11 12v3M3 7h3M12 11h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
@@ -608,7 +546,6 @@
       tank: {
         title: "Tanks",
         name: "House tank",
-        kind: "Sensor",
         eyebrow: "Slot 1 · channel 2",
         prefix: "watering · slot 1 · channel 2",
         scenes: [
@@ -621,11 +558,12 @@
       zone: {
         title: "Zones",
         name: "Front lawn",
-        kind: "Solenoid",
         eyebrow: "Slot 4 · solenoid 1",
         prefix: "watering · slot 4 · channel 1",
         scenes: [
-          { id: "held", label: "Watering" },
+          { id: "schedule", label: "On schedule" },
+          { id: "held", label: "Overridden" },
+          { id: "off", label: "Idle" },
           { id: "cutoff", label: "Cutoff" },
           { id: "unlinked", label: "Unlinked" },
         ],
@@ -633,10 +571,11 @@
       pump: {
         title: "Pumps",
         name: "House pump",
-        kind: "Pump",
         eyebrow: "Slot 2",
         prefix: "watering · slot 2",
         scenes: [
+          { id: "schedule", label: "On schedule" },
+          { id: "held", label: "Overridden" },
           { id: "off", label: "Idle" },
           { id: "fault", label: "Fault" },
           { id: "unlinked", label: "Unlinked" },
@@ -649,41 +588,28 @@
         { t: "Sun 06:40", dir: "in", topic: "watering/slot/1/sensor/2", payload: "connected 612", extra: "House tank" },
         { t: "Sun 06:20", dir: "in", topic: "watering/slot/1/sensor/2", payload: "connected 618", extra: "House tank" },
         { t: "Sat 21:15", dir: "in", topic: "watering/slot/1", payload: "Empty", extra: "Unlinked House tank" },
-        { t: "Sat 17:40", dir: "in", topic: "watering/slot/1/sensor/2", payload: "connected 6190", extra: "House tank" },
-        { t: "Sat 17:02", dir: "in", topic: "watering/slot/1/sensor/2", payload: "connected 6275", extra: "House tank" },
         { t: "Sat 17:02", dir: "in", topic: "watering/slot/1", payload: "Online Sensor addr=0x10" },
       ],
       zone: [
         { t: "Sun 07:41", dir: "in", topic: "watering/slot/4/solenoid/1", payload: "on", extra: "Front lawn" },
         { t: "Sun 07:20", dir: "out", topic: "watering/solenoids", payload: "4 on off", extra: "Front lawn" },
-        { t: "Sun 07:20", dir: "in", topic: "watering/slot/4/solenoid/1", payload: "off", extra: "Front lawn" },
-        { t: "Sun 04:10", dir: "in", topic: "watering/slot/4/solenoid/1", payload: "off" },
         { t: "Sun 04:10", dir: "in", topic: "watering/slot/4", payload: "Online Solenoid addr=0x13" },
       ],
       pump: [
-        { t: "Sun 06:12", dir: "in", topic: "watering/slot/2/pump", payload: "off", extra: "House pump" },
         { t: "Sun 06:12", dir: "out", topic: "watering/pump", payload: "2 off", extra: "House pump" },
         { t: "Sun 04:12", dir: "out", topic: "watering/pump", payload: "2 off", extra: "House pump relinked" },
-        { t: "Sun 04:12", dir: "in", topic: "watering/slot/2", payload: "Online Pump addr=0x11" },
         { t: "Sat 19:10", dir: "in", topic: "watering/slot/3", payload: "Empty", extra: "Unlinked House pump" },
-        { t: "Sat 19:02", dir: "out", topic: "watering/pump", payload: "3 off", extra: "House pump" },
         { t: "Sat 18:40", dir: "out", topic: "watering/pump", payload: "3 on", extra: "House pump" },
-        { t: "Sat 18:12", dir: "in", topic: "watering/slot/3/pump", payload: "off", extra: "House pump" },
         { t: "Sat 18:12", dir: "in", topic: "watering/slot/3", payload: "Online Pump addr=0x12" },
       ],
     };
 
-    const captions = {
-      modules: "Modules. One white card like a hardware bay. Log icon top right of the page. The chart yields to the log so On and Off stay put.",
-      hero: "Hero. The reading is the headline: litres for a tank, On or Off or Fault for a zone and pump. Facts sit underneath.",
-      ticket: "Ticket. A compact plate with a status pill. Commands ride a dark band on the zone and pump. The tank keeps the fill bar.",
-    };
-
     const params = new URLSearchParams(location.search);
-    let page = pages[params.get("page")] ? params.get("page") : "tank";
-    let look = ["modules", "hero", "ticket"].includes(params.get("look") || "") ? params.get("look") : "modules";
+    let page = pages[params.get("page")] ? params.get("page") : "zone";
+    const place = "name";
+    const marks = "rings";
     let scene = params.get("scene") || pages[page].scenes[0].id;
-    let logOpen = params.get("log") === "1";
+    let pane = params.get("pane") === "log" || params.get("pane") === "history" ? params.get("pane") : null;
     let auth = params.get("auth") === "out" ? "out" : "in";
     let renaming = false;
     if (params.get("shot") === "1") {
@@ -725,7 +651,7 @@
     /**
      * Inline SVG mark.
      *
-     * @param {string} d - Path data joined as HTML.
+     * @param {string} d - Inner markup.
      * @param {number} size - View box size.
      * @returns {string} SVG markup.
      */
@@ -737,8 +663,17 @@
       chevL: svg('<path d="M10.5 4.2 5.7 9l4.8 4.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>', 18),
       chevR: svg('<path d="M7.5 4.2 12.3 9l-4.8 4.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>', 18),
       log: svg('<path d="M4.2 2.4h5.1L12.6 5.6V13.6H4.2V2.4Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M9.1 2.6V5.6h3.2" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M6.1 8.2h4.4M6.1 10.6h4.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>', 16),
+      history: svg('<path d="M3.5 12.5V8M7 12.5V4.5M10.5 12.5V7M14.5 12.5V5.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>', 18),
       close: svg('<path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>', 14),
       pencil: svg('<path d="M11.2 3.4l3.4 3.4L7 14.4 3.2 15l.6-3.8 7.4-7.8z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>', 18),
+      power: svg('<path d="M9 3.4v5.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M6.1 5.4a4.6 4.6 0 1 0 5.8 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>', 18),
+      stop: svg('<rect x="5.4" y="5.4" width="7.2" height="7.2" rx="1.2" stroke="currentColor" stroke-width="1.7"/>', 18),
+      calendar: svg('<rect x="3.4" y="5" width="11.2" height="10" rx="1.6" stroke="currentColor" stroke-width="1.5"/><path d="M6 3.6v2.8M12 3.6v2.8M3.4 8.4h11.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>', 18),
+      reset: svg('<path d="M13.4 6.2A5 5 0 1 0 14 10.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M13.4 3.8v2.8h2.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>', 18),
+      play: svg('<path d="M6.8 5.2v7.6l6.2-3.8L6.8 5.2z" fill="currentColor"/>', 16),
+      halt: svg('<rect x="5.4" y="5.4" width="5.2" height="5.2" rx="1" fill="currentColor"/>', 16),
+      calendarSm: svg('<rect x="3.2" y="4.6" width="9.6" height="8.6" rx="1.4" stroke="currentColor" stroke-width="1.4"/><path d="M5.4 3.4v2.4M10.6 3.4v2.4M3.2 7.4h9.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>', 16),
+      resetSm: svg('<path d="M12 5.6A4.4 4.4 0 1 0 12.4 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M12 3.6v2.4h2.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>', 16),
     };
 
     /**
@@ -752,8 +687,8 @@
       const stale = scene === "stale";
       const cutoff = scene === "cutoff";
       const fault = scene === "fault";
-      const held = page === "zone" && scene === "held";
-      const on = page === "zone" && scene === "held";
+      const held = scene === "held";
+      const on = scene === "schedule" || scene === "held";
       const payload = fault ? "fault" : on ? "on" : page === "tank" ? "connected 612" : "off";
       const wanted = page === "tank" ? "" : on ? "wanted on" : "wanted off";
       return {
@@ -779,13 +714,6 @@
       document.querySelectorAll("[data-page]").forEach((button) => {
         button.setAttribute("aria-pressed", button.dataset.page === page ? "true" : "false");
       });
-      document.querySelectorAll("[data-look]").forEach((button) => {
-        button.setAttribute("aria-pressed", button.dataset.look === look ? "true" : "false");
-      });
-      document.querySelectorAll("[data-log]").forEach((button) => {
-        const open = button.dataset.log === "1";
-        button.setAttribute("aria-pressed", open === logOpen ? "true" : "false");
-      });
       document.querySelectorAll("[data-auth]").forEach((button) => {
         button.setAttribute("aria-pressed", button.dataset.auth === auth ? "true" : "false");
       });
@@ -806,7 +734,7 @@
               scene = item.id;
               renaming = false;
               if (item.id === "edit") {
-                logOpen = false;
+                pane = null;
               }
               render();
             },
@@ -816,7 +744,30 @@
     }
 
     /**
-     * Commands for a linked zone or pump.
+     * One command icon.
+     *
+     * @param {string} label - Accessible name.
+     * @param {string} icon - SVG markup.
+     * @param {boolean} pressed - True when this is the wanted action.
+     * @param {string} kind - ``go``, ``stop``, ``cal``, or ``reset``.
+     * @param {boolean} live - True when a faded fill should show.
+     * @param {Function} [onclick] - Click handler.
+     * @returns {HTMLElement} The button.
+     */
+    function cmdButton(label, icon, pressed, kind, live, onclick) {
+      return el("button", {
+        type: "button",
+        className: "cmd " + kind + (live ? " is-live" : ""),
+        ariaLabel: label,
+        title: label,
+        ariaPressed: pressed ? "true" : "false",
+        html: icon,
+        onclick,
+      });
+    }
+
+    /**
+     * Green go and red stop for a linked zone or pump.
      *
      * @param {object} state - Display state.
      * @returns {HTMLElement|null} The control row.
@@ -825,24 +776,22 @@
       if (auth !== "in" || !state.linked || state.cutoff || page === "tank") {
         return null;
       }
-      if (look === "ticket") {
-        return el(
-          "div",
-          { className: "band" },
-          el("span", {}, state.on ? "Watering" : state.fault ? "Faulted" : "Idle"),
-          el("button", { type: "button", className: "on" }, "On"),
-          el("button", { type: "button" }, "Off"),
-          state.fault ? el("button", { type: "button" }, "Reset") : null,
-          state.held ? el("button", { type: "button", className: "ghost" }, "Return") : null,
-        );
+      const extra = [];
+      if (state.fault) {
+        extra.push(cmdButton("Reset", ICONS.resetSm, true, "reset", true));
+      }
+      if (state.held) {
+        extra.push(cmdButton("Return to schedule", ICONS.calendarSm, true, "cal", true, () => {
+          scene = "schedule";
+          render();
+        }));
       }
       return el(
         "div",
         { className: "controls" },
-        el("button", { type: "button", className: "on" }, "On"),
-        el("button", { type: "button" }, "Off"),
-        state.fault ? el("button", { type: "button" }, "Reset") : null,
-        state.held ? el("button", { type: "button", className: "ghost" }, "Return to schedule") : null,
+        cmdButton("On", ICONS.play, state.on, "go", state.on && !state.held),
+        cmdButton("Off", ICONS.halt, !state.on && !state.fault, "stop", false),
+        ...extra,
       );
     }
 
@@ -863,191 +812,95 @@
           ),
         );
       }
-      if (!state.linked && (page === "zone" || page === "pump")) {
+      if (!state.linked) {
         nodes.push(el("p", { className: "prefix" }, "Not linked."));
       }
       if (page === "zone") {
         nodes.push(el("p", { className: "note" }, "Turning this zone on or off does not start or stop the pump."));
       }
-      if (page === "tank" && !state.linked) {
-        nodes.push(el("p", { className: "prefix" }, "Not linked."));
-      }
       return nodes;
     }
 
     /**
-     * Status card for Modules and the shared facts block.
-     *
-     * @param {object} state - Display state.
-     * @returns {HTMLElement} The card.
-     */
-    function statusCard(state) {
-      const staleChip = state.stale ? el("span", { className: "stale" }, "Stale") : null;
-      if (look === "ticket") {
-        const pillClass = state.fault ? "pill fault" : state.on ? "pill live" : "pill";
-        const pillText = !state.linked ? "Unlinked" : state.fault ? "Fault" : page === "tank" ? "8,400 L" : state.on ? "On" : "Off";
-        return el(
-          "article",
-          { className: "card ticket" + (state.on ? " on" : "") },
-          el("header", {}, el("h3", {}, state.item.name), el("span", { className: pillClass }, pillText)),
-          page === "tank"
-            ? el(
-                "div",
-                {},
-                el("div", { className: "bar", ariaHidden: "true" }, el("i", { style: "width:70%" })),
-                tankFacts(state, staleChip),
-              )
-            : el(
-                "dl",
-                { className: "facts" },
-                el("div", {}, el("dt", {}, "Reported"), el("dd", {}, state.linked ? state.payload : "—", staleChip)),
-                el("div", {}, el("dt", {}, "Wanted"), el("dd", {}, state.linked ? state.wanted : "—")),
-                el("div", {}, el("dt", {}, "Link"), el("dd", {}, state.linked ? state.item.prefix : "Not linked.")),
-              ),
-          ...notices(state),
-          commands(state),
-        );
-      }
-      if (look === "hero") {
-        return el(
-          "article",
-          { className: "card" },
-          page === "tank" ? tankHero(state, staleChip) : controlHero(state, staleChip),
-          ...notices(state),
-          commands(state),
-        );
-      }
-      return el(
-        "article",
-        { className: "card" + (state.on ? " on" : "") },
-        el("p", { className: "eyebrow" }, state.linked ? state.item.eyebrow : "Not linked"),
-        page === "tank"
-          ? tankHero(state, staleChip)
-          : el("p", { className: "kind" }, state.linked ? (state.fault ? "Fault" : state.on ? "On" : "Off") : "Unlinked", staleChip),
-        page === "tank"
-          ? tankFacts(state, null)
-          : state.linked
-            ? el(
-                "table",
-                {},
-                el("thead", {}, el("tr", {}, el("th", {}, page === "zone" ? "Channel" : "Pump"), el("th", {}, "Reported"), el("th", {}, "Wanted"))),
-                el(
-                  "tbody",
-                  {},
-                  el(
-                    "tr",
-                    {},
-                    el("td", {}, page === "zone" ? "1" : "House pump"),
-                    el("td", {}, state.payload, staleChip),
-                    el("td", {}, state.wanted),
-                  ),
-                ),
-              )
-            : null,
-        ...notices(state),
-        commands(state),
-      );
-    }
-
-    /**
-     * Tank litres, percent, and fill bar.
-     *
-     * @param {object} state - Display state.
-     * @param {HTMLElement|null} staleChip - Optional stale mark.
-     * @returns {HTMLElement} The hero.
-     */
-    function tankHero(state, staleChip) {
-      return el(
-        "div",
-        {},
-        el(
-          "div",
-          { className: "hero-row" },
-          el("p", { className: "litres", html: '8,400 <span>L</span>' }),
-          el("p", { className: "pct", html: '70<span>%</span>' }, staleChip),
-        ),
-        el("div", { className: "bar", ariaHidden: "true" }, el("i", { style: "width:70%" })),
-      );
-    }
-
-    /**
-     * Capacity, raw, and sensor rows.
+     * Reported, wanted, and link, or tank calibration facts.
      *
      * @param {object} state - Display state.
      * @param {HTMLElement|null} staleChip - Optional stale mark.
      * @returns {HTMLElement} The facts list.
      */
-    function tankFacts(state, staleChip) {
+    function facts(state, staleChip) {
+      if (page === "tank") {
+        return el(
+          "dl",
+          { className: "facts" },
+          el("div", {}, el("dt", {}, "Capacity"), el("dd", {}, "12,000 L")),
+          el("div", {}, el("dt", {}, "Raw"), el("dd", {}, "612", staleChip)),
+          el("div", {}, el("dt", {}, "Sensor"), el("dd", {}, state.linked ? state.item.prefix : "Not linked.")),
+        );
+      }
       return el(
         "dl",
         { className: "facts" },
-        el("div", {}, el("dt", {}, "Capacity"), el("dd", {}, "12,000 L")),
-        el("div", {}, el("dt", {}, "Raw"), el("dd", {}, "612", staleChip)),
-        el("div", {}, el("dt", {}, "Sensor"), el("dd", {}, state.linked ? state.item.prefix : "Not linked.")),
+        el("div", {}, el("dt", {}, "Reported"), el("dd", {}, state.linked ? state.payload : "—", staleChip)),
+        el("div", {}, el("dt", {}, "Wanted"), el("dd", {}, state.linked ? state.wanted : "—")),
+        el("div", {}, el("dt", {}, "Link"), el("dd", {}, state.linked ? state.item.prefix : "Not linked.")),
       );
     }
 
     /**
-     * Large reported word for a zone or pump.
+     * Chip, litres, notices, and commands. Facts are passed in so a layout can move them.
      *
      * @param {object} state - Display state.
      * @param {HTMLElement|null} staleChip - Optional stale mark.
-     * @returns {HTMLElement} The hero.
+     * @returns {HTMLElement} The top block.
      */
-    function controlHero(state, staleChip) {
+    function hero(state, staleChip) {
+      if (page === "tank") {
+        return el(
+          "div",
+          {},
+          el(
+            "div",
+            { className: "hero-row" },
+            el("p", { className: "litres", html: '8,400 <span>L</span>' }),
+            el("p", { className: "pct", html: '70<span>%</span>' }, staleChip),
+          ),
+          el("div", { className: "bar", ariaHidden: "true" }, el("i")),
+          ...notices(state),
+        );
+      }
       const word = !state.linked ? "Unlinked" : state.fault ? "Fault" : state.on ? "On" : "Off";
+      const wordClass = "status-word" + (state.fault ? " is-fault" : state.on ? " is-on" : "");
+      const holdChip = state.held
+        ? auth === "in"
+          ? el("button", {
+              type: "button",
+              className: "overridden",
+              title: "Return to schedule",
+              onclick: () => {
+                scene = "schedule";
+                render();
+              },
+            }, "Overridden")
+          : el("span", { className: "overridden" }, "Overridden")
+        : null;
       return el(
         "div",
         {},
         el("p", { className: "eyebrow" }, state.linked ? state.item.eyebrow : "Not linked"),
-        el(
-          "div",
-          { className: "hero-row" },
-          el("p", { className: "status-word" }, word, staleChip),
-          state.linked && page !== "tank" ? el("p", { className: "pct" }, state.wanted || "") : null,
-        ),
-        el("div", { className: "bar " + (state.on ? "on" : "off"), ariaHidden: "true" }, el("i")),
-        el(
-          "dl",
-          { className: "facts" },
-          el("div", {}, el("dt", {}, "Reported"), el("dd", {}, state.linked ? state.payload : "—")),
-          el("div", {}, el("dt", {}, "Wanted"), el("dd", {}, state.linked ? state.wanted : "—")),
-          el("div", {}, el("dt", {}, "Link"), el("dd", {}, state.linked ? state.item.prefix : "Not linked.")),
-        ),
+        el("div", { className: "chips" }, el("p", { className: wordClass }, word, staleChip), holdChip),
+        ...notices(state),
       );
     }
 
     /**
      * Dummy history plot.
      *
-     * @returns {HTMLElement} The chart block.
+     * @param {object} state - Display state.
+     * @returns {HTMLElement} The pane.
      */
-    function history() {
+    function historyPane(state) {
       const tank = page === "tank";
-      return el(
-        "section",
-        { className: "history", ariaLabel: "History" },
-        el("h3", {}, "History"),
-        el(
-          "div",
-          { className: "ranges" },
-          el("button", { type: "button", ariaPressed: "true" }, "24 hours"),
-          el("button", { type: "button" }, "7 days"),
-          el("button", { type: "button" }, "30 days"),
-          el("button", { type: "button" }, "1 year"),
-        ),
-        el("p", { className: "on-time" }, tank ? "Level over the last day." : "On for 42 min in this range."),
-        chartSvg(tank),
-      );
-    }
-
-    /**
-     * Dummy plot for litres or on/off.
-     *
-     * @param {boolean} tank - True draws a level line.
-     * @returns {SVGElement} The plot.
-     */
-    function chartSvg(tank) {
       const node = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       node.setAttribute("viewBox", "0 0 360 120");
       node.setAttribute("class", "chart");
@@ -1062,16 +915,34 @@
         (tank
           ? '<path d="M8 92 C 60 88, 90 70, 140 64 S 220 58, 280 48 S 340 44, 352 40 L352 120 L8 120 Z" fill="rgba(126,163,204,0.18)"/>'
           : "");
-      return node;
+      return el(
+        "section",
+        { className: "pane", ariaLabel: "History" },
+        el(
+          "div",
+          { className: "log-head" },
+          el("div", {}, el("h3", {}, "History"), el("p", { className: "prefix" }, tank ? "Level over the last day." : "On for 42 min in this range.")),
+          el("button", { type: "button", className: "icon-btn", ariaLabel: "Close history", onclick: () => { pane = null; render(); }, html: ICONS.close }),
+        ),
+        el(
+          "div",
+          { className: "ranges" },
+          el("button", { type: "button", ariaPressed: "true" }, "24 hours"),
+          el("button", { type: "button" }, "7 days"),
+          el("button", { type: "button" }, "30 days"),
+          el("button", { type: "button" }, "1 year"),
+        ),
+        node,
+      );
     }
 
     /**
      * MQTT log for the open object, newest first.
      *
+     * @param {object} state - Display state.
      * @returns {HTMLElement} The pane.
      */
-    function logPane() {
-      const item = pages[page];
+    function logPane(state) {
       const rows = logs[page].map((row) =>
         el(
           "article",
@@ -1085,17 +956,17 @@
       );
       return el(
         "section",
-        { className: "log-pane", ariaLabel: "MQTT log" },
+        { className: "pane", ariaLabel: "MQTT log" },
         el(
           "div",
           { className: "log-head" },
           el(
             "div",
             {},
-            el("h3", {}, item.name + " · log"),
-            el("p", { className: "prefix" }, item.prefix.split(" · ")[0] + " · newest first. Follows this object across slots."),
+            el("h3", {}, state.item.name + " · log"),
+            el("p", { className: "prefix" }, "Newest first. Follows this object across slots."),
           ),
-          el("button", { type: "button", className: "icon-btn", ariaLabel: "Close log", onclick: () => { logOpen = false; render(); }, html: ICONS.close }),
+          el("button", { type: "button", className: "icon-btn", ariaLabel: "Close log", onclick: () => { pane = null; render(); }, html: ICONS.close }),
         ),
         el("div", { className: "rows" }, ...rows),
       );
@@ -1131,6 +1002,20 @@
     }
 
     /**
+     * Open history or log, closing the other.
+     *
+     * @param {string} next - ``history`` or ``log``.
+     * @returns Nothing.
+     */
+    function togglePane(next) {
+      pane = pane === next ? null : next;
+      if (scene === "edit") {
+        scene = "ok";
+      }
+      render();
+    }
+
+    /**
      * Draw the card and the caption.
      *
      * @returns Nothing.
@@ -1141,6 +1026,7 @@
       }
       const state = model();
       const signedIn = auth === "in";
+      const staleChip = state.stale ? el("span", { className: "stale" }, "Stale") : null;
       syncPicker();
       const nameBlock = renaming
         ? el("input", {
@@ -1166,11 +1052,6 @@
               onclick: () => {
                 renaming = true;
                 render();
-                const field = document.querySelector(".name-field");
-                if (field instanceof HTMLInputElement) {
-                  field.focus();
-                  field.select();
-                }
               },
             }, state.item.name)
           : el("h3", { className: "name-btn" }, state.item.name);
@@ -1179,16 +1060,18 @@
         { className: "tools" },
         el("button", {
           type: "button",
-          className: "icon-btn log-btn",
+          className: "icon-btn",
+          ariaLabel: "History for " + state.item.name,
+          ariaPressed: pane === "history" ? "true" : "false",
+          onclick: () => togglePane("history"),
+          html: ICONS.history,
+        }),
+        el("button", {
+          type: "button",
+          className: "icon-btn",
           ariaLabel: "Log for " + state.item.name,
-          ariaPressed: logOpen ? "true" : "false",
-          onclick: () => {
-            if (state.editing) {
-              return;
-            }
-            logOpen = !logOpen;
-            render();
-          },
+          ariaPressed: pane === "log" ? "true" : "false",
+          onclick: () => togglePane("log"),
           html: ICONS.log,
         }),
         signedIn
@@ -1198,11 +1081,11 @@
               ariaLabel: state.editing ? "Close edit" : "Edit " + page,
               ariaPressed: state.editing ? "true" : "false",
               onclick: () => {
-                scene = state.editing ? pages[page].scenes[0].id : page === "tank" ? "edit" : scene;
-                if (page !== "tank") {
-                  renaming = true;
+                if (page === "tank") {
+                  scene = state.editing ? "ok" : "edit";
+                  pane = null;
                 } else {
-                  logOpen = false;
+                  renaming = true;
                 }
                 render();
               },
@@ -1224,23 +1107,32 @@
       );
       const identity = el(
         "div",
-        {},
+        { className: "identity" },
         nameBlock,
         el("p", { className: "prefix" }, state.linked ? state.item.prefix : "Not linked."),
       );
-      const body = state.editing
-        ? editForm(state)
-        : el(
-            "div",
-            { className: "body" },
-            statusCard(state),
-            logOpen ? logPane() : history(),
-          );
-      const root = el("section", { className: "object-page look-" + look, ariaLabel: state.item.title }, header, identity, body);
+      const openPane = pane === "history" ? historyPane(state) : pane === "log" ? logPane(state) : null;
+      const factBlock = facts(state, page === "tank" ? staleChip : null);
+      const chip = el("div", { className: "hero" }, hero(state, page === "tank" ? null : staleChip));
+      const head = el(
+        "div",
+        { className: "head-block place-" + place + " marks-" + marks },
+        identity,
+        chip,
+        commands(state),
+      );
+      const main = el("div", { className: "main" }, head, factBlock, openPane);
+      const body = state.editing ? editForm(state) : el("div", { className: "body" }, main);
+      const root = el(
+        "section",
+        { className: "object-page", ariaLabel: state.item.title },
+        header,
+        body,
+      );
       document.getElementById("sheet").replaceChildren(root);
       document.getElementById("caption").innerHTML =
-        "<b>" + look[0].toUpperCase() + look.slice(1) + " · " + state.item.title + ".</b> " + captions[look] +
-        " The log follows the yard object, so House pump keeps slot 3 then slot 2.";
+        "<b>Hero chip · " + state.item.title + ".</b> Rings sit beside the name: green play, red stop, blue calendar, yellow reset. Outline and symbol, no solid fill. A schedule that has started the output adds a faded fill on play. Overridden is a chip next to On; click it to return to schedule. " +
+        "History, log, and edit are the three marks at the top right.";
       const field = document.querySelector(".name-field");
       if (field instanceof HTMLInputElement) {
         field.focus();
@@ -1253,21 +1145,6 @@
         page = button.dataset.page;
         scene = pages[page].scenes[0].id;
         renaming = false;
-        render();
-      });
-    });
-    document.querySelectorAll("[data-look]").forEach((button) => {
-      button.addEventListener("click", () => {
-        look = button.dataset.look;
-        render();
-      });
-    });
-    document.querySelectorAll("[data-log]").forEach((button) => {
-      button.addEventListener("click", () => {
-        logOpen = button.dataset.log === "1";
-        if (scene === "edit") {
-          scene = "ok";
-        }
         render();
       });
     });
