@@ -1,0 +1,1295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tank, zone, and pump pages</title>
+  <style>
+    :root {
+      color: #1b1d22;
+      font-family: "Segoe UI", sans-serif;
+      line-height: 1.4;
+      --ink: #1b1d22;
+      --muted: #8b909a;
+      --line: #e6e8ee;
+      --field: #f4f6f8;
+      --blue: #2f5bff;
+      --ok: #178a4c;
+      --warn: #d64545;
+      --shadow: 0 12px 36px rgba(28, 39, 58, 0.08);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #121418;
+    }
+
+    button, input { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+
+    .picker {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+      min-height: 52px;
+      padding: 8px 16px;
+      color: #eceff4;
+      background: #121418;
+    }
+
+    .picker p { margin: 0; font-size: 13px; }
+
+    .picker span, .picker a { color: #9aa3b2; }
+
+    .picker a:hover { color: #eceff4; }
+
+    .picker nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .picker nav + nav {
+      padding-left: 10px;
+      border-left: 1px solid #2c313a;
+    }
+
+    .picker button {
+      height: 28px;
+      padding: 0 10px;
+      border: 1px solid #3a3f48;
+      border-radius: 999px;
+      background: transparent;
+      color: #c5cad3;
+      font-size: 12px;
+    }
+
+    .picker button[aria-pressed="true"] {
+      border-color: #fff;
+      background: #fff;
+      color: #1b1d22;
+    }
+
+    .stage {
+      position: relative;
+      height: calc(100% - 52px);
+      min-height: 640px;
+      overflow: hidden;
+      background:
+        radial-gradient(900px 420px at 70% 40%, rgba(255, 255, 255, 0.55), transparent 70%),
+        linear-gradient(180deg, #cfe3f1 0%, #e4ebf1 46%, #d5e0e8 100%);
+    }
+
+    body.shot .picker { display: none; }
+    body.shot .stage { height: 100%; }
+
+    .rail {
+      position: absolute;
+      z-index: 2;
+      top: 16px;
+      left: 16px;
+      bottom: 16px;
+      width: 68px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 12px 0;
+      background: #fff;
+      border-radius: 20px;
+      box-shadow: var(--shadow);
+    }
+
+    .rail .mark {
+      width: 36px;
+      height: 36px;
+      margin-bottom: 8px;
+      border-radius: 12px;
+      background: var(--blue);
+      color: #fff;
+      display: grid;
+      place-items: center;
+    }
+
+    .rail button {
+      width: 40px;
+      height: 40px;
+      border: 0;
+      border-radius: 12px;
+      background: transparent;
+      color: #8b93a1;
+      display: grid;
+      place-items: center;
+    }
+
+    .rail button[aria-current="page"] { background: #1b1e24; color: #fff; }
+
+    .rail .spacer { flex: 1; }
+
+    .rail .dot {
+      width: 8px;
+      height: 8px;
+      margin-top: 8px;
+      border-radius: 50%;
+      background: #1f9d55;
+    }
+
+    .sheet {
+      position: absolute;
+      z-index: 1;
+      top: 16px;
+      left: 100px;
+      bottom: 16px;
+      display: flex;
+      flex-direction: column;
+      width: min(440px, calc(100vw - 132px));
+      min-width: 0;
+      padding: 18px 16px 16px;
+      overflow: hidden;
+      color: var(--ink);
+      background: rgba(255, 255, 255, 0.92);
+      border-radius: 22px;
+      box-shadow: var(--shadow);
+    }
+
+    .object-page {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      height: 100%;
+      gap: 12px;
+    }
+
+    .top, .stepper, .tools, .name-row, .log-head, .ranges, .actions, .facts div {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .top { justify-content: space-between; }
+
+    .stepper { flex: 1; min-width: 0; }
+
+    .stepper h2 {
+      flex: 1;
+      margin: 0;
+      text-align: center;
+      font-size: 18px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+    }
+
+    .icon-btn, .stepper .nav {
+      width: 36px;
+      height: 36px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+      color: var(--ink);
+      display: grid;
+      place-items: center;
+    }
+
+    .icon-btn:hover, .stepper .nav:hover { border-color: #cfd3da; }
+
+    .log-btn[aria-pressed="true"],
+    .icon-btn[aria-pressed="true"] {
+      background: #1b1e24;
+      border-color: #1b1e24;
+      color: #fff;
+    }
+
+    .name-btn {
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: none;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      text-align: left;
+    }
+
+    .name-btn:hover { color: var(--blue); }
+
+    .name-field { width: 100%; height: 36px; font-size: 18px; font-weight: 650; }
+
+    .prefix { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+
+    .body {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      flex: 1;
+      gap: 12px;
+    }
+
+    .card {
+      position: relative;
+      padding: 16px 16px 14px;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      box-shadow: 0 8px 22px rgba(22, 24, 29, 0.04);
+    }
+
+    .card.on { border-color: #1b1e24; }
+
+    .eyebrow {
+      margin: 0;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 650;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .kind {
+      margin: 4px 0 0;
+      font-size: 26px;
+      letter-spacing: -0.03em;
+    }
+
+    table {
+      width: 100%;
+      margin-top: 12px;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    th {
+      padding: 0 8px 6px 0;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      text-align: left;
+    }
+
+    td {
+      padding: 8px 8px 0 0;
+      border-top: 1px solid var(--line);
+      vertical-align: middle;
+    }
+
+    .stale {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 0 6px;
+      border-radius: 999px;
+      background: #fff1df;
+      color: #8a4e10;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      line-height: 18px;
+      text-transform: uppercase;
+      vertical-align: 1px;
+    }
+
+    .notices {
+      display: grid;
+      gap: 4px;
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: #fff4f4;
+    }
+
+    .notices .warn { margin: 0; color: #8f2d2d; font-size: 13px; }
+
+    .note {
+      margin: 10px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .controls button, .actions button {
+      height: 36px;
+      padding: 0 14px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+    }
+
+    .controls .on, .actions .save {
+      background: #1b1e24;
+      border-color: #1b1e24;
+      color: #fff;
+    }
+
+    .controls .ghost { background: var(--field); }
+
+    .hero-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 8px;
+    }
+
+    .litres, .status-word {
+      margin: 0;
+      font-size: 2.4rem;
+      font-weight: 650;
+      letter-spacing: -0.04em;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .litres span, .pct span {
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    .pct {
+      margin: 0;
+      font-size: 1.6rem;
+      font-weight: 650;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .bar {
+      margin-top: 10px;
+      height: 8px;
+      border-radius: 999px;
+      background: #e7edf5;
+      overflow: hidden;
+    }
+
+    .bar i {
+      display: block;
+      height: 100%;
+      border-radius: inherit;
+      background: #7ea3cc;
+    }
+
+    .bar.on i { background: #1b1e24; width: 100%; }
+    .bar.off i { width: 0; }
+
+    .facts {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin: 14px 0 0;
+      font-size: 14px;
+    }
+
+    .facts div { justify-content: space-between; }
+    .facts dt { color: var(--muted); }
+    .facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+    .ticket .pill {
+      border-radius: 999px;
+      background: #f2f4f7;
+      color: #5d6573;
+      font-size: 11px;
+      padding: 3px 8px;
+    }
+
+    .ticket .pill.live {
+      background: #e8eeff;
+      color: var(--blue);
+    }
+
+    .ticket .pill.fault {
+      background: #fff4f4;
+      color: #8f2d2d;
+    }
+
+    .ticket header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .ticket h3 { margin: 0; font-size: 16px; }
+
+    .ticket .band {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin: 12px -16px -14px;
+      padding: 10px 12px;
+      border-radius: 0 0 16px 16px;
+      background: #1b1e24;
+      color: #fff;
+    }
+
+    .ticket .band button {
+      height: 32px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 10px;
+      background: #fff;
+      color: var(--ink);
+    }
+
+    .ticket .band .ghost {
+      background: transparent;
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+    }
+
+    .history, .log-pane {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      flex: 1;
+    }
+
+    .history h3, .log-pane h3 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 650;
+    }
+
+    .ranges { flex-wrap: wrap; margin-top: 8px; }
+
+    .ranges button {
+      height: 28px;
+      padding: 0 10px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: #fff;
+      font-size: 12px;
+    }
+
+    .ranges button[aria-pressed="true"] {
+      background: var(--blue);
+      border-color: var(--blue);
+      color: #fff;
+    }
+
+    .chart {
+      width: 100%;
+      height: 148px;
+      margin-top: 10px;
+      display: block;
+    }
+
+    .on-time { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+
+    .log-pane {
+      padding: 12px 12px 8px;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+    }
+
+    .log-head { justify-content: space-between; align-items: flex-start; }
+
+    .rows { min-height: 0; margin-top: 4px; overflow: auto; }
+
+    .msg {
+      display: grid;
+      grid-template-columns: 72px 34px 1fr;
+      gap: 2px 8px;
+      align-items: baseline;
+      padding: 8px 0;
+      border-top: 1px solid var(--line);
+      font-size: 13px;
+    }
+
+    .dir {
+      color: var(--muted);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .dir.out { color: var(--blue); }
+
+    .msg .body { grid-column: 1 / -1; font-weight: 650; }
+
+    .topic, .extra { color: var(--muted); }
+    .msg .extra { grid-column: 1 / -1; }
+
+    form {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    label {
+      display: grid;
+      gap: 4px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    input {
+      height: 36px;
+      padding: 0 10px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+    }
+
+    .look-modules .hero-row { margin-top: 2px; }
+    .look-hero .card { border: 0; box-shadow: none; padding: 0; background: transparent; }
+    .look-hero .kind { font-size: 2.4rem; }
+    .look-ticket .card { padding-bottom: 14px; }
+
+    .caption {
+      position: absolute;
+      z-index: 1;
+      left: 560px;
+      top: 28px;
+      right: 28px;
+      max-width: 420px;
+      margin: 0;
+      color: #4e5966;
+      font-size: 13px;
+    }
+
+    .caption b { color: var(--ink); }
+  </style>
+</head>
+<body>
+  <header class="picker">
+    <p>Object pages <span>Same 440px card. Sample data, not wired.</span></p>
+    <nav aria-label="Page">
+      <button type="button" data-page="tank" aria-pressed="true">Tank</button>
+      <button type="button" data-page="zone">Zone</button>
+      <button type="button" data-page="pump">Pump</button>
+    </nav>
+    <nav aria-label="Look">
+      <button type="button" data-look="modules" aria-pressed="true">Modules</button>
+      <button type="button" data-look="hero">Hero</button>
+      <button type="button" data-look="ticket">Ticket</button>
+    </nav>
+    <nav aria-label="Scene" id="scenes"></nav>
+    <nav aria-label="Log">
+      <button type="button" data-log="0" aria-pressed="true">Chart</button>
+      <button type="button" data-log="1">Log open</button>
+    </nav>
+    <nav aria-label="Account">
+      <button type="button" data-auth="in" aria-pressed="true">Signed in</button>
+      <button type="button" data-auth="out">Signed out</button>
+    </nav>
+    <a href="index.html">Styles</a>
+    <a href="hardware-page.html">Hardware</a>
+  </header>
+  <div class="stage">
+    <aside class="rail" aria-label="Pages">
+      <div class="mark" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M9 2 16 6.2V14L9 16 2 14V6.2L9 2Z" stroke="currentColor" stroke-width="1.6"/></svg>
+      </div>
+      <button type="button" data-rail="yard" aria-label="Yard"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M3 14.5 9 4l6 10.5H3Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></button>
+      <button type="button" data-rail="tank" aria-label="Tanks"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="4" y="3" width="10" height="12" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M4 10h10" stroke="currentColor" stroke-width="1.6"/></svg></button>
+      <button type="button" data-rail="zone" aria-label="Zones"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="3" y="3" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="10" y="3" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="10" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="10" y="10" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/></svg></button>
+      <button type="button" data-rail="pump" aria-label="Pumps"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><circle cx="7" cy="10" r="3.2" stroke="currentColor" stroke-width="1.6"/><path d="M10 8.2 14 5.5V8M10 10h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <button type="button" aria-label="Controllers"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="3" y="4" width="12" height="10" rx="1.5" stroke="currentColor" stroke-width="1.6"/><path d="M6 8h2M10 8h2M6 11h2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <button type="button" aria-label="Hardware"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="3" y="3" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M7 3v3M11 12v3M3 7h3M12 11h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <button type="button" aria-label="Schedules"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.6"/><path d="M9 6v3.5L11.5 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <button type="button" aria-label="Settings"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><circle cx="9" cy="9" r="2" stroke="currentColor" stroke-width="1.6"/><path d="M9 2.5v2M9 13.5v2M2.5 9h2M13.5 9h2M4.2 4.2l1.4 1.4M12.4 12.4l1.4 1.4M13.8 4.2l-1.4 1.4M5.6 12.4l-1.4 1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <div class="spacer"></div>
+      <button type="button" aria-label="Account"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><circle cx="9" cy="7" r="2.4" stroke="currentColor" stroke-width="1.6"/><path d="M4.2 14.2c.8-2 2.5-3 4.8-3s4 .9 4.8 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <div class="dot" title="Broker connected"></div>
+    </aside>
+    <section class="sheet" id="sheet" aria-label="Object page"></section>
+    <p class="caption" id="caption"></p>
+  </div>
+  <script>
+    const pages = {
+      tank: {
+        title: "Tanks",
+        name: "House tank",
+        kind: "Sensor",
+        eyebrow: "Slot 1 · channel 2",
+        prefix: "watering · slot 1 · channel 2",
+        scenes: [
+          { id: "ok", label: "Reading" },
+          { id: "stale", label: "Stale" },
+          { id: "unlinked", label: "Unlinked" },
+          { id: "edit", label: "Edit" },
+        ],
+      },
+      zone: {
+        title: "Zones",
+        name: "Front lawn",
+        kind: "Solenoid",
+        eyebrow: "Slot 4 · solenoid 1",
+        prefix: "watering · slot 4 · channel 1",
+        scenes: [
+          { id: "held", label: "Watering" },
+          { id: "cutoff", label: "Cutoff" },
+          { id: "unlinked", label: "Unlinked" },
+        ],
+      },
+      pump: {
+        title: "Pumps",
+        name: "House pump",
+        kind: "Pump",
+        eyebrow: "Slot 2",
+        prefix: "watering · slot 2",
+        scenes: [
+          { id: "off", label: "Idle" },
+          { id: "fault", label: "Fault" },
+          { id: "unlinked", label: "Unlinked" },
+        ],
+      },
+    };
+
+    const logs = {
+      tank: [
+        { t: "Sun 06:40", dir: "in", topic: "watering/slot/1/sensor/2", payload: "connected 612", extra: "House tank" },
+        { t: "Sun 06:20", dir: "in", topic: "watering/slot/1/sensor/2", payload: "connected 618", extra: "House tank" },
+        { t: "Sat 21:15", dir: "in", topic: "watering/slot/1", payload: "Empty", extra: "Unlinked House tank" },
+        { t: "Sat 17:40", dir: "in", topic: "watering/slot/1/sensor/2", payload: "connected 6190", extra: "House tank" },
+        { t: "Sat 17:02", dir: "in", topic: "watering/slot/1/sensor/2", payload: "connected 6275", extra: "House tank" },
+        { t: "Sat 17:02", dir: "in", topic: "watering/slot/1", payload: "Online Sensor addr=0x10" },
+      ],
+      zone: [
+        { t: "Sun 07:41", dir: "in", topic: "watering/slot/4/solenoid/1", payload: "on", extra: "Front lawn" },
+        { t: "Sun 07:20", dir: "out", topic: "watering/solenoids", payload: "4 on off", extra: "Front lawn" },
+        { t: "Sun 07:20", dir: "in", topic: "watering/slot/4/solenoid/1", payload: "off", extra: "Front lawn" },
+        { t: "Sun 04:10", dir: "in", topic: "watering/slot/4/solenoid/1", payload: "off" },
+        { t: "Sun 04:10", dir: "in", topic: "watering/slot/4", payload: "Online Solenoid addr=0x13" },
+      ],
+      pump: [
+        { t: "Sun 06:12", dir: "in", topic: "watering/slot/2/pump", payload: "off", extra: "House pump" },
+        { t: "Sun 06:12", dir: "out", topic: "watering/pump", payload: "2 off", extra: "House pump" },
+        { t: "Sun 04:12", dir: "out", topic: "watering/pump", payload: "2 off", extra: "House pump relinked" },
+        { t: "Sun 04:12", dir: "in", topic: "watering/slot/2", payload: "Online Pump addr=0x11" },
+        { t: "Sat 19:10", dir: "in", topic: "watering/slot/3", payload: "Empty", extra: "Unlinked House pump" },
+        { t: "Sat 19:02", dir: "out", topic: "watering/pump", payload: "3 off", extra: "House pump" },
+        { t: "Sat 18:40", dir: "out", topic: "watering/pump", payload: "3 on", extra: "House pump" },
+        { t: "Sat 18:12", dir: "in", topic: "watering/slot/3/pump", payload: "off", extra: "House pump" },
+        { t: "Sat 18:12", dir: "in", topic: "watering/slot/3", payload: "Online Pump addr=0x12" },
+      ],
+    };
+
+    const captions = {
+      modules: "Modules. One white card like a hardware bay. Log icon top right of the page. The chart yields to the log so On and Off stay put.",
+      hero: "Hero. The reading is the headline: litres for a tank, On or Off or Fault for a zone and pump. Facts sit underneath.",
+      ticket: "Ticket. A compact plate with a status pill. Commands ride a dark band on the zone and pump. The tank keeps the fill bar.",
+    };
+
+    const params = new URLSearchParams(location.search);
+    let page = pages[params.get("page")] ? params.get("page") : "tank";
+    let look = ["modules", "hero", "ticket"].includes(params.get("look") || "") ? params.get("look") : "modules";
+    let scene = params.get("scene") || pages[page].scenes[0].id;
+    let logOpen = params.get("log") === "1";
+    let auth = params.get("auth") === "out" ? "out" : "in";
+    let renaming = false;
+    if (params.get("shot") === "1") {
+      document.body.classList.add("shot");
+    }
+
+    /**
+     * Build one DOM node.
+     *
+     * @param {string} name - Tag name.
+     * @param {object} [attrs] - Attributes and dataset.
+     * @param {...(Node|string)} kids - Children.
+     * @returns {HTMLElement} The node.
+     */
+    function el(name, attrs, ...kids) {
+      const node = document.createElement(name);
+      Object.entries(attrs || {}).forEach(([key, value]) => {
+        if (value === false || value === undefined || value === null) {
+          return;
+        }
+        if (key === "class") {
+          node.className = value;
+        } else if (key.startsWith("aria") || key === "role") {
+          node.setAttribute(key.replace(/[A-Z]/g, (ch) => "-" + ch.toLowerCase()), value);
+        } else if (key === "html") {
+          node.innerHTML = value;
+        } else {
+          node[key] = value;
+        }
+      });
+      kids.forEach((kid) => {
+        if (kid !== null && kid !== undefined && kid !== false) {
+          node.append(kid);
+        }
+      });
+      return node;
+    }
+
+    /**
+     * Inline SVG mark.
+     *
+     * @param {string} d - Path data joined as HTML.
+     * @param {number} size - View box size.
+     * @returns {string} SVG markup.
+     */
+    function svg(d, size) {
+      return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" fill="none" aria-hidden="true">${d}</svg>`;
+    }
+
+    const ICONS = {
+      chevL: svg('<path d="M10.5 4.2 5.7 9l4.8 4.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>', 18),
+      chevR: svg('<path d="M7.5 4.2 12.3 9l-4.8 4.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>', 18),
+      log: svg('<path d="M4.2 2.4h5.1L12.6 5.6V13.6H4.2V2.4Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M9.1 2.6V5.6h3.2" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M6.1 8.2h4.4M6.1 10.6h4.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>', 16),
+      close: svg('<path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>', 14),
+      pencil: svg('<path d="M11.2 3.4l3.4 3.4L7 14.4 3.2 15l.6-3.8 7.4-7.8z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>', 18),
+    };
+
+    /**
+     * Live fields for the chosen page and scene.
+     *
+     * @returns {object} Display state.
+     */
+    function model() {
+      const item = pages[page];
+      const linked = scene !== "unlinked";
+      const stale = scene === "stale";
+      const cutoff = scene === "cutoff";
+      const fault = scene === "fault";
+      const held = page === "zone" && scene === "held";
+      const on = page === "zone" && scene === "held";
+      const payload = fault ? "fault" : on ? "on" : page === "tank" ? "connected 612" : "off";
+      const wanted = page === "tank" ? "" : on ? "wanted on" : "wanted off";
+      return {
+        item,
+        linked,
+        stale,
+        cutoff,
+        fault,
+        held,
+        on,
+        payload,
+        wanted: held ? wanted + ", held" : wanted,
+        editing: page === "tank" && scene === "edit",
+      };
+    }
+
+    /**
+     * Mark the picker buttons for the current choices.
+     *
+     * @returns Nothing.
+     */
+    function syncPicker() {
+      document.querySelectorAll("[data-page]").forEach((button) => {
+        button.setAttribute("aria-pressed", button.dataset.page === page ? "true" : "false");
+      });
+      document.querySelectorAll("[data-look]").forEach((button) => {
+        button.setAttribute("aria-pressed", button.dataset.look === look ? "true" : "false");
+      });
+      document.querySelectorAll("[data-log]").forEach((button) => {
+        const open = button.dataset.log === "1";
+        button.setAttribute("aria-pressed", open === logOpen ? "true" : "false");
+      });
+      document.querySelectorAll("[data-auth]").forEach((button) => {
+        button.setAttribute("aria-pressed", button.dataset.auth === auth ? "true" : "false");
+      });
+      document.querySelectorAll("[data-rail]").forEach((button) => {
+        if (button.dataset.rail === page) {
+          button.setAttribute("aria-current", "page");
+        } else {
+          button.removeAttribute("aria-current");
+        }
+      });
+      const scenes = document.getElementById("scenes");
+      scenes.replaceChildren(
+        ...pages[page].scenes.map((item) =>
+          el("button", {
+            type: "button",
+            ariaPressed: item.id === scene ? "true" : "false",
+            onclick: () => {
+              scene = item.id;
+              renaming = false;
+              if (item.id === "edit") {
+                logOpen = false;
+              }
+              render();
+            },
+          }, item.label),
+        ),
+      );
+    }
+
+    /**
+     * Commands for a linked zone or pump.
+     *
+     * @param {object} state - Display state.
+     * @returns {HTMLElement|null} The control row.
+     */
+    function commands(state) {
+      if (auth !== "in" || !state.linked || state.cutoff || page === "tank") {
+        return null;
+      }
+      if (look === "ticket") {
+        return el(
+          "div",
+          { className: "band" },
+          el("span", {}, state.on ? "Watering" : state.fault ? "Faulted" : "Idle"),
+          el("button", { type: "button", className: "on" }, "On"),
+          el("button", { type: "button" }, "Off"),
+          state.fault ? el("button", { type: "button" }, "Reset") : null,
+          state.held ? el("button", { type: "button", className: "ghost" }, "Return") : null,
+        );
+      }
+      return el(
+        "div",
+        { className: "controls" },
+        el("button", { type: "button", className: "on" }, "On"),
+        el("button", { type: "button" }, "Off"),
+        state.fault ? el("button", { type: "button" }, "Reset") : null,
+        state.held ? el("button", { type: "button", className: "ghost" }, "Return to schedule") : null,
+      );
+    }
+
+    /**
+     * Notices that already exist on the live pages.
+     *
+     * @param {object} state - Display state.
+     * @returns {HTMLElement[]} Notice nodes.
+     */
+    function notices(state) {
+      const nodes = [];
+      if (state.cutoff) {
+        nodes.push(
+          el(
+            "div",
+            { className: "notices" },
+            el("p", { className: "warn" }, "This slot cannot be commanded yet. Its output count is not confirmed, so the 15-minute cutoff is not protecting it."),
+          ),
+        );
+      }
+      if (!state.linked && (page === "zone" || page === "pump")) {
+        nodes.push(el("p", { className: "prefix" }, "Not linked."));
+      }
+      if (page === "zone") {
+        nodes.push(el("p", { className: "note" }, "Turning this zone on or off does not start or stop the pump."));
+      }
+      if (page === "tank" && !state.linked) {
+        nodes.push(el("p", { className: "prefix" }, "Not linked."));
+      }
+      return nodes;
+    }
+
+    /**
+     * Status card for Modules and the shared facts block.
+     *
+     * @param {object} state - Display state.
+     * @returns {HTMLElement} The card.
+     */
+    function statusCard(state) {
+      const staleChip = state.stale ? el("span", { className: "stale" }, "Stale") : null;
+      if (look === "ticket") {
+        const pillClass = state.fault ? "pill fault" : state.on ? "pill live" : "pill";
+        const pillText = !state.linked ? "Unlinked" : state.fault ? "Fault" : page === "tank" ? "8,400 L" : state.on ? "On" : "Off";
+        return el(
+          "article",
+          { className: "card ticket" + (state.on ? " on" : "") },
+          el("header", {}, el("h3", {}, state.item.name), el("span", { className: pillClass }, pillText)),
+          page === "tank"
+            ? el(
+                "div",
+                {},
+                el("div", { className: "bar", ariaHidden: "true" }, el("i", { style: "width:70%" })),
+                tankFacts(state, staleChip),
+              )
+            : el(
+                "dl",
+                { className: "facts" },
+                el("div", {}, el("dt", {}, "Reported"), el("dd", {}, state.linked ? state.payload : "—", staleChip)),
+                el("div", {}, el("dt", {}, "Wanted"), el("dd", {}, state.linked ? state.wanted : "—")),
+                el("div", {}, el("dt", {}, "Link"), el("dd", {}, state.linked ? state.item.prefix : "Not linked.")),
+              ),
+          ...notices(state),
+          commands(state),
+        );
+      }
+      if (look === "hero") {
+        return el(
+          "article",
+          { className: "card" },
+          page === "tank" ? tankHero(state, staleChip) : controlHero(state, staleChip),
+          ...notices(state),
+          commands(state),
+        );
+      }
+      return el(
+        "article",
+        { className: "card" + (state.on ? " on" : "") },
+        el("p", { className: "eyebrow" }, state.linked ? state.item.eyebrow : "Not linked"),
+        page === "tank"
+          ? tankHero(state, staleChip)
+          : el("p", { className: "kind" }, state.linked ? (state.fault ? "Fault" : state.on ? "On" : "Off") : "Unlinked", staleChip),
+        page === "tank"
+          ? tankFacts(state, null)
+          : state.linked
+            ? el(
+                "table",
+                {},
+                el("thead", {}, el("tr", {}, el("th", {}, page === "zone" ? "Channel" : "Pump"), el("th", {}, "Reported"), el("th", {}, "Wanted"))),
+                el(
+                  "tbody",
+                  {},
+                  el(
+                    "tr",
+                    {},
+                    el("td", {}, page === "zone" ? "1" : "House pump"),
+                    el("td", {}, state.payload, staleChip),
+                    el("td", {}, state.wanted),
+                  ),
+                ),
+              )
+            : null,
+        ...notices(state),
+        commands(state),
+      );
+    }
+
+    /**
+     * Tank litres, percent, and fill bar.
+     *
+     * @param {object} state - Display state.
+     * @param {HTMLElement|null} staleChip - Optional stale mark.
+     * @returns {HTMLElement} The hero.
+     */
+    function tankHero(state, staleChip) {
+      return el(
+        "div",
+        {},
+        el(
+          "div",
+          { className: "hero-row" },
+          el("p", { className: "litres", html: '8,400 <span>L</span>' }),
+          el("p", { className: "pct", html: '70<span>%</span>' }, staleChip),
+        ),
+        el("div", { className: "bar", ariaHidden: "true" }, el("i", { style: "width:70%" })),
+      );
+    }
+
+    /**
+     * Capacity, raw, and sensor rows.
+     *
+     * @param {object} state - Display state.
+     * @param {HTMLElement|null} staleChip - Optional stale mark.
+     * @returns {HTMLElement} The facts list.
+     */
+    function tankFacts(state, staleChip) {
+      return el(
+        "dl",
+        { className: "facts" },
+        el("div", {}, el("dt", {}, "Capacity"), el("dd", {}, "12,000 L")),
+        el("div", {}, el("dt", {}, "Raw"), el("dd", {}, "612", staleChip)),
+        el("div", {}, el("dt", {}, "Sensor"), el("dd", {}, state.linked ? state.item.prefix : "Not linked.")),
+      );
+    }
+
+    /**
+     * Large reported word for a zone or pump.
+     *
+     * @param {object} state - Display state.
+     * @param {HTMLElement|null} staleChip - Optional stale mark.
+     * @returns {HTMLElement} The hero.
+     */
+    function controlHero(state, staleChip) {
+      const word = !state.linked ? "Unlinked" : state.fault ? "Fault" : state.on ? "On" : "Off";
+      return el(
+        "div",
+        {},
+        el("p", { className: "eyebrow" }, state.linked ? state.item.eyebrow : "Not linked"),
+        el(
+          "div",
+          { className: "hero-row" },
+          el("p", { className: "status-word" }, word, staleChip),
+          state.linked && page !== "tank" ? el("p", { className: "pct" }, state.wanted || "") : null,
+        ),
+        el("div", { className: "bar " + (state.on ? "on" : "off"), ariaHidden: "true" }, el("i")),
+        el(
+          "dl",
+          { className: "facts" },
+          el("div", {}, el("dt", {}, "Reported"), el("dd", {}, state.linked ? state.payload : "—")),
+          el("div", {}, el("dt", {}, "Wanted"), el("dd", {}, state.linked ? state.wanted : "—")),
+          el("div", {}, el("dt", {}, "Link"), el("dd", {}, state.linked ? state.item.prefix : "Not linked.")),
+        ),
+      );
+    }
+
+    /**
+     * Dummy history plot.
+     *
+     * @returns {HTMLElement} The chart block.
+     */
+    function history() {
+      const tank = page === "tank";
+      return el(
+        "section",
+        { className: "history", ariaLabel: "History" },
+        el("h3", {}, "History"),
+        el(
+          "div",
+          { className: "ranges" },
+          el("button", { type: "button", ariaPressed: "true" }, "24 hours"),
+          el("button", { type: "button" }, "7 days"),
+          el("button", { type: "button" }, "30 days"),
+          el("button", { type: "button" }, "1 year"),
+        ),
+        el("p", { className: "on-time" }, tank ? "Level over the last day." : "On for 42 min in this range."),
+        chartSvg(tank),
+      );
+    }
+
+    /**
+     * Dummy plot for litres or on/off.
+     *
+     * @param {boolean} tank - True draws a level line.
+     * @returns {SVGElement} The plot.
+     */
+    function chartSvg(tank) {
+      const node = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      node.setAttribute("viewBox", "0 0 360 120");
+      node.setAttribute("class", "chart");
+      node.setAttribute("aria-hidden", "true");
+      const line = tank
+        ? "8,92 60,84 120,70 180,62 240,52 300,46 352,40"
+        : "8,100 70,100 70,28 140,28 140,100 210,100 210,28 280,28 280,100 352,100";
+      node.innerHTML =
+        '<polyline fill="none" stroke="#7ea3cc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="' +
+        line +
+        '"/>' +
+        (tank
+          ? '<path d="M8 92 C 60 88, 90 70, 140 64 S 220 58, 280 48 S 340 44, 352 40 L352 120 L8 120 Z" fill="rgba(126,163,204,0.18)"/>'
+          : "");
+      return node;
+    }
+
+    /**
+     * MQTT log for the open object, newest first.
+     *
+     * @returns {HTMLElement} The pane.
+     */
+    function logPane() {
+      const item = pages[page];
+      const rows = logs[page].map((row) =>
+        el(
+          "article",
+          { className: "msg" },
+          el("span", {}, row.t),
+          el("span", { className: "dir" + (row.dir === "out" ? " out" : "") }, row.dir),
+          el("span", { className: "topic" }, row.topic),
+          el("b", { className: "body" }, row.payload),
+          row.extra ? el("span", { className: "extra" }, row.extra) : null,
+        ),
+      );
+      return el(
+        "section",
+        { className: "log-pane", ariaLabel: "MQTT log" },
+        el(
+          "div",
+          { className: "log-head" },
+          el(
+            "div",
+            {},
+            el("h3", {}, item.name + " · log"),
+            el("p", { className: "prefix" }, item.prefix.split(" · ")[0] + " · newest first. Follows this object across slots."),
+          ),
+          el("button", { type: "button", className: "icon-btn", ariaLabel: "Close log", onclick: () => { logOpen = false; render(); }, html: ICONS.close }),
+        ),
+        el("div", { className: "rows" }, ...rows),
+      );
+    }
+
+    /**
+     * Tank calibration form.
+     *
+     * @param {object} state - Display state.
+     * @returns {HTMLElement} The form.
+     */
+    function editForm(state) {
+      return el(
+        "form",
+        {
+          onsubmit: (event) => {
+            event.preventDefault();
+            scene = "ok";
+            render();
+          },
+        },
+        el("label", {}, "Name", el("input", { ariaLabel: "Name", value: state.item.name })),
+        el("label", {}, "Capacity", el("input", { ariaLabel: "Capacity", value: "12000" })),
+        el("label", {}, "Empty raw", el("input", { ariaLabel: "Empty raw", value: "400" })),
+        el("label", {}, "Full raw", el("input", { ariaLabel: "Full raw", value: "800" })),
+        el(
+          "div",
+          { className: "actions" },
+          el("button", { type: "button", onclick: () => { scene = "ok"; render(); } }, "Cancel"),
+          el("button", { type: "submit", className: "save" }, "Save"),
+        ),
+      );
+    }
+
+    /**
+     * Draw the card and the caption.
+     *
+     * @returns Nothing.
+     */
+    function render() {
+      if (!pages[page].scenes.some((item) => item.id === scene)) {
+        scene = pages[page].scenes[0].id;
+      }
+      const state = model();
+      const signedIn = auth === "in";
+      syncPicker();
+      const nameBlock = renaming
+        ? el("input", {
+            className: "name-field",
+            ariaLabel: "Name",
+            value: state.item.name,
+            onkeydown: (event) => {
+              if (event.key === "Enter" || event.key === "Escape") {
+                renaming = false;
+                render();
+              }
+            },
+            onblur: () => {
+              renaming = false;
+              render();
+            },
+          })
+        : signedIn
+          ? el("button", {
+              type: "button",
+              className: "name-btn",
+              ariaLabel: "Rename " + state.item.name,
+              onclick: () => {
+                renaming = true;
+                render();
+                const field = document.querySelector(".name-field");
+                if (field instanceof HTMLInputElement) {
+                  field.focus();
+                  field.select();
+                }
+              },
+            }, state.item.name)
+          : el("h3", { className: "name-btn" }, state.item.name);
+      const tools = el(
+        "div",
+        { className: "tools" },
+        el("button", {
+          type: "button",
+          className: "icon-btn log-btn",
+          ariaLabel: "Log for " + state.item.name,
+          ariaPressed: logOpen ? "true" : "false",
+          onclick: () => {
+            if (state.editing) {
+              return;
+            }
+            logOpen = !logOpen;
+            render();
+          },
+          html: ICONS.log,
+        }),
+        signedIn
+          ? el("button", {
+              type: "button",
+              className: "icon-btn",
+              ariaLabel: state.editing ? "Close edit" : "Edit " + page,
+              ariaPressed: state.editing ? "true" : "false",
+              onclick: () => {
+                scene = state.editing ? pages[page].scenes[0].id : page === "tank" ? "edit" : scene;
+                if (page !== "tank") {
+                  renaming = true;
+                } else {
+                  logOpen = false;
+                }
+                render();
+              },
+              html: ICONS.pencil,
+            })
+          : null,
+      );
+      const header = el(
+        "div",
+        { className: "top" },
+        el(
+          "div",
+          { className: "stepper" },
+          el("button", { type: "button", className: "nav", ariaLabel: "Previous", html: ICONS.chevL }),
+          el("h2", {}, state.item.title),
+          el("button", { type: "button", className: "nav", ariaLabel: "Next", html: ICONS.chevR }),
+        ),
+        tools,
+      );
+      const identity = el(
+        "div",
+        {},
+        nameBlock,
+        el("p", { className: "prefix" }, state.linked ? state.item.prefix : "Not linked."),
+      );
+      const body = state.editing
+        ? editForm(state)
+        : el(
+            "div",
+            { className: "body" },
+            statusCard(state),
+            logOpen ? logPane() : history(),
+          );
+      const root = el("section", { className: "object-page look-" + look, ariaLabel: state.item.title }, header, identity, body);
+      document.getElementById("sheet").replaceChildren(root);
+      document.getElementById("caption").innerHTML =
+        "<b>" + look[0].toUpperCase() + look.slice(1) + " · " + state.item.title + ".</b> " + captions[look] +
+        " The log follows the yard object, so House pump keeps slot 3 then slot 2.";
+      const field = document.querySelector(".name-field");
+      if (field instanceof HTMLInputElement) {
+        field.focus();
+        field.select();
+      }
+    }
+
+    document.querySelectorAll("[data-page]").forEach((button) => {
+      button.addEventListener("click", () => {
+        page = button.dataset.page;
+        scene = pages[page].scenes[0].id;
+        renaming = false;
+        render();
+      });
+    });
+    document.querySelectorAll("[data-look]").forEach((button) => {
+      button.addEventListener("click", () => {
+        look = button.dataset.look;
+        render();
+      });
+    });
+    document.querySelectorAll("[data-log]").forEach((button) => {
+      button.addEventListener("click", () => {
+        logOpen = button.dataset.log === "1";
+        if (scene === "edit") {
+          scene = "ok";
+        }
+        render();
+      });
+    });
+    document.querySelectorAll("[data-auth]").forEach((button) => {
+      button.addEventListener("click", () => {
+        auth = button.dataset.auth;
+        renaming = false;
+        render();
+      });
+    });
+    document.querySelectorAll("[data-rail]").forEach((button) => {
+      button.addEventListener("click", () => {
+        if (pages[button.dataset.rail]) {
+          page = button.dataset.rail;
+          scene = pages[page].scenes[0].id;
+          renaming = false;
+          render();
+        }
+      });
+    });
+
+    render();
+  </script>
+</body>
+</html>
