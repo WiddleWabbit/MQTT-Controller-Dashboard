@@ -740,6 +740,62 @@ def test_slot_log_records_inbound_and_outbound() -> None:
         assert slot1[0]["direction"] == "in"
 
 
+def test_object_log_follows_the_yard_object() -> None:
+    """An object log is unauthenticated, 404 when unknown, and keeps both slots."""
+    app = _client_app()
+    with TestClient(app) as client:
+        assert client.get("/api/objects/missing/log").status_code == 404
+        empty = client.get("/api/objects/pump-house/log")
+        assert empty.status_code == 200
+        assert empty.json()["messages"] == []
+        _setup(client)
+        recent = datetime.now(timezone.utc) - timedelta(minutes=5)
+        _feed(app, client, "watering/slot/2", "Online Pump addr=0x11", recent)
+        _feed(app, client, "watering/slot/2/pump", "off", recent)
+        assert client.put(
+            "/api/bindings",
+            json={
+                "revision": 1,
+                "items": [
+                    {
+                        "object_id": "pump-house",
+                        "prefix": "watering",
+                        "slot": 2,
+                        "channel": 1,
+                        "kind": "pump",
+                    }
+                ],
+            },
+        ).status_code == 204
+        _feed(app, client, "watering/slot/2/pump", "off", recent + timedelta(seconds=1))
+        assert client.post("/api/pumps/watering:2/command", json={"state": "on"}).status_code == 204
+        first = client.get("/api/objects/pump-house/log").json()["messages"]
+        assert {row["object_id"] for row in first} == {"pump-house"}
+        assert any(row["direction"] == "out" and row["payload"] == "2 on" for row in first)
+        _feed(app, client, "watering/slot/3", "Online Pump addr=0x12", recent + timedelta(seconds=2))
+        assert client.put(
+            "/api/bindings",
+            json={
+                "revision": 2,
+                "items": [
+                    {
+                        "object_id": "pump-house",
+                        "prefix": "watering",
+                        "slot": 3,
+                        "channel": 1,
+                        "kind": "pump",
+                    }
+                ],
+            },
+        ).status_code == 204
+        _feed(app, client, "watering/slot/3/pump", "off", recent + timedelta(seconds=3))
+        followed = client.get("/api/objects/pump-house/log").json()["messages"]
+        slots = {row["topic"] for row in followed}
+        assert "watering/slot/2/pump" in slots
+        assert "watering/slot/3/pump" in slots
+        assert all(row["object_id"] == "pump-house" for row in followed)
+
+
 def test_sqlite_reopen_keeps_desired(tmp_path: Path) -> None:
     """Desired bits are still there after the process opens the file again."""
     database = str(tmp_path / "dashboard.sqlite")

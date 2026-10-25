@@ -305,6 +305,24 @@ def install_write_routes(
         rows = repository.mqtt_log(prefix, slot)
         return JSONResponse({"messages": [_log_document(row) for row in rows]})
 
+    @app.get("/api/objects/{object_id}/log")
+    async def object_log(object_id: str) -> JSONResponse:
+        """Return MQTT lines that named one yard object, newest first.
+
+        Args:
+            object_id: Yard object id.
+
+        Returns:
+            200 with at most 200 messages. 404 when the object is not in
+            the current layout. No login. A pump that moved slots keeps
+            both, because each line stored the object id then.
+        """
+        layout = repository.load_layout()
+        if not any(item.id == object_id for item in layout.objects):
+            return JSONResponse({"error": "not_found"}, status_code=404)
+        rows = repository.mqtt_log_for_object(object_id)
+        return JSONResponse({"messages": [_log_document(row) for row in rows]})
+
     @app.delete("/api/controllers/{prefix}")
     async def delete_controller(prefix: str, request: Request) -> Response:
         """Unregister a prefix and unsubscribe.
@@ -501,7 +519,7 @@ def _solenoid_row(desired: DesiredState, prefix: str, slot: int, channel: int) -
 
 
 def _log_document(row: MqttLogRow) -> dict:
-    """Turn one stored line into the slot-log JSON.
+    """Turn one stored line into the log JSON.
 
     Args:
         row: Stored MQTT line.

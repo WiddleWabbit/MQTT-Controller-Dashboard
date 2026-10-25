@@ -32,7 +32,7 @@ The body is the object id, its type, the window, `on_seconds`, and `points`. Eac
 
 An unknown object id is 404 `not_found`. A bad or missing window is 400 `bad_query`. An unbound object, or a decor, plant, or controller, is 200 with no points. A zone or pump with no samples has `on_seconds` 0.
 
-The chart lives on the tank, zone, and pump pages, in `web/src/reports/`. Buttons ask for 24 hours, 7 days, 30 days, and 1 year. uPlot draws the returned arrays: litres for a tank, and a step between 1 and 0 for `on` and anything else. A year view can show at most 500 points while `on_seconds` still uses every stored row. Empty history says "No samples yet. History starts from the next report." Bootstrap does not wait for this request.
+The chart lives on the tank, zone, and pump pages, in `web/src/reports/`. It mounts after the History icon is pressed. Buttons ask for 24 hours, 7 days, 30 days, and 1 year. uPlot draws the returned arrays: litres for a tank, and a step between 1 and 0 for `on` and anything else. A year view can show at most 500 points while `on_seconds` still uses every stored row. Empty history says "No samples yet. History starts from the next report." Bootstrap does not wait for this request. The log icon on the same card is MQTT, not this series.
 
 ## Errors
 
@@ -58,7 +58,7 @@ A lost history row between the cache update and the insert is acceptable. A lost
 - `test_retention_deletes_rows_older_than_two_years` checks schema version 5, one old row removed, and a batch of two then one.
 - `test_history_read_returns_tank_litres_and_zone_on_time` ingests a zone, the starter tank (`connected 12000` is 500 L and fill 0.5), and a pump, and reads them back.
 
-`web/src/reports/chart.test.ts` plots a fixture's litres and a zone's on/off values, and checks that the report sources do not shorten the series again. `web/src/yard/ObjectPage.test.tsx` expects the range buttons on a zone page and not on a controller page.
+`web/src/reports/chart.test.ts` plots a fixture's litres and a zone's on/off values, and checks that the report sources do not shorten the series again. `web/src/yard/ObjectPage.test.tsx` expects the range buttons after History is opened on a zone page, and never on a controller page.
 
 ## Source
 

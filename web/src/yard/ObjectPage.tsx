@@ -9,7 +9,7 @@ import {
   zoneCommandBody,
   zoneId,
 } from "../live/commands";
-import type { DesiredBit, ReportedChannel } from "../live/types";
+import type { DesiredBit, MqttLogLine, ReportedChannel } from "../live/types";
 import type { BindingItem, SceneObject } from "./types";
 import { HistoryChart } from "../reports/HistoryChart";
 import { applyObjectDetails, type WalkType } from "./walk";
@@ -29,20 +29,33 @@ const EDIT_LABEL: Record<WalkType, string> = {
   controller: "Edit controller",
 };
 
+type ObjectPane = "history" | "log";
+
+const logClock = new Intl.DateTimeFormat("en-AU", {
+  weekday: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
 /**
  * Close-up page for one tank, zone, pump, or controller.
  *
- * Arrows move through the objects of this type. Command buttons use the
+ * Arrows move through the objects of this type. Command rings use the
  * same routes as the hardware page and are omitted until the operator is
  * signed in. A zone command does not start or stop the pump.
  *
- * The page opens on its readings. Signed in, the pencil switches to the
- * name. A tank's form also has capacity and the two raw points. Cancel
- * returns to the readings. While the form is open, the readings, commands,
- * and history stay hidden.
+ * The page opens on its readings. History and the MQTT log are header
+ * icons; opening one replaces the other. Signed in, the name is
+ * click-to-rename. A tank's pencil opens capacity and the two raw
+ * points. Cancel returns to the readings. While that form is open, the
+ * readings, commands, and panes stay hidden.
  *
  * @param props - The object, its link, and the live rows that describe it.
- * @param props.startEditing - Open the form on the first paint. Stepping to another block returns to the readings.
+ * @param props.startEditing - Open the tank form, or the name field on
+ *   the other types, on the first paint. Stepping to another block
+ *   returns to the readings.
+ * @param props.openPane - Open history or the log on the first paint.
  * @returns The object card.
  */
 export function ObjectPage(props: {
@@ -55,39 +68,85 @@ export function ObjectPage(props: {
   cutoff: boolean;
   authenticated: boolean;
   startEditing?: boolean;
+  openPane?: ObjectPane;
   onCommand?: CommandSender;
   onStep: (direction: 1 | -1) => void;
   onSave?: (object: SceneObject) => void;
 }) {
   const { object } = props;
-  const [editing, setEditing] = useState(props.startEditing === true);
+  const [editing, setEditing] = useState(props.startEditing === true && props.type === "tank");
+  const [renaming, setRenaming] = useState(props.startEditing === true && props.type !== "tank");
+  const [pane, setPane] = useState<ObjectPane | null>(props.openPane ?? null);
   const [seenId, setSeenId] = useState(object?.id ?? "");
   const objectId = object?.id ?? "";
   if (seenId !== objectId) {
     setSeenId(objectId);
     setEditing(false);
+    setRenaming(false);
+    setPane(null);
   }
   const canEdit = object !== null && props.authenticated && props.onSave !== undefined;
+  const hasHistory = props.type === "tank" || props.type === "zone" || props.type === "pump";
   return (
     <section className="object-page" aria-label={TITLE[props.type]}>
-      <div className="stepper">
-        <button type="button" aria-label="Previous" onClick={() => props.onStep(-1)}>
-          Previous
-        </button>
-        <h2>{TITLE[props.type]}</h2>
-        <button type="button" aria-label="Next" onClick={() => props.onStep(1)}>
-          Next
-        </button>
-        {canEdit ? (
-          <button
-            type="button"
-            className="sheet-pencil"
-            aria-label={editing ? "Close edit" : EDIT_LABEL[props.type]}
-            aria-pressed={editing}
-            onClick={() => setEditing((current) => !current)}
-          >
-            <PencilIcon />
+      <div className="top">
+        <div className="stepper">
+          <button type="button" className="icon-btn" aria-label="Previous" onClick={() => props.onStep(-1)}>
+            <ChevronLeftIcon />
           </button>
+          <h2>{TITLE[props.type]}</h2>
+          <button type="button" className="icon-btn" aria-label="Next" onClick={() => props.onStep(1)}>
+            <ChevronRightIcon />
+          </button>
+        </div>
+        {object !== null ? (
+          <div className="tools">
+            {hasHistory ? (
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label={`History for ${object.name}`}
+                aria-pressed={pane === "history"}
+                onClick={() => {
+                  setEditing(false);
+                  setPane((current) => (current === "history" ? null : "history"));
+                }}
+              >
+                <HistoryIcon />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label={`Log for ${object.name}`}
+              aria-pressed={pane === "log"}
+              onClick={() => {
+                setEditing(false);
+                setPane((current) => (current === "log" ? null : "log"));
+              }}
+            >
+              <LogIcon />
+            </button>
+            {canEdit ? (
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label={editing ? "Close edit" : EDIT_LABEL[props.type]}
+                aria-pressed={editing}
+                onClick={() => {
+                  if (props.type === "tank") {
+                    setPane(null);
+                    setRenaming(false);
+                    setEditing((current) => !current);
+                    return;
+                  }
+                  setRenaming(true);
+                }}
+              >
+                <PencilIcon />
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </div>
       {object === null ? (
@@ -102,9 +161,14 @@ export function ObjectPage(props: {
           cutoff={props.cutoff}
           authenticated={props.authenticated}
           editing={editing}
+          renaming={renaming}
+          pane={hasHistory ? pane : pane === "log" ? "log" : null}
           onCommand={props.onCommand}
           onSave={props.onSave}
           onCloseEdit={() => setEditing(false)}
+          onStartRename={() => setRenaming(true)}
+          onStopRename={() => setRenaming(false)}
+          onClosePane={() => setPane(null)}
         />
       )}
     </section>
@@ -120,90 +184,197 @@ function ObjectBody(props: {
   cutoff: boolean;
   authenticated: boolean;
   editing: boolean;
+  renaming: boolean;
+  pane: ObjectPane | null;
   onCommand?: CommandSender;
   onSave?: (object: SceneObject) => void;
   onCloseEdit: () => void;
+  onStartRename: () => void;
+  onStopRename: () => void;
+  onClosePane: () => void;
 }) {
   const { object } = props;
   const channel = reportedFor(object, props.binding, props.reported);
   const wanted = wantedState(object, props.binding, props.desired);
   const manualHold = held(object, props.binding, props.desired);
   const onSave = props.onSave;
-  const showingForm = props.editing && onSave !== undefined;
+  const showingForm = props.editing && object.type === "tank" && onSave !== undefined;
+  if (showingForm) {
+    return (
+      <DetailForm object={object} onSave={onSave} onCancel={props.onCloseEdit} onDone={props.onCloseEdit} />
+    );
+  }
+  const staleChip = channel?.stale === true ? <span className="stale">Stale</span> : null;
+  const linked = props.binding !== undefined;
   return (
     <div className="inspector">
-      {showingForm ? (
-        <DetailForm
-          object={object}
-          onSave={onSave}
-          onCancel={props.onCloseEdit}
-          onDone={props.onCloseEdit}
-        />
-      ) : object.type === "tank" ? (
-        <TankReadout object={object} binding={props.binding} levels={props.levels} />
+      <div className="head-block">
+        <div className="identity">
+          <NameBlock
+            name={object.name}
+            canRename={onSave !== undefined && props.authenticated}
+            renaming={props.renaming}
+            onStart={props.onStartRename}
+            onCommit={(raw) => {
+              if (onSave === undefined) {
+                props.onStopRename();
+                return;
+              }
+              const result = applyObjectDetails(object, {
+                name: raw,
+                capacity: text(object.capacity_litres),
+                rawEmpty: text(object.raw_empty),
+                rawFull: text(object.raw_full),
+              });
+              if ("object" in result) {
+                onSave(result.object);
+              }
+              props.onStopRename();
+            }}
+            onCancel={props.onStopRename}
+          />
+          <p className="prefix">{linked ? linkLabel(object, props.binding) : "Not linked."}</p>
+        </div>
+        {object.type === "tank" ? (
+          <TankHero object={object} levels={props.levels} />
+        ) : object.type === "controller" ? null : (
+          <StatusHero
+            object={object}
+            binding={props.binding}
+            channel={channel}
+            held={manualHold}
+            cutoff={props.cutoff}
+            authenticated={props.authenticated}
+            staleChip={staleChip}
+            onReturn={
+              props.authenticated && props.onCommand !== undefined && props.binding !== undefined
+                ? () => sendSchedule(object, props.binding, props.onCommand)
+                : undefined
+            }
+          />
+        )}
+        {props.cutoff && object.type === "zone" ? null : (
+          <Commands
+            object={object}
+            binding={props.binding}
+            channel={channel}
+            authenticated={props.authenticated}
+            manualHold={manualHold}
+            onCommand={props.onCommand}
+          />
+        )}
+      </div>
+      {object.type === "tank" ? (
+        <TankFacts object={object} binding={props.binding} levels={props.levels} staleChip={staleChip} />
       ) : (
-        <Details object={object} />
-      )}
-      {showingForm ? null : (
-        <>
-          {channel !== undefined ? (
-            <p className="meta">
-              Reported {channel.payload}
-              {channel.stale ? ", stale" : ""}
-            </p>
-          ) : null}
-          {wanted !== null ? <p className="meta">Wanted {wanted}{manualHold ? ", held" : ""}</p> : null}
-          {object.type === "controller" ? (
-            <p className="meta">{props.binding === undefined ? "Not linked." : props.binding.prefix}</p>
-          ) : null}
-          {object.type === "zone" ? (
-            <p>Turning this zone on or off does not start or stop the pump.</p>
-          ) : null}
-          {props.binding === undefined && (object.type === "zone" || object.type === "pump") ? (
-            <p className="meta">Not linked.</p>
-          ) : null}
-          {props.cutoff && object.type === "zone" ? (
-            <p className="warn">
-              This slot cannot be commanded yet. Its output count is not confirmed, so the 15-minute cutoff is not protecting it.
-            </p>
-          ) : (
-            <Commands
-              object={object}
-              binding={props.binding}
-              channel={channel}
-              authenticated={props.authenticated}
-              manualHold={manualHold}
-              onCommand={props.onCommand}
-            />
+        <dl className="facts">
+          {object.type === "controller" ? null : (
+            <>
+              <div>
+                <dt>Reported</dt>
+                <dd>
+                  {channel === undefined ? "—" : channel.payload}
+                  {staleChip}
+                </dd>
+              </div>
+              <div>
+                <dt>Wanted</dt>
+                <dd>{wanted ?? "—"}</dd>
+              </div>
+            </>
           )}
-          {object.type === "zone" || object.type === "pump" || object.type === "tank" ? (
-            <HistoryChart key={object.id} objectId={object.id} />
-          ) : null}
-        </>
+          <div>
+            <dt>Link</dt>
+            <dd>{linked ? linkLabel(object, props.binding) : "Not linked."}</dd>
+          </div>
+        </dl>
       )}
+      {props.pane === "history" ? (
+        <section className="object-pane">
+          <div className="log-head">
+            <div>
+              <h3>History</h3>
+            </div>
+            <button type="button" className="icon-btn" aria-label="Close history" onClick={props.onClosePane}>
+              <CloseIcon />
+            </button>
+          </div>
+          <HistoryChart key={object.id} objectId={object.id} />
+        </section>
+      ) : null}
+      {props.pane === "log" ? (
+        <ObjectLog objectId={object.id} name={object.name} onClose={props.onClosePane} />
+      ) : null}
     </div>
   );
 }
 
-function Details(props: { object: SceneObject }) {
-  return <h3>{props.object.name}</h3>;
+/**
+ * Click-to-rename name, or a heading when signed out.
+ *
+ * @param props - The current name and the edit callbacks.
+ * @returns The title block.
+ */
+function NameBlock(props: {
+  name: string;
+  canRename: boolean;
+  renaming: boolean;
+  onStart: () => void;
+  onCommit: (raw: string) => void;
+  onCancel: () => void;
+}) {
+  if (props.renaming && props.canRename) {
+    return (
+      <input
+        className="name-field"
+        aria-label="Name"
+        defaultValue={props.name}
+        autoFocus
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.currentTarget.dataset.skip = "1";
+            props.onCancel();
+          }
+          if (event.key === "Enter") {
+            event.currentTarget.blur();
+          }
+        }}
+        onBlur={(event) => {
+          if (event.currentTarget.dataset.skip === "1") {
+            return;
+          }
+          props.onCommit(event.currentTarget.value);
+        }}
+      />
+    );
+  }
+  if (props.canRename) {
+    return (
+      <button type="button" className="name-btn" aria-label={`Rename ${props.name}`} onClick={props.onStart}>
+        {props.name}
+      </button>
+    );
+  }
+  return <h3 className="name-btn">{props.name}</h3>;
 }
 
 /**
- * Readings for one tank: litres, how full it is, capacity, the raw sample, and the link.
+ * Litres headline and fill bar for one tank.
  *
- * @param props - The tank, its binding, and the live levels.
+ * @param props - The tank and live levels.
  * @returns The reading block.
  */
-function TankReadout(props: { object: SceneObject; binding: BindingItem | undefined; levels: TankLevelView[] }) {
+function TankHero(props: {
+  object: SceneObject;
+  levels: TankLevelView[];
+}) {
   const level = props.levels.find((item) => item.object_id === props.object.id);
   const litres = level?.litres ?? null;
   const capacity = props.object.capacity_litres ?? null;
   const percent = litres !== null && capacity !== null && capacity > 0 ? Math.round((litres / capacity) * 100) : null;
   const width = percent === null ? 0 : Math.min(100, Math.max(0, percent));
   return (
-    <>
-      <h3>{props.object.name}</h3>
+    <div className="hero">
       <div className="tank-hero">
         <p className="litres">
           {digits(litres)} <span>L</span>
@@ -213,23 +384,98 @@ function TankReadout(props: { object: SceneObject; binding: BindingItem | undefi
       <div className="tank-bar" aria-hidden="true">
         <i style={{ width: `${width}%` }} />
       </div>
-      <dl className="tank-facts">
-        <div>
-          <dt>Capacity</dt>
-          <dd>{digits(capacity)} L</dd>
-        </div>
-        <div>
-          <dt>Raw</dt>
-          <dd>{level?.raw ?? "—"}</dd>
-        </div>
-        <div>
-          <dt>Sensor</dt>
-          <dd>{sensorLabel(props.binding)}</dd>
-        </div>
-      </dl>
       {level === undefined ? <p className="meta">No reading.</p> : null}
       {level !== undefined && litres === null ? <p className="meta">Not calibrated.</p> : null}
-    </>
+    </div>
+  );
+}
+
+/**
+ * Capacity, raw sample, and the linked sensor.
+ *
+ * @param props - The tank, its binding, and the live levels.
+ * @returns The facts list.
+ */
+function TankFacts(props: {
+  object: SceneObject;
+  binding: BindingItem | undefined;
+  levels: TankLevelView[];
+  staleChip: ReactNode;
+}) {
+  const level = props.levels.find((item) => item.object_id === props.object.id);
+  const capacity = props.object.capacity_litres ?? null;
+  return (
+    <dl className="facts">
+      <div>
+        <dt>Capacity</dt>
+        <dd>{digits(capacity)} L</dd>
+      </div>
+      <div>
+        <dt>Raw</dt>
+        <dd>
+          {level?.raw ?? "—"}
+          {props.staleChip}
+        </dd>
+      </div>
+      <div>
+        <dt>Sensor</dt>
+        <dd>{linkLabel(props.object, props.binding)}</dd>
+      </div>
+    </dl>
+  );
+}
+
+/**
+ * Status chip, slot eyebrow, and the overridden mark.
+ *
+ * @param props - Live state for a zone or pump.
+ * @returns The chip block.
+ */
+function StatusHero(props: {
+  object: SceneObject;
+  binding: BindingItem | undefined;
+  channel: ReportedChannel | undefined;
+  held: boolean;
+  cutoff: boolean;
+  authenticated: boolean;
+  staleChip: ReactNode;
+  onReturn?: () => void;
+}) {
+  const linked = props.binding !== undefined;
+  const fault = props.channel?.payload === "fault";
+  const on = props.channel?.payload === "on";
+  const word = !linked ? "Unlinked" : fault ? "Fault" : on ? "On" : "Off";
+  const wordClass = `status-word${fault ? " is-fault" : on ? " is-on" : ""}`;
+  const holdChip = props.held ? (
+    props.authenticated && props.onReturn !== undefined ? (
+      <button type="button" className="overridden" title="Return to schedule" onClick={props.onReturn}>
+        Overridden
+      </button>
+    ) : (
+      <span className="overridden">Overridden</span>
+    )
+  ) : null;
+  return (
+    <div className="hero">
+      <p className="eyebrow">{linked ? slotEyebrow(props.object, props.binding) : "Not linked"}</p>
+      <div className="chips">
+        <p className={wordClass}>
+          {word}
+          {props.staleChip}
+        </p>
+        {holdChip}
+      </div>
+      {props.cutoff && props.object.type === "zone" ? (
+        <div className="notices">
+          <p className="warn">
+            This slot cannot be commanded yet. Its output count is not confirmed, so the 15-minute cutoff is not protecting it.
+          </p>
+        </div>
+      ) : null}
+      {props.object.type === "zone" ? (
+        <p className="note">Turning this zone on or off does not start or stop the pump.</p>
+      ) : null}
+    </div>
   );
 }
 
@@ -300,6 +546,71 @@ function DetailForm(props: {
 }
 
 /**
+ * MQTT lines that named this yard object, newest first.
+ *
+ * @param props - The object id and a close handler.
+ * @returns The log pane.
+ */
+function ObjectLog(props: { objectId: string; name: string; onClose: () => void }) {
+  const [messages, setMessages] = useState<MqttLogLine[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    setMessages([]);
+    setError("");
+    void fetch(`/api/objects/${encodeURIComponent(props.objectId)}/log`, {
+      credentials: "same-origin",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error("log");
+        }
+        return (await response.json()) as { messages?: MqttLogLine[] };
+      })
+      .then((body) => {
+        if (!controller.signal.aborted) {
+          setMessages(body.messages ?? []);
+        }
+      })
+      .catch((reason: unknown) => {
+        if (isAbort(reason) || controller.signal.aborted) {
+          return;
+        }
+        setError("The log could not be loaded.");
+      });
+    return () => controller.abort();
+  }, [props.objectId]);
+  return (
+    <section className="object-pane" aria-label="MQTT log">
+      <div className="log-head">
+        <div>
+          <h3>{props.name} · log</h3>
+          <p className="prefix">Newest first. Follows this object across slots.</p>
+        </div>
+        <button type="button" className="icon-btn" aria-label="Close log" onClick={props.onClose}>
+          <CloseIcon />
+        </button>
+      </div>
+      <div className="rows">
+        {error !== "" ? <p className="warn">{error}</p> : null}
+        {error === "" && messages.length === 0 ? <p className="meta">No messages.</p> : null}
+        {messages.map((message, index) => (
+          <div key={`${message.received_at}-${message.topic}-${index}`} className="msg">
+            <span>{logClock.format(new Date(message.received_at))}</span>
+            <span className={message.direction === "out" ? "dir out" : "dir"}>{message.direction}</span>
+            <span className="body">
+              <span className="topic">{message.topic} </span>
+              <b>{message.payload}</b>
+            </span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/**
  * Grouped digits, or an em dash when the value is unset.
  *
  * @param value - A litre reading or a capacity.
@@ -313,38 +624,53 @@ function digits(value: number | null): string {
 }
 
 /**
- * Hardware line for a tank's sensor.
+ * Hardware line for a linked object.
  *
- * @param binding - The tank's link. Undefined when the tank is not linked.
+ * @param object - Yard block.
+ * @param binding - The link. Undefined when the block is not linked.
  * @returns A short label.
  */
-function sensorLabel(binding: BindingItem | undefined): string {
+function linkLabel(object: SceneObject, binding: BindingItem | undefined): string {
   if (binding === undefined) {
     return "Not linked.";
   }
+  if (object.type === "controller") {
+    return binding.prefix;
+  }
   const slot = binding.slot === null ? "" : ` · slot ${binding.slot}`;
-  const channel = binding.channel === null ? "" : ` · channel ${binding.channel}`;
+  const channel = binding.channel === null || object.type === "pump" ? "" : ` · channel ${binding.channel}`;
   return `${binding.prefix}${slot}${channel}`;
 }
 
 /**
- * Pencil used to open the name form.
+ * Slot line shown above the status chip.
  *
- * @returns The icon.
+ * @param object - Yard block.
+ * @param binding - The link.
+ * @returns Uppercased by CSS.
  */
-function PencilIcon(): ReactNode {
-  return (
-    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-      <path
-        d="M11.2 3.4l3.4 3.4L7 14.4 3.2 15l.6-3.8 7.4-7.8z"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
+function slotEyebrow(object: SceneObject, binding: BindingItem | undefined): string {
+  if (binding === undefined || binding.slot === null) {
+    return "Not linked";
+  }
+  if (object.type === "pump") {
+    return `Slot ${binding.slot}`;
+  }
+  if (object.type === "zone" && binding.channel !== null) {
+    return `Slot ${binding.slot} · solenoid ${binding.channel}`;
+  }
+  if (binding.channel !== null) {
+    return `Slot ${binding.slot} · channel ${binding.channel}`;
+  }
+  return `Slot ${binding.slot}`;
 }
 
+/**
+ * On, Off, Reset, and Return rings for a linked zone or pump.
+ *
+ * @param props - The object, its link, and the command sender.
+ * @returns The control row, or null when signed out or unlinked.
+ */
 function Commands(props: {
   object: SceneObject;
   binding: BindingItem | undefined;
@@ -357,55 +683,148 @@ function Commands(props: {
     return null;
   }
   const { binding, onCommand } = props;
+  const reportedOn = props.channel?.payload === "on";
+  const fault = resetAvailable(props.channel?.payload ?? "");
   if (props.object.type === "zone" && binding.slot !== null && binding.channel !== null) {
     const id = zoneId(binding.prefix, binding.slot, binding.channel);
     return (
-      <span className="controls">
-        <button type="button" onClick={() => onCommand(`/api/zones/${id}/command`, zoneCommandBody("on"))}>
-          On
-        </button>
-        <button type="button" onClick={() => onCommand(`/api/zones/${id}/command`, zoneCommandBody("off"))}>
-          Off
-        </button>
+      <div className="controls">
+        <CmdButton
+          label="On"
+          kind="go"
+          live={reportedOn && !props.manualHold}
+          pressed={reportedOn}
+          onClick={() => onCommand(`/api/zones/${id}/command`, zoneCommandBody("on"))}
+        >
+          <PlayIcon />
+        </CmdButton>
+        <CmdButton
+          label="Off"
+          kind="stop"
+          live={false}
+          pressed={!reportedOn && !fault}
+          onClick={() => onCommand(`/api/zones/${id}/command`, zoneCommandBody("off"))}
+        >
+          <HaltIcon />
+        </CmdButton>
         {props.manualHold ? (
-          <button type="button" onClick={() => onCommand(`/api/zones/${id}/command`, zoneCommandBody("schedule"))}>
-            Return to schedule
-          </button>
+          <CmdButton
+            label="Return to schedule"
+            kind="cal"
+            live
+            pressed
+            onClick={() => onCommand(`/api/zones/${id}/command`, zoneCommandBody("schedule"))}
+          >
+            <CalendarIcon />
+          </CmdButton>
         ) : null}
-      </span>
+      </div>
     );
   }
   if (props.object.type === "pump" && binding.slot !== null) {
     const id = pumpId(binding.prefix, binding.slot);
     return (
-      <span className="controls">
-        <button type="button" onClick={() => onCommand(`/api/pumps/${id}/command`, pumpCommandBody("on"))}>
-          On
-        </button>
-        <button type="button" onClick={() => onCommand(`/api/pumps/${id}/command`, pumpCommandBody("off"))}>
-          Off
-        </button>
-        {resetAvailable(props.channel?.payload ?? "") ? (
-          <button
-            type="button"
+      <div className="controls">
+        <CmdButton
+          label="On"
+          kind="go"
+          live={reportedOn && !props.manualHold}
+          pressed={reportedOn}
+          onClick={() => onCommand(`/api/pumps/${id}/command`, pumpCommandBody("on"))}
+        >
+          <PlayIcon />
+        </CmdButton>
+        <CmdButton
+          label="Off"
+          kind="stop"
+          live={false}
+          pressed={!reportedOn && !fault}
+          onClick={() => onCommand(`/api/pumps/${id}/command`, pumpCommandBody("off"))}
+        >
+          <HaltIcon />
+        </CmdButton>
+        {fault ? (
+          <CmdButton
+            label="Reset"
+            kind="reset"
+            live
+            pressed
             onClick={() => {
               if (window.confirm("Reset the pump? It stays off until you turn it on.")) {
                 onCommand(`/api/pumps/${id}/command`, pumpCommandBody("reset"));
               }
             }}
           >
-            Reset
-          </button>
+            <ResetIcon />
+          </CmdButton>
         ) : null}
         {props.manualHold ? (
-          <button type="button" onClick={() => onCommand(`/api/pumps/${id}/command`, pumpCommandBody("schedule"))}>
-            Return to schedule
-          </button>
+          <CmdButton
+            label="Return to schedule"
+            kind="cal"
+            live
+            pressed
+            onClick={() => onCommand(`/api/pumps/${id}/command`, pumpCommandBody("schedule"))}
+          >
+            <CalendarIcon />
+          </CmdButton>
         ) : null}
-      </span>
+      </div>
     );
   }
   return null;
+}
+
+/**
+ * One 32px command ring.
+ *
+ * @param props - Accessible name, colour kind, faded fill, and click handler.
+ * @returns The button.
+ */
+function CmdButton(props: {
+  label: string;
+  kind: "go" | "stop" | "cal" | "reset";
+  live: boolean;
+  pressed: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className={`cmd ${props.kind}${props.live ? " is-live" : ""}`}
+      aria-label={props.label}
+      title={props.label}
+      aria-pressed={props.pressed}
+      onClick={props.onClick}
+    >
+      {props.children}
+    </button>
+  );
+}
+
+/**
+ * Clear the manual hold on a zone or pump.
+ *
+ * @param object - Yard block being commanded.
+ * @param binding - Its hardware link.
+ * @param onCommand - Command sender.
+ */
+function sendSchedule(
+  object: SceneObject,
+  binding: BindingItem | undefined,
+  onCommand: CommandSender | undefined,
+): void {
+  if (onCommand === undefined || binding === undefined || binding.slot === null) {
+    return;
+  }
+  if (object.type === "zone" && binding.channel !== null) {
+    onCommand(`/api/zones/${zoneId(binding.prefix, binding.slot, binding.channel)}/command`, zoneCommandBody("schedule"));
+    return;
+  }
+  if (object.type === "pump") {
+    onCommand(`/api/pumps/${pumpId(binding.prefix, binding.slot)}/command`, pumpCommandBody("schedule"));
+  }
 }
 
 function reportedFor(
@@ -464,4 +883,103 @@ function desiredRow(
 
 function text(value: number | null | undefined): string {
   return value === null || value === undefined ? "" : String(value);
+}
+
+/**
+ * Report whether a fetch failure is the abort from leaving the page.
+ *
+ * @param reason - Value caught from `fetch`.
+ * @returns True when the request was aborted.
+ */
+function isAbort(reason: unknown): boolean {
+  return reason instanceof Error && reason.name === "AbortError";
+}
+
+function ChevronLeftIcon(): ReactNode {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+      <path d="M10.5 4.2 5.7 9l4.8 4.8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function ChevronRightIcon(): ReactNode {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+      <path d="M7.5 4.2 12.3 9l-4.8 4.8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function HistoryIcon(): ReactNode {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+      <path d="M3.5 12.5V8M7 12.5V4.5M10.5 12.5V7M14.5 12.5V5.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function LogIcon(): ReactNode {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M4.2 2.4h5.1L12.6 5.6V13.6H4.2V2.4Z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+      <path d="M9.1 2.6V5.6h3.2" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+      <path d="M6.1 8.2h4.4M6.1 10.6h4.4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function PencilIcon(): ReactNode {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+      <path
+        d="M11.2 3.4l3.4 3.4L7 14.4 3.2 15l.6-3.8 7.4-7.8z"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function CloseIcon(): ReactNode {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+      <path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function PlayIcon(): ReactNode {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M6.8 5.2v7.6l6.2-3.8L6.8 5.2z" fill="currentColor" />
+    </svg>
+  );
+}
+
+function HaltIcon(): ReactNode {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="5.4" y="5.4" width="5.2" height="5.2" rx="1" fill="currentColor" />
+    </svg>
+  );
+}
+
+function CalendarIcon(): ReactNode {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="3.2" y="4.6" width="9.6" height="8.6" rx="1.4" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M5.4 3.4v2.4M10.6 3.4v2.4M3.2 7.4h9.6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function ResetIcon(): ReactNode {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M12 5.6A4.4 4.4 0 1 0 12.4 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M12 3.6v2.4h2.4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
 }
