@@ -75,8 +75,9 @@ def online_channel_kind(state: str, kind: str | None) -> str | None:
 
     Returns:
         ``sensor``, ``solenoid``, or ``pump`` when the slot is online as
-        that module. None while the slot is empty, faulted, enumerating,
-        or not yet identified, so the last report can stay.
+        that module. None while the slot is faulted, enumerating, or not
+        yet identified, so the last report can stay. An empty slot is
+        cleared by the caller and accepts nothing.
     """
     if state != "online" or kind is None:
         return None
@@ -347,6 +348,9 @@ class LiveState:
             reason=parsed.reason,
             received_at=received_at,
         )
+        if parsed.state == "empty":
+            self._drop_all_unlocked(prefix, device.slot)
+            return True
         keep = online_channel_kind(parsed.state, parsed.kind)
         if keep is not None:
             self._drop_other_unlocked(prefix, device.slot, keep)
@@ -371,12 +375,15 @@ class LiveState:
             True when the payload was stored, or when a channel of the
             wrong module was removed. Malformed text returns False and
             leaves the previous record in place. A channel whose kind is
-            not the online module is not stored.
+            not the online module is not stored. An empty slot stores
+            nothing and drops a replay of that channel.
         """
         text = _channel_text(device.kind, payload)
         if text is None:
             return False
         key = (prefix, device.slot, device.kind, device.channel)
+        if self._is_empty(prefix, device.slot):
+            return self._channels.pop(key, None) is not None
         keep = self._keep_kind(prefix, device.slot)
         if keep is not None and device.kind != keep:
             return self._channels.pop(key, None) is not None
@@ -403,6 +410,29 @@ class LiveState:
                     found.append((prefix, slot, keep))
             return sorted(found)
 
+    def empty_slots(self) -> list[tuple[str, int]]:
+        """List slots whose latest line is empty.
+
+        Returns:
+            ``(prefix, slot)`` pairs in prefix then slot order.
+        """
+        with self._lock:
+            return sorted(
+                (prefix, slot)
+                for (prefix, slot), record in self._slots.items()
+                if record.state == "empty"
+            )
+
+    def drop_all_channels(self, prefix: str, slot: int) -> None:
+        """Remove every cached channel on one slot.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+        """
+        with self._lock:
+            self._drop_all_unlocked(prefix, slot)
+
     def drop_other_channels(self, prefix: str, slot: int, keep: str) -> None:
         """Remove cached channels that belong to a different module.
 
@@ -423,13 +453,42 @@ class LiveState:
             kind: ``sensor``, ``solenoid``, or ``pump``.
 
         Returns:
-            False when the slot is online as a different module. True
-            when the kinds match, or when the slot is not online as a
-            known module.
+            False when the slot is empty, or online as a different
+            module. True when the kinds match, or when the slot is not
+            online as a known module and is not empty.
         """
         with self._lock:
+            if self._is_empty(prefix, slot):
+                return False
             keep = self._keep_kind(prefix, slot)
             return keep is None or keep == kind
+
+    def _is_empty(self, prefix: str, slot: int) -> bool:
+        """Report whether this slot's latest line is empty.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+
+        Returns:
+            True when the stored state is ``empty``. The caller holds
+            the lock.
+        """
+        record = self._slots.get((prefix, slot))
+        return record is not None and record.state == "empty"
+
+    def _drop_all_unlocked(self, prefix: str, slot: int) -> None:
+        """Remove every channel on one slot. The caller holds the lock.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+        """
+        self._channels = {
+            key: record
+            for key, record in self._channels.items()
+            if key[0] != prefix or key[1] != slot
+        }
 
     def _keep_kind(self, prefix: str, slot: int) -> str | None:
         """Return the channel kind this slot accepts, if it is online.

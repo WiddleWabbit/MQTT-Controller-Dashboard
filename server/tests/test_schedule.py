@@ -611,6 +611,14 @@ def test_version_4_schedules_gain_cycled_colours(tmp_path) -> None:
     connection.execute("INSERT INTO schema_version (version) VALUES (4)")
     connection.execute(
         """
+        CREATE TABLE controller (
+            prefix TEXT PRIMARY KEY,
+            created_at INTEGER NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
         CREATE TABLE schedule (
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
@@ -635,7 +643,7 @@ def test_version_4_schedules_gain_cycled_colours(tmp_path) -> None:
     Repository(connection).migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 5
+    assert int(version["version"]) == 6
     stored = {item.id: item.colour for item in Repository(connection).list_schedules()}
     assert stored == {
         "one": "royal",
@@ -654,7 +662,7 @@ def test_schedule_colour_round_trip(tmp_path) -> None:
     repository.migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 5
+    assert int(version["version"]) == 6
     repository.insert_schedule(_schedule(colour="teal"))
     assert repository.list_schedules()[0].colour == "teal"
     assert repository.update_schedule(_schedule(colour="green"))

@@ -1,3 +1,47 @@
+const PREFIX = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
+/**
+ * Why a new controller cannot be added, or an empty string when it can.
+ *
+ * @param name - Display name from the lightbox.
+ * @param prefix - MQTT prefix from the lightbox.
+ * @param prefixes - Prefixes already listed.
+ * @returns The error sentence, or "" when the pair can be sent.
+ */
+export function addControllerError(name: string, prefix: string, prefixes: string[]): string {
+  const trimmed = name.trim();
+  if (trimmed === "" || name.includes("\n") || name.includes("\r") || trimmed.length > 64) {
+    return "Enter a name.";
+  }
+  const topic = prefix.trim();
+  if (!PREFIX.test(topic)) {
+    return "The prefix must start with a letter or number, then only letters, numbers, _ or -.";
+  }
+  if (prefixes.includes(topic)) {
+    return "That prefix is already listed.";
+  }
+  return "";
+}
+
+/**
+ * The name to save, or null when the typed text should be discarded.
+ *
+ * A blank name leaves the previous name. The MQTT prefix is not part of this.
+ *
+ * @param raw - Typed display name.
+ * @returns The trimmed name, or null when it is blank, too long, or has a newline.
+ */
+export function keptControllerName(raw: string): string | null {
+  if (raw.includes("\n") || raw.includes("\r")) {
+    return null;
+  }
+  const name = raw.trim();
+  if (name === "" || name.length > 64) {
+    return null;
+  }
+  return name;
+}
+
 /** What the hardware page shows after a controller delete. */
 export type DeleteControllerOutcome = {
   notice: string;

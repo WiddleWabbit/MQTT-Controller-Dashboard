@@ -1,15 +1,21 @@
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { desiredFor } from "./live/commands";
-import { deleteBlockedNotice, deleteControllerPrompt, linkedNames } from "./live/controllers";
+import {
+  addControllerError,
+  deleteBlockedNotice,
+  deleteControllerPrompt,
+  keptControllerName,
+  linkedNames,
+} from "./live/controllers";
 import {
   channelShowsStale,
   channelTitle,
   slotLabel,
   slotShowsStale,
 } from "./live/applySnapshot";
-import type { ReportedChannel, SlotView, WatchSnapshot } from "./live/types";
+import type { MqttLogLine, ReportedChannel, SlotView, WatchSnapshot } from "./live/types";
 import { assignHardware } from "./yard/poses";
 import type { BindingItem, SceneObject } from "./yard/types";
 
@@ -21,56 +27,85 @@ import type { BindingItem, SceneObject } from "./yard/types";
  */
 export type CommandSender = (path: string, body: { state: string }) => void;
 
+const ACCENTS = ["#2f5bff", "#0f766e", "#b45309"];
+
+const logClock = new Intl.DateTimeFormat("en-AU", {
+  weekday: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
 /**
- * Hardware list. On, Off, and Reset live on the zone and pump pages.
+ * Controllers page. On, Off, and Reset live on the zone and pump pages.
  *
- * @param props - Snapshot and, when logged in, the link and delete callbacks.
+ * @param props - Snapshot, the open slot log, and the signed-in callbacks.
  * @param props.snapshot - Live slots and channels.
- * @param props.authenticated - When true, linking and Delete are shown.
- * @param props.notice - Short result of the last add or delete.
- * @param props.onAddPrefix - Registers a controller prefix.
+ * @param props.authenticated - When true, linking, rename, add, and Delete are shown.
+ * @param props.notice - Short result of the last add, rename, or delete.
+ * @param props.onAddController - Registers a display name and a prefix. Returns an error sentence.
+ * @param props.onRename - Stores a new display name. The prefix stays.
  * @param props.onDeletePrefix - Deletes a controller prefix. Absent when signed out.
  * @param props.onNotice - Shows a sentence, including which block is still linked.
  * @param props.objects - Yard objects a channel can be linked to.
  * @param props.bindings - Current links.
  * @param props.onBind - Replaces the binding set. Shown only when signed in.
- * @returns The status layout.
+ * @param props.openLog - The bay whose log is open, if any.
+ * @param props.logMessages - Messages for that bay, newest first.
+ * @param props.onOpenLog - Opens one bay's log.
+ * @param props.onCloseLog - Closes the log pane.
+ * @returns The controllers layout.
  */
 export function StatusPage(props: {
   snapshot: WatchSnapshot | null;
   authenticated?: boolean;
   notice?: string;
-  onAddPrefix?: (prefix: string) => void;
+  onAddController?: (name: string, prefix: string) => string | Promise<string>;
+  onRename?: (prefix: string, name: string) => void;
   onDeletePrefix?: (prefix: string) => void;
   onNotice?: (text: string) => void;
   objects?: SceneObject[];
   bindings?: BindingItem[];
   onBind?: (items: BindingItem[]) => void;
+  openLog?: { prefix: string; slot: number } | null;
+  logMessages?: MqttLogLine[];
+  onOpenLog?: (prefix: string, slot: number) => void;
+  onCloseLog?: () => void;
 }) {
   const {
     snapshot,
     authenticated = false,
     notice,
-    onAddPrefix,
+    onAddController,
+    onRename,
     onDeletePrefix,
     onNotice,
     objects = [],
     bindings = [],
     onBind,
+    openLog = null,
+    logMessages = [],
+    onOpenLog,
+    onCloseLog,
   } = props;
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState("");
+  const [editing, setEditing] = useState<string | null>(null);
   useEffect(() => {
-    if (confirming === null) {
+    if (confirming === null && !adding) {
       return;
     }
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setConfirming(null);
+        setAdding(false);
+        setAddError("");
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [confirming]);
+  }, [confirming, adding]);
   if (snapshot === null) {
     return (
       <main className="page">
@@ -78,112 +113,162 @@ export function StatusPage(props: {
       </main>
     );
   }
+  const canEdit = authenticated && onBind !== undefined;
   return (
-    <main className="page">
+    <main className="page hardware">
       <header className="top">
-        <h1>Watering</h1>
-        <p className={snapshot.mqtt_connected ? "ok" : "down"}>
-          {snapshot.mqtt_connected ? "Broker connected" : "Broker disconnected"}
-        </p>
+        <h1>Controllers</h1>
+        {authenticated && onAddController ? (
+          <button
+            type="button"
+            className="add-btn"
+            aria-label="Add controller"
+            onClick={() => {
+              setAddError("");
+              setAdding(true);
+            }}
+          >
+            <PlusIcon />
+          </button>
+        ) : null}
       </header>
       {notice ? <p className="notice">{notice}</p> : null}
-      {authenticated && onAddPrefix ? <PrefixForm onAddPrefix={onAddPrefix} /> : null}
       {snapshot.prefixes.length === 0 ? (
         <p className="empty">No controllers are listed in the config file.</p>
       ) : null}
-      {snapshot.prefixes.map((prefix) => (
-        <section key={prefix} className="controller">
-          <div className="controller-head">
-            <h2>{prefix}</h2>
-            {authenticated && onDeletePrefix ? (
-              <button
-                type="button"
-                aria-label={`Delete ${prefix}`}
-                onClick={() => {
-                  const names = linkedNames(prefix, bindings, objects);
-                  if (names.length > 0) {
-                    onNotice?.(deleteBlockedNotice(names));
-                    return;
-                  }
-                  setConfirming(prefix);
-                }}
+      <div className={openLog ? "split open" : "split"}>
+        <div className="boards">
+          {snapshot.prefixes.map((prefix, index) => {
+            const name = controllerName(snapshot, prefix);
+            const slots = snapshot.slots.filter((slot) => slot.prefix === prefix);
+            const installed = bySlot(slots.filter((slot) => !isSpare(slot)));
+            const spare = bySlot(slots.filter((slot) => isSpare(slot)));
+            return (
+              <section
+                key={prefix}
+                className="board"
+                style={{ "--accent": ACCENTS[index % ACCENTS.length] } as CSSProperties}
               >
-                Delete
-              </button>
-            ) : null}
-          </div>
-          {linkControl(authenticated, onBind, objects, bindings, {
-            prefix,
-            slot: null,
-            channel: null,
-            kind: "controller",
-          })}
-          {snapshot.slots
-            .filter((slot) => slot.prefix === prefix)
-            .map((slot) => {
-              const cutoff = snapshot.cutoff_unprotected.some(
-                (item) => item.prefix === prefix && item.slot === slot.slot,
-              );
-              return (
-              <article key={slot.slot} className="slot">
-                <div className="slot-head">
-                  <h3>Slot {slot.slot}</h3>
-                  <p>{slotLabel(slot)}</p>
-                  {slot.address ? <p className="meta">{slot.address}</p> : null}
+                <div className="board-head">
+                  <div className="slot-top">
+                    <div className="badge">{String(index + 1).padStart(2, "0")}</div>
+                    <ControllerTitle
+                      name={name}
+                      prefix={prefix}
+                      editing={editing === prefix}
+                      canRename={authenticated && onRename !== undefined}
+                      onEdit={() => setEditing(prefix)}
+                      onCancel={() => setEditing(null)}
+                      onCommit={(raw) => {
+                        setEditing(null);
+                        const next = keptControllerName(raw);
+                        if (next === null || next === name) {
+                          return;
+                        }
+                        onRename?.(prefix, next);
+                      }}
+                    />
+                  </div>
+                  <div className="board-tools">
+                    {linkControl(canEdit, onBind, objects, bindings, {
+                      prefix,
+                      slot: null,
+                      channel: null,
+                      kind: "controller",
+                    }, true)}
+                    {authenticated && onDeletePrefix ? (
+                      <button
+                        type="button"
+                        className="delete"
+                        aria-label={`Delete ${prefix}`}
+                        onClick={() => {
+                          const names = linkedNames(prefix, bindings, objects);
+                          if (names.length > 0) {
+                            onNotice?.(deleteBlockedNotice(names));
+                            return;
+                          }
+                          setConfirming(prefix);
+                        }}
+                      >
+                        Delete
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
-                {slot.address_warning ? (
-                  <p className="warn">Address does not match this slot.</p>
+                {installed.length > 0 ? (
+                  <div className="group modules">
+                    {installed.map((slot) => (
+                      <ModuleCard
+                        key={slot.slot}
+                        snapshot={snapshot}
+                        slot={slot}
+                        selected={logIs(openLog, prefix, slot.slot)}
+                        canEdit={canEdit}
+                        objects={objects}
+                        bindings={bindings}
+                        onBind={onBind}
+                        onLog={() => toggleLog(openLog, prefix, slot.slot, onOpenLog, onCloseLog)}
+                      />
+                    ))}
+                  </div>
                 ) : null}
-                {slotShowsStale(slot) ? <p className="stale">stale</p> : null}
-                {cutoff ? (
-                  <p className="warn">
-                    This slot cannot be commanded yet. Its output count is not
-                    confirmed, so the 15-minute cutoff is not protecting it.
-                  </p>
+                {spare.length > 0 ? (
+                  <div className="group bay-pane">
+                    {spare.map((slot) => (
+                      <div key={slot.slot} className="bay">
+                        <div>
+                          <p className="eyebrow">Slot {slot.slot}</p>
+                          <h3>{slotLabel(slot)}</h3>
+                        </div>
+                        <LogButton
+                          prefix={prefix}
+                          slot={slot.slot}
+                          pressed={logIs(openLog, prefix, slot.slot)}
+                          onClick={() => toggleLog(openLog, prefix, slot.slot, onOpenLog, onCloseLog)}
+                        />
+                      </div>
+                    ))}
+                  </div>
                 ) : null}
-                <ul>
-                  {snapshot.reported
-                    .filter((channel) => channel.prefix === prefix && channel.slot === slot.slot)
-                    .map((channel) => {
-                      const wanted =
-                        channel.kind === "sensor"
-                          ? undefined
-                          : desiredFor(
-                              snapshot.desired,
-                              prefix,
-                              slot.slot,
-                              channel.kind,
-                              channel.channel,
-                            );
-                      return (
-                        <li key={`${channel.kind}-${channel.channel ?? "pump"}`}>
-                          <span>{channelTitle(channel)}</span>
-                          <span className="payload">{channel.payload}</span>
-                          {wanted ? (
-                            <span className="meta">
-                              wanted {wanted.on ? "on" : "off"}
-                              {wanted.manual_hold ? ", held" : ""}
-                            </span>
-                          ) : null}
-                          {channelShowsStale(channel) ? <span className="stale">stale</span> : null}
-                          {linkControl(authenticated, onBind, objects, bindings, {
-                            prefix,
-                            slot: slot.slot,
-                            channel: channel.channel,
-                            kind: channel.kind,
-                          })}
-                          {bindingConflict(slot, bindings, channel) ? (
-                            <span className="warn">This link does not match the module in the slot.</span>
-                          ) : null}
-                        </li>
-                      );
-                    })}
-                </ul>
-              </article>
-              );
-            })}
-        </section>
-      ))}
+              </section>
+            );
+          })}
+        </div>
+        {openLog ? (
+          <LogPane
+            name={controllerName(snapshot, openLog.prefix)}
+            prefix={openLog.prefix}
+            slot={openLog.slot}
+            messages={logMessages}
+            objects={objects}
+            onClose={() => onCloseLog?.()}
+          />
+        ) : null}
+      </div>
+      {adding && onAddController ? (
+        <AddControllerDialog
+          error={addError}
+          onCancel={() => {
+            setAdding(false);
+            setAddError("");
+          }}
+          onSubmit={(name, prefix) => {
+            const local = addControllerError(name, prefix, snapshot.prefixes);
+            if (local !== "") {
+              setAddError(local);
+              return;
+            }
+            void Promise.resolve(onAddController(name.trim(), prefix.trim())).then((message) => {
+              if (message === "") {
+                setAdding(false);
+                setAddError("");
+                return;
+              }
+              setAddError(message);
+            });
+          }}
+        />
+      ) : null}
       {confirming !== null && onDeletePrefix
         ? placeConfirm(
             <DeleteConfirm
@@ -197,6 +282,92 @@ export function StatusPage(props: {
           )
         : null}
     </main>
+  );
+}
+
+
+/**
+ * Lightbox that collects a display name and an MQTT prefix.
+ *
+ * @param props - The current error and the two actions.
+ * @param props.error - Why the last attempt was refused, or an empty string.
+ * @param props.onCancel - Closes the lightbox without adding.
+ * @param props.onSubmit - Called with the typed name and prefix.
+ * @returns The dialog.
+ */
+export function AddControllerDialog(props: {
+  error: string;
+  onCancel: () => void;
+  onSubmit: (name: string, prefix: string) => void;
+}) {
+  return (
+    <div className="lightbox" onClick={() => props.onCancel()}>
+      <form
+        className="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="add-controller-title"
+        onClick={(event) => event.stopPropagation()}
+        onSubmit={(event) => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          props.onSubmit(String(data.get("name") ?? ""), String(data.get("prefix") ?? ""));
+        }}
+      >
+        <h2 id="add-controller-title">Add controller</h2>
+        <p className="meta">The name is what you see. The prefix is the start of this controller's topics.</p>
+        <label>
+          Name
+          <input name="name" placeholder="Glasshouse" />
+        </label>
+        <label>
+          MQTT prefix
+          <input name="prefix" placeholder="glass" spellCheck={false} autoCapitalize="off" />
+        </label>
+        {props.error ? <p className="notice">{props.error}</p> : null}
+        <div className="actions">
+          <button type="button" className="ghost" onClick={() => props.onCancel()}>
+            Cancel
+          </button>
+          <button type="submit" className="primary">
+            Add
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+
+/**
+ * Address and cutoff warnings for one slot, in a single note.
+ *
+ * @param props - Which warnings apply.
+ * @param props.addressWarning - The reported address is not the one for this bay.
+ * @param props.cutoff - The output count is unconfirmed, so the slot cannot be commanded.
+ * @returns The note, or null when the slot has neither warning.
+ */
+function SlotNotices(props: { addressWarning: boolean; cutoff: boolean }) {
+  const lines: string[] = [];
+  if (props.addressWarning) {
+    lines.push("Address does not match this slot.");
+  }
+  if (props.cutoff) {
+    lines.push(
+      "This slot cannot be commanded yet. Its output count is not confirmed, so the 15-minute cutoff is not protecting it.",
+    );
+  }
+  if (lines.length === 0) {
+    return null;
+  }
+  return (
+    <div className="notices">
+      {lines.map((line) => (
+        <p key={line} className="warn">
+          {line}
+        </p>
+      ))}
+    </div>
   );
 }
 
@@ -216,10 +387,7 @@ export function DeleteConfirm(props: {
   onConfirm: () => void;
 }) {
   return (
-    <div
-      className="confirm-veil"
-      onClick={() => props.onCancel()}
-    >
+    <div className="confirm-veil" onClick={() => props.onCancel()}>
       <div
         className="confirm-card"
         role="dialog"
@@ -239,6 +407,217 @@ export function DeleteConfirm(props: {
         </div>
       </div>
     </div>
+  );
+}
+
+
+/**
+ * One installed module. The kind is the title. The log sits at the top right.
+ *
+ * @param props - The slot, its channels, and whether its log is open.
+ * @returns The card.
+ */
+function ModuleCard(props: {
+  snapshot: WatchSnapshot;
+  slot: SlotView;
+  selected: boolean;
+  canEdit: boolean;
+  objects: SceneObject[];
+  bindings: BindingItem[];
+  onBind?: (items: BindingItem[]) => void;
+  onLog: () => void;
+}) {
+  const { snapshot, slot, selected, canEdit, objects, bindings, onBind, onLog } = props;
+  const cutoff = snapshot.cutoff_unprotected.some(
+    (item) => item.prefix === slot.prefix && item.slot === slot.slot,
+  );
+  const sensor = slot.state === "online" && slot.kind === "Sensor";
+  const channels = snapshot.reported.filter(
+    (channel) => channel.prefix === slot.prefix && channel.slot === slot.slot,
+  );
+  const conflicts = channels.filter((channel) => bindingConflict(slot, bindings, channel));
+  return (
+    <article className={selected ? "slot on" : "slot"}>
+      <div className="slot-top">
+        <div>
+          <p className="eyebrow">
+            Slot {slot.slot}
+            {slot.address ? ` · ${slot.address}` : ""}
+          </p>
+          <h3 className="kind">{moduleTitle(slot)}</h3>
+        </div>
+      </div>
+      <LogButton prefix={slot.prefix} slot={slot.slot} pressed={selected} onClick={onLog} />
+      {slotShowsStale(slot) ? <p className="stale">stale</p> : null}
+      <SlotNotices addressWarning={slot.address_warning} cutoff={cutoff} />
+      {channels.length > 0 ? (
+        <table>
+          <thead>
+            <tr>
+              <th>Channel</th>
+              <th>Reported</th>
+              {sensor ? null : <th>Wanted</th>}
+              {canEdit ? <th>Link</th> : null}
+            </tr>
+          </thead>
+          <tbody>
+            {channels.map((channel) => {
+              const wanted =
+                channel.kind === "sensor"
+                  ? undefined
+                  : desiredFor(snapshot.desired, slot.prefix, slot.slot, channel.kind, channel.channel);
+              return (
+                <tr key={`${channel.kind}-${channel.channel ?? "pump"}`}>
+                  <td>
+                    {channelTitle(channel)}
+                    {channelShowsStale(channel) ? <span className="stale">stale</span> : null}
+                  </td>
+                  <td className="payload">{channel.payload}</td>
+                  {sensor ? null : <td className="meta">{wantedText(wanted)}</td>}
+                  {canEdit ? (
+                    <td>
+                      {linkControl(canEdit, onBind, objects, bindings, {
+                        prefix: slot.prefix,
+                        slot: slot.slot,
+                        channel: channel.channel,
+                        kind: channel.kind,
+                      }, false)}
+                    </td>
+                  ) : null}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ) : null}
+      {conflicts.map((channel) => (
+        <p key={`${channel.kind}-${channel.channel ?? "pump"}`} className="warn">
+          This link does not match the module in the slot.
+        </p>
+      ))}
+    </article>
+  );
+}
+
+
+/**
+ * The right-hand message pane for one bay.
+ *
+ * @param props - The bay and its messages, newest first.
+ * @returns The pane.
+ */
+function LogPane(props: {
+  name: string;
+  prefix: string;
+  slot: number;
+  messages: MqttLogLine[];
+  objects: SceneObject[];
+  onClose: () => void;
+}) {
+  return (
+    <section className="log-pane" aria-label="MQTT log">
+      <div className="log-head">
+        <div>
+          <h3>
+            {props.name} · Slot {props.slot}
+          </h3>
+          <p className="meta">{props.prefix} · newest first.</p>
+        </div>
+        <button type="button" className="log-btn" aria-label="Close log" onClick={props.onClose}>
+          <CloseIcon />
+        </button>
+      </div>
+      <div className="rows">
+        {props.messages.length === 0 ? <p className="meta">No messages.</p> : null}
+        {props.messages.map((message, index) => {
+          const note = objectNote(message.object_id, props.objects);
+          return (
+            <div key={`${message.received_at}-${message.topic}-${index}`} className="msg">
+              <span>{logClock.format(new Date(message.received_at))}</span>
+              <span className={message.direction === "out" ? "dir out" : "dir"}>{message.direction}</span>
+              <span className="body">
+                <span className="topic">{message.topic} </span>
+                <b>{message.payload}</b>
+              </span>
+              {note ? <span className="extra">{note}</span> : null}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+
+/**
+ * The display name, which can be edited, and the MQTT prefix under it.
+ *
+ * @param props - The current name and the edit callbacks.
+ * @returns The title block.
+ */
+function ControllerTitle(props: {
+  name: string;
+  prefix: string;
+  editing: boolean;
+  canRename: boolean;
+  onEdit: () => void;
+  onCommit: (raw: string) => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div>
+      {props.editing ? (
+        <input
+          className="name-field"
+          aria-label="Controller name"
+          defaultValue={props.name}
+          autoFocus
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.currentTarget.dataset.skip = "1";
+              props.onCancel();
+            }
+            if (event.key === "Enter") {
+              event.currentTarget.blur();
+            }
+          }}
+          onBlur={(event) => {
+            if (event.currentTarget.dataset.skip === "1") {
+              return;
+            }
+            props.onCommit(event.currentTarget.value);
+          }}
+        />
+      ) : props.canRename ? (
+        <button type="button" className="name-btn" aria-label={`Rename ${props.name}`} onClick={props.onEdit}>
+          {props.name}
+        </button>
+      ) : (
+        <h2>{props.name}</h2>
+      )}
+      <p className="prefix">{props.prefix}</p>
+    </div>
+  );
+}
+
+
+/**
+ * The log icon for one bay.
+ *
+ * @param props - Which bay, and whether its pane is open.
+ * @returns The button.
+ */
+function LogButton(props: { prefix: string; slot: number; pressed: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className="log-btn"
+      aria-label={`Log for ${props.prefix} slot ${props.slot}`}
+      aria-pressed={props.pressed}
+      onClick={props.onClick}
+    >
+      <LogIcon />
+    </button>
   );
 }
 
@@ -276,28 +655,29 @@ const MODULE_WORD: Record<"sensor" | "solenoid" | "pump", string> = {
 /**
  * Dropdown that links one discovered channel, or a prefix, to a yard object.
  *
- * @param authenticated - Whether the operator may edit.
+ * @param canEdit - Whether the operator may edit.
  * @param onBind - Saves the whole binding set.
  * @param objects - Yard objects.
  * @param bindings - Current rows.
  * @param target - Hardware this dropdown refers to. A pump uses channel 1.
+ * @param labelled - When true, the word Link is shown beside the dropdown.
  * @returns The dropdown, or null when signed out.
  */
 function linkControl(
-  authenticated: boolean,
+  canEdit: boolean,
   onBind: ((items: BindingItem[]) => void) | undefined,
   objects: SceneObject[],
   bindings: BindingItem[],
   target: Pick<BindingItem, "prefix" | "slot" | "channel" | "kind">,
+  labelled: boolean,
 ): ReactNode {
-  if (!authenticated || onBind === undefined) {
+  if (!canEdit || onBind === undefined) {
     return null;
   }
   if (target.kind !== "controller" && target.kind !== "pump" && target.channel === null) {
     return null;
   }
-  const hardware =
-    target.kind === "pump" ? { ...target, channel: 1 } : target;
+  const hardware = target.kind === "pump" ? { ...target, channel: 1 } : target;
   const choices = objects.filter((object) => object.type === OBJECT_TYPE[hardware.kind]);
   const current = linkedObject(bindings, hardware);
   const label =
@@ -306,7 +686,7 @@ function linkControl(
       : `Link ${hardware.kind} ${hardware.channel ?? ""}`.trim();
   return (
     <label className="link">
-      Link
+      {labelled ? "Link" : null}
       <select
         aria-label={label}
         value={current}
@@ -373,31 +753,147 @@ function linkedObject(
 
 
 /**
- * Register another controller prefix.
+ * Display name for a prefix. An older snapshot uses the prefix itself.
  *
- * @param props - Submit handler.
- * @param props.onAddPrefix - Called with the typed prefix.
- * @returns The small form.
+ * @param snapshot - Live document.
+ * @param prefix - Controller topic prefix.
+ * @returns The display name.
  */
-function PrefixForm(props: { onAddPrefix: (prefix: string) => void }) {
+function controllerName(snapshot: WatchSnapshot, prefix: string): string {
+  const found = snapshot.controllers?.find((item) => item.prefix === prefix);
+  return found?.name || prefix;
+}
+
+
+/**
+ * Title of an installed module. Online drops the word Online.
+ *
+ * @param slot - One slot from the snapshot.
+ * @returns The kind, or the state label.
+ */
+function moduleTitle(slot: SlotView): string {
+  if (slot.state === "online") {
+    return slot.kind ?? "Online";
+  }
+  return slotLabel(slot);
+}
+
+
+/**
+ * Whether this bay sits in the empty pane.
+ *
+ * @param slot - One slot from the snapshot.
+ * @returns True for empty and unseen.
+ */
+function isSpare(slot: SlotView): boolean {
+  return slot.state === "empty" || slot.state === "unseen";
+}
+
+
+/**
+ * Slots in bay order.
+ *
+ * @param slots - Slots for one controller.
+ * @returns The same slots, lowest number first.
+ */
+function bySlot(slots: SlotView[]): SlotView[] {
+  return [...slots].sort((left, right) => left.slot - right.slot);
+}
+
+
+/**
+ * Whether the open pane is this bay.
+ *
+ * @param open - The bay whose log is open.
+ * @param prefix - Controller topic prefix.
+ * @param slot - Bay number.
+ * @returns True when they are the same bay.
+ */
+function logIs(open: { prefix: string; slot: number } | null, prefix: string, slot: number): boolean {
+  return open !== null && open.prefix === prefix && open.slot === slot;
+}
+
+
+/**
+ * Open this bay's log, or close it when it is already open.
+ *
+ * @param open - The bay whose log is open.
+ * @param prefix - Controller topic prefix.
+ * @param slot - Bay number.
+ * @param onOpen - Opens a bay.
+ * @param onClose - Closes the pane.
+ */
+function toggleLog(
+  open: { prefix: string; slot: number } | null,
+  prefix: string,
+  slot: number,
+  onOpen: ((prefix: string, slot: number) => void) | undefined,
+  onClose: (() => void) | undefined,
+): void {
+  if (logIs(open, prefix, slot)) {
+    onClose?.();
+    return;
+  }
+  onOpen?.(prefix, slot);
+}
+
+
+/**
+ * Wanted text for a pump or solenoid channel.
+ *
+ * @param wanted - Stored desired bit, when one exists.
+ * @returns `wanted on, held`, or an empty string.
+ */
+function wantedText(wanted: { on: boolean; manual_hold: boolean } | undefined): string {
+  if (wanted === undefined) {
+    return "";
+  }
+  return `wanted ${wanted.on ? "on" : "off"}${wanted.manual_hold ? ", held" : ""}`;
+}
+
+
+/**
+ * Yard object named on a log line.
+ *
+ * @param objectId - Object stored with the message, or null.
+ * @param objects - Current yard objects.
+ * @returns The object's name, or an empty string.
+ */
+function objectNote(objectId: string | null, objects: SceneObject[]): string {
+  if (objectId === null || objectId === "") {
+    return "";
+  }
+  return objects.find((object) => object.id === objectId)?.name ?? "";
+}
+
+
+/** Plus mark for the add button. @returns The icon. */
+function PlusIcon() {
   return (
-    <form
-      className="prefix-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const data = new FormData(event.currentTarget);
-        const prefix = String(data.get("prefix") ?? "").trim();
-        if (prefix !== "") {
-          props.onAddPrefix(prefix);
-        }
-        event.currentTarget.reset();
-      }}
-    >
-      <label>
-        Add controller
-        <input name="prefix" placeholder="shed" />
-      </label>
-      <button type="submit">Add</button>
-    </form>
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M8 3.2v9.6M3.2 8h9.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+
+/** Document mark for the log button. @returns The icon. */
+function LogIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M4.2 2.4h5.1L12.6 5.6V13.6H4.2V2.4Z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+      <path d="M9.1 2.6V5.6h3.2" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+      <path d="M6.1 8.2h4.4M6.1 10.6h4.4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+
+/** Close mark for the log pane. @returns The icon. */
+function CloseIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+      <path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
   );
 }

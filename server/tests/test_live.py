@@ -109,14 +109,31 @@ def test_online_pump_drops_channels_from_the_previous_module() -> None:
     ]
 
 
-def test_empty_slot_keeps_the_last_channels() -> None:
-    """Pulling a module does not erase the last report. The next module does."""
+def test_empty_slot_drops_its_channels_and_rejects_a_later_one() -> None:
+    """Empty clears the bay. A later channel is not put back on it."""
     live = LiveState(("watering",))
     live.apply("watering/slot/1/solenoid/1", "on", _T0)
+    live.apply("watering/slot/1/sensor/2", "connected 6275", _T0)
+    live.apply("watering/slot/2/sensor/1", "connected 10", _T0)
     live.apply("watering/slot/1", "Empty", _T0)
-    assert live.snapshot(_T0, mqtt_connected=True)["reported"][0]["payload"] == "on"
+    reported = live.snapshot(_T0, mqtt_connected=True)["reported"]
+    assert [(row["slot"], row["kind"]) for row in reported] == [(2, "sensor")]
+    assert live.apply("watering/slot/1/pump", "off", _T0) is False
+    assert [(row["slot"], row["kind"]) for row in live.snapshot(_T0, mqtt_connected=True)["reported"]] == [
+        (2, "sensor")
+    ]
     live.apply("watering/slot/1", "Online Sensor addr=0x10", _T0)
-    assert live.snapshot(_T0, mqtt_connected=True)["reported"] == []
+    assert live.apply("watering/slot/1/sensor/1", "disconnected", _T0) is True
+
+
+def test_fault_still_keeps_the_last_channels() -> None:
+    """A fault is not an empty bay, so the last report stays."""
+    live = LiveState(("watering",))
+    live.apply("watering/slot/1/pump", "fault", _T0)
+    live.apply("watering/slot/1", "Fault Nack", _T0)
+    reported = live.snapshot(_T0, mqtt_connected=True)["reported"]
+    assert reported[0]["payload"] == "fault"
+    assert live.snapshot(_T0, mqtt_connected=True)["slots"][0]["state"] == "fault"
 
 
 def test_subscription_topics_are_per_prefix_and_never_hash() -> None:

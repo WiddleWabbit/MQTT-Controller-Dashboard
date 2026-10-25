@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { DeleteConfirm, StatusPage } from "./StatusPage";
+import { AddControllerDialog, DeleteConfirm, StatusPage } from "./StatusPage";
 import type { WatchSnapshot } from "./live/types";
 
 const pump = (payload: string): WatchSnapshot => ({
@@ -79,11 +79,14 @@ const snapshot: WatchSnapshot = {
 describe("StatusPage", () => {
   it("shows the stale badge on a channel and not on the slot", () => {
     const html = renderToStaticMarkup(<StatusPage snapshot={snapshot} />);
-    expect(html).toContain("Broker disconnected");
-    expect(html).toContain("Online Pump");
+    expect(html).toContain("Controllers");
+    expect(html).not.toContain("Broker");
+    expect(html).toContain(">Pump<");
     expect(html).toContain("connected 2500");
+    expect(html).toContain('aria-label="Log for watering slot 1"');
     expect(html.match(/class="stale"/g)).toHaveLength(1);
-    expect(html).not.toContain("<button");
+    expect(html).not.toContain(">On<");
+    expect(html).not.toContain(">Off<");
   });
 
   it("does not put On, Off, Reset, or Return to schedule on the list", () => {
@@ -114,6 +117,25 @@ describe("StatusPage", () => {
     expect(heldHtml).toContain(", held");
     expect(heldHtml).not.toContain("Return to schedule");
     expect(renderToStaticMarkup(<StatusPage snapshot={held} />)).not.toContain("Return to schedule");
+  });
+
+  it("puts the address and cutoff warnings in one note", () => {
+    const warned: WatchSnapshot = {
+      ...snapshot,
+      slots: [{ ...snapshot.slots[0], address_warning: true }],
+      cutoff_unprotected: [{ prefix: "watering", slot: 1 }],
+    };
+    const html = renderToStaticMarkup(<StatusPage snapshot={warned} />);
+    expect(html.match(/class="notices"/g)).toHaveLength(1);
+    const note = html.slice(html.indexOf('class="notices"'), html.indexOf("</article>"));
+    expect(note).toContain("Address does not match this slot.");
+    expect(note).toContain("cannot be commanded yet");
+    expect(note).toContain('class="warn"');
+  });
+
+  it("omits the note when the slot has no warning", () => {
+    const html = renderToStaticMarkup(<StatusPage snapshot={snapshot} />);
+    expect(html).not.toContain('class="notices"');
   });
 
   it("keeps the cutoff warning and still hides command buttons", () => {
@@ -159,6 +181,10 @@ describe("StatusPage", () => {
     expect(html).toContain('aria-label="Delete watering"');
     expect(html).toContain('aria-label="Delete shed"');
     expect(html.match(/>Delete</g)).toHaveLength(2);
+    expect(html).toContain(">01<");
+    expect(html).toContain(">02<");
+    expect(html).toContain("#2f5bff");
+    expect(html).toContain("#0f766e");
     expect(html).not.toContain('role="dialog"');
   });
 
@@ -167,7 +193,133 @@ describe("StatusPage", () => {
       <StatusPage snapshot={snapshot} onDeletePrefix={() => undefined} />,
     );
     expect(html).not.toContain("Delete");
-    expect(html).not.toContain("<button");
+    expect(html).not.toContain('aria-label="Add controller"');
+    expect(html).not.toContain("Rename");
+    expect(html).toContain('aria-label="Log for watering slot 1"');
+  });
+
+  it("hides Wanted on a sensor and keeps it on a pump", () => {
+    const sensor: WatchSnapshot = {
+      ...snapshot,
+      slots: [{ ...snapshot.slots[0], kind: "Sensor" }],
+      reported: [snapshot.reported[1]],
+    };
+    const sensorHtml = renderToStaticMarkup(<StatusPage snapshot={sensor} />);
+    expect(sensorHtml).not.toContain("Wanted");
+    expect(sensorHtml).not.toContain("wanted");
+    const pumpHtml = renderToStaticMarkup(<StatusPage snapshot={pump("off")} />);
+    expect(pumpHtml).toContain("Wanted");
+  });
+
+  it("puts empty and unseen bays under the installed modules", () => {
+    const mixed: WatchSnapshot = {
+      ...snapshot,
+      slots: [
+        { ...snapshot.slots[0], slot: 1, state: "empty", kind: null, address: null },
+        { ...snapshot.slots[0], slot: 2 },
+        { ...snapshot.slots[0], slot: 3, state: "unseen", kind: null, address: null },
+        { ...snapshot.slots[0], slot: 4, state: "fault", kind: null, address: null, reason: "Nack" },
+      ],
+      reported: snapshot.reported.map((channel) => ({ ...channel, slot: 2 })),
+    };
+    const html = renderToStaticMarkup(<StatusPage snapshot={mixed} />);
+    const modules = html.indexOf('class="group modules"');
+    const pane = html.indexOf('class="group bay-pane"');
+    expect(modules).toBeGreaterThan(-1);
+    expect(pane).toBeGreaterThan(modules);
+    const bays = html.slice(pane);
+    expect(bays).toContain("Slot 1");
+    expect(bays).toContain("Empty");
+    expect(bays).toContain("Slot 3");
+    expect(bays).toContain("Unseen");
+    expect(bays).not.toContain("Slot 2");
+    expect(html.slice(modules, pane)).toContain("Slot 4");
+  });
+
+  it("opens the slot log in the side pane", () => {
+    const named: WatchSnapshot = {
+      ...snapshot,
+      controllers: [{ prefix: "watering", name: "House" }],
+    };
+    const html = renderToStaticMarkup(
+      <StatusPage
+        snapshot={named}
+        openLog={{ prefix: "watering", slot: 1 }}
+        logMessages={[
+          {
+            received_at: Date.UTC(2026, 9, 12, 6, 5),
+            direction: "out",
+            topic: "watering/pump",
+            payload: "1 off",
+            object_id: "pump-house",
+          },
+          {
+            received_at: Date.UTC(2026, 9, 12, 6, 0),
+            direction: "in",
+            topic: "watering/slot/1/pump",
+            payload: "off",
+            object_id: null,
+          },
+        ]}
+        objects={[
+          {
+            id: "pump-house",
+            type: "pump",
+            name: "House pump",
+            position: { x: 0, y: 0, z: 0 },
+            size: { x: 1, y: 1, z: 1 },
+            facing: 0,
+            colour: "slate",
+          },
+        ]}
+      />,
+    );
+    expect(html).toContain('class="split open"');
+    expect(html).toContain("House · Slot 1");
+    expect(html).toContain("watering · newest first.");
+    expect(html).toContain("watering/pump");
+    expect(html).toContain(">1 off<");
+    expect(html).toContain('class="dir out"');
+    expect(html).toContain('class="dir"');
+    expect(html).toContain("House pump");
+    expect(html.indexOf("watering/pump")).toBeLessThan(html.indexOf("watering/slot/1/pump"));
+    expect(html).toContain('aria-label="Close log"');
+    expect(html).toContain('aria-pressed="true"');
+  });
+
+  it("shows the display name and the add button when signed in", () => {
+    const named: WatchSnapshot = {
+      ...snapshot,
+      controllers: [{ prefix: "watering", name: "House" }],
+    };
+    const html = renderToStaticMarkup(
+      <StatusPage
+        snapshot={named}
+        authenticated={true}
+        onAddController={() => ""}
+        onRename={() => undefined}
+        onDeletePrefix={() => undefined}
+      />,
+    );
+    expect(html).toContain('aria-label="Add controller"');
+    expect(html).toContain('aria-label="Rename House"');
+    expect(html).toContain('class="prefix"');
+    expect(html).toContain(">watering<");
+    expect(html).not.toContain('role="dialog"');
+  });
+});
+
+describe("AddControllerDialog", () => {
+  it("asks for a name and a prefix, and shows the refusal", () => {
+    const html = renderToStaticMarkup(
+      <AddControllerDialog error="Enter a name." onCancel={() => undefined} onSubmit={() => undefined} />,
+    );
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain("Add controller");
+    expect(html).toContain("MQTT prefix");
+    expect(html).toContain("Enter a name.");
+    expect(html).toContain(">Cancel<");
+    expect(html).toContain(">Add<");
   });
 });
 

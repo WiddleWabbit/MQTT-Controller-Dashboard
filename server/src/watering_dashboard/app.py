@@ -27,6 +27,7 @@ from watering_dashboard.domain.yard import YardLayout
 from watering_dashboard.command_service import CommandOutcome
 from watering_dashboard.domain.desired import ChannelId, DesiredState
 from watering_dashboard.domain.live import LiveState, online_channel_kind
+from watering_dashboard.domain.mqtt_log import object_for_message, outbound_command
 from watering_dashboard.domain.advisors import AlwaysAllow, NoSun
 from watering_dashboard.domain.history import DELETE_BATCH, RETENTION
 from watering_dashboard.domain.schedule import Site, active_ids, idle_runtime, persisted_key
@@ -106,23 +107,52 @@ class RecordingPublisher:
 
 
 class _PublisherGate:
-    """Forwards publishes to the recorder or the MQTT thread."""
+    """Forwards publishes, then stores each one in the MQTT log."""
 
-    def __init__(self, inner: RecordingPublisher) -> None:
+    def __init__(
+        self,
+        inner: RecordingPublisher,
+        repositories: dict[str, Repository | None],
+        yard: dict[str, object],
+        clock_now: Callable[[], datetime],
+    ) -> None:
         """Start forwarding to the recorder.
 
         Args:
             inner: Publisher used until the MQTT thread replaces it.
+            repositories: Holds the open repository once startup has run.
+            yard: In-memory bindings. The object id is taken from here.
+            clock_now: UTC clock for the log line.
         """
         self.inner: RecordingPublisher | object = inner
+        self._repositories = repositories
+        self._yard = yard
+        self._now = clock_now
 
     def submit(self, outbounds: list) -> None:
-        """Forward publishes.
+        """Forward publishes, then record each command.
 
         Args:
             outbounds: Command messages.
         """
         self.inner.submit(outbounds)  # type: ignore[attr-defined]
+        repository = self._repositories.get("repo")
+        if repository is None:
+            return
+        stored = self._yard.get("items")
+        bindings = stored if isinstance(stored, list) else []
+        when = self._now()
+        for item in outbounds:
+            topic = getattr(item, "topic", None)
+            payload = getattr(item, "payload", None)
+            if not isinstance(topic, str) or not isinstance(payload, str):
+                continue
+            parsed = outbound_command(topic, payload)
+            if parsed is None:
+                continue
+            prefix, slot, kind = parsed
+            object_id = object_for_message(bindings, prefix, slot, kind, None)
+            repository.append_mqtt_log(prefix, slot, "out", topic, payload, object_id, when)
 
     def subscribe_prefix(self, prefix: str) -> None:
         """Forward a subscribe.
@@ -194,7 +224,6 @@ def create_app(
     hub = SnapshotHub()
     connection = _Connection()
     recorder = RecordingPublisher()
-    publisher = _PublisherGate(recorder)
     cadence = _Cadence()
     inventory_asked: dict[tuple[str, int], datetime] = {}
     password_hasher = hasher if hasher is not None else ArgonHasher()
@@ -202,6 +231,8 @@ def create_app(
     loop_box: dict[str, asyncio.AbstractEventLoop] = {}
     repo_box: dict[str, Repository | None] = {"repo": None}
     yard_box: dict[str, object] = {"layout": None, "revision": 0, "items": []}
+    names_box: dict[str, list[tuple[str, str]]] = {"rows": []}
+    publisher = _PublisherGate(recorder, repo_box, yard_box, now)
     plan_box: dict[str, object] = {
         "schedules": [],
         "runtime": {},
@@ -223,6 +254,17 @@ def create_app(
         yard_box["revision"] = revision
         yard_box["items"] = items
 
+    def refresh_names() -> None:
+        """Copy controller display names out of SQLite.
+
+        The live document reads this list. A sync read does not touch
+        the connection.
+        """
+        repository = repo_box.get("repo")
+        if repository is None:
+            return
+        names_box["rows"] = repository.controller_records()
+
     def document() -> dict:
         """Build the current live document.
 
@@ -237,7 +279,7 @@ def create_app(
         site = plan_box.get("site")
         latitude = site.latitude if isinstance(site, Site) else None
         longitude = site.longitude if isinstance(site, Site) else None
-        return compose_snapshot(
+        document_body = compose_snapshot(
             cache,
             desired,
             discovery,
@@ -249,6 +291,12 @@ def create_app(
             latitude,
             longitude,
         )
+        by_name = {prefix: label for prefix, label in names_box["rows"]}
+        document_body["controllers"] = [
+            {"prefix": prefix, "name": by_name.get(prefix, prefix)}
+            for prefix in document_body["prefixes"]
+        ]
+        return document_body
 
     app = build_api(cache, now, connection.get, hub, document)
 
@@ -476,8 +524,15 @@ def create_app(
             changed = cache.apply(topic, payload, when)
             discovery.observe(topic, payload, when, retained=retained)
             repository = repo_box.get("repo")
+            released = False
             if repository is not None:
-                _persist_status(repository, cache, desired, topic, payload, when)
+                stored_items = yard_box.get("items")
+                bindings = stored_items if isinstance(stored_items, list) else []
+                released = _persist_status(
+                    repository, cache, desired, topic, payload, when, bindings
+                )
+            if released:
+                refresh_yard()
             if changed:
                 advance(when)
                 hub.notify()
@@ -524,6 +579,7 @@ def create_app(
         accounts.arm_setup()
         repo_box["repo"] = repository
         refresh_yard()
+        refresh_names()
         plan_box["schedules"] = repository.list_schedules()
         plan_box["runtime"] = repository.load_runtime()
         plan_box["site"] = repository.load_site()
@@ -544,6 +600,7 @@ def create_app(
             config.cookie_secure,
             hub.notify,
             reapply,
+            refresh_names,
         )
         from watering_dashboard.yard_routes import install_yard_routes
 
@@ -691,6 +748,7 @@ def _load_store(
             row.updated_at,
         )
     _reconcile_online_modules(repository, live, desired)
+    _reconcile_empty_slots(repository, live, desired)
 
 
 def _reconcile_online_modules(
@@ -711,6 +769,25 @@ def _reconcile_online_modules(
         repository.forget_other_module(prefix, slot, keep)
 
 
+def _reconcile_empty_slots(
+    repository: Repository,
+    live: LiveState,
+    desired: DesiredState,
+) -> None:
+    """Drop channels, desired bits, and yard links on slots stored as empty.
+
+    Args:
+        repository: Open repository.
+        live: Reported cache. Empty slots come from here.
+        desired: Desired bits for those slots are removed.
+    """
+    for prefix, slot in live.empty_slots():
+        live.drop_all_channels(prefix, slot)
+        desired.forget_slot(prefix, slot)
+        repository.forget_slot(prefix, slot)
+        repository.unlink_slot(prefix, slot)
+
+
 def _persist_status(
     repository: Repository,
     live: LiveState,
@@ -718,12 +795,17 @@ def _persist_status(
     topic: str,
     payload: str,
     received_at: datetime,
-) -> None:
+    bindings: list,
+) -> bool:
     """Write one accepted status message into the hardware cache.
 
     A slot that is online as one module deletes the other kinds' channel
-    rows and desired bits. A channel message for a kind the slot is not
-    is deleted instead of stored, so a retained replay cannot put it back.
+    rows and desired bits. An empty slot deletes every channel and desired
+    row for that slot, and unlinks yard objects that named it. A channel
+    message for a kind the slot is not, or any channel while the slot is
+    empty, is deleted instead of stored, so a retained replay cannot put
+    it back. History samples are left in place. The MQTT log keeps the
+    line, including a rejected channel payload and the empty report.
 
     Args:
         repository: Open repository.
@@ -732,13 +814,29 @@ def _persist_status(
         topic: Full MQTT topic.
         payload: Raw payload text.
         received_at: When the message was handled.
+        bindings: Yard links at this moment. A channel line stores the
+            object that was linked then.
+
+    Returns:
+        True when an empty slot removed at least one yard link.
     """
     prefix = matching_prefix(live.prefixes(), topic)
     if prefix is None:
-        return
+        return False
     device = parse_device_topic(prefix, topic)
     if device is None:
-        return
+        return False
+    channel_kind = device.kind if device.kind in ("sensor", "solenoid", "pump") else None
+    object_id = object_for_message(bindings, prefix, device.slot, channel_kind, device.channel)
+    repository.append_mqtt_log(
+        prefix,
+        device.slot,
+        "in",
+        topic,
+        payload.strip(),
+        object_id,
+        received_at,
+    )
     if device.kind == "slot":
         parsed = parse_slot_line(payload)
         repository.save_slot(
@@ -752,19 +850,24 @@ def _persist_status(
             received_at,
         )
         repository.remember_sample(prefix, device.slot, "slot", None, payload.strip(), received_at)
+        if parsed.state == "empty":
+            desired.forget_slot(prefix, device.slot)
+            repository.forget_slot(prefix, device.slot)
+            return repository.unlink_slot(prefix, device.slot) > 0
         keep = online_channel_kind(parsed.state, parsed.kind)
         if keep is not None:
             desired.forget_other_kinds(prefix, device.slot, keep)
             repository.forget_other_module(prefix, device.slot, keep)
-        return
+        return False
     text = _channel_text(device.kind, payload)
     if text is None:
-        return
+        return False
     if not live.keeps_channel(prefix, device.slot, device.kind):
         repository.delete_channel(prefix, device.slot, device.kind, device.channel)
-        return
+        return False
     repository.save_channel(prefix, device.slot, device.kind, device.channel, text, received_at)
     repository.remember_sample(prefix, device.slot, device.kind, device.channel, text, received_at)
+    return False
 
 
 def _channel_text(kind: str, payload: str) -> str | None:

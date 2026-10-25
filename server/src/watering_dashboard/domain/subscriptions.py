@@ -26,6 +26,25 @@ def valid_prefix(prefix: str) -> bool:
     return _PREFIX.fullmatch(prefix) is not None
 
 
+def controller_name(raw: str) -> str | None:
+    """Return a display name, or None when it cannot be stored.
+
+    Args:
+        raw: Typed name. Leading and trailing spaces are removed. A
+            newline is rejected. The prefix is not changed by a rename.
+
+    Returns:
+        The name, from 1 to 64 characters, or None when it is blank,
+        only spaces, longer than 64 characters, or contains a newline.
+    """
+    if "\n" in raw or "\r" in raw:
+        return None
+    text = raw.strip()
+    if text == "" or len(text) > 64:
+        return None
+    return text
+
+
 def matching_prefix(prefixes: Sequence[str], topic: str) -> str | None:
     """Find the registered prefix a topic belongs to.
 

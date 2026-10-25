@@ -246,6 +246,20 @@ class DesiredState:
             updated_at=updated_at,
         )
 
+    def forget_slot(self, prefix: str, slot: int) -> None:
+        """Remove every desired row for a slot that is empty.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+        """
+        self._solenoids = {
+            key: row
+            for key, row in self._solenoids.items()
+            if key[0] != prefix or key[1] != slot
+        }
+        self._pumps.pop((prefix, slot), None)
+
     def forget_other_kinds(self, prefix: str, slot: int, keep: str) -> None:
         """Remove desired rows for module kinds this slot is not.
 

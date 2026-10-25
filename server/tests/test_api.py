@@ -218,6 +218,122 @@ def test_restart_drops_channels_the_slot_no_longer_is(tmp_path: Path) -> None:
         assert live["desired"] == []
 
 
+def test_empty_slot_unlinks_and_drops_the_channels() -> None:
+    """Empty removes the bay's channels, desired bits, and yard links."""
+    app = _client_app()
+    with TestClient(app) as client:
+        _setup(client)
+        _feed(app, client, "watering/slot/1/sensor/1", "disconnected", _T0)
+        _feed(app, client, "watering/slot/1/sensor/2", "connected 6275", _T0)
+        _feed(app, client, "watering/slot/1/pump", "off", _T0)
+        _feed(app, client, "watering/slot/2/sensor/1", "connected 10", _T0)
+        assert client.put(
+            "/api/bindings",
+            json={
+                "revision": 1,
+                "items": [
+                    {
+                        "object_id": "tank-main",
+                        "prefix": "watering",
+                        "slot": 1,
+                        "channel": 2,
+                        "kind": "sensor",
+                    },
+                    {
+                        "object_id": "pump-house",
+                        "prefix": "watering",
+                        "slot": 1,
+                        "channel": 1,
+                        "kind": "pump",
+                    },
+                    {
+                        "object_id": "zone-garden",
+                        "prefix": "watering",
+                        "slot": 2,
+                        "channel": 1,
+                        "kind": "solenoid",
+                    },
+                    {
+                        "object_id": "controller-board",
+                        "prefix": "watering",
+                        "slot": None,
+                        "channel": None,
+                        "kind": "controller",
+                    },
+                ],
+            },
+        ).status_code == 204
+        _on_app_thread(
+            app,
+            lambda: app.state.desired.restore_pump("watering", 1, True, True, False, _T0),
+        )
+        _on_app_thread(
+            app,
+            lambda: app.state.desired.restore_pump("watering", 2, True, False, False, _T0),
+        )
+        app.state.publisher.outbounds.clear()
+        _feed(app, client, "watering/slot/1", "Empty", _T0)
+        live = client.get("/api/live").json()
+        assert [row for row in live["reported"] if row["slot"] == 1] == []
+        slot2 = [row for row in live["reported"] if row["slot"] == 2]
+        assert [(row["kind"], row["payload"]) for row in slot2] == [("sensor", "connected 10")]
+        assert [(row["slot"], row["kind"]) for row in live["desired"]] == [(2, "pump")]
+        bindings = client.get("/api/bindings").json()
+        assert bindings["revision"] == 3
+        assert [item["object_id"] for item in bindings["items"]] == [
+            "controller-board",
+            "zone-garden",
+        ]
+        assert app.state.publisher.outbounds == []
+        _feed(app, client, "watering/slot/1/pump", "on", _T0)
+        again = client.get("/api/live").json()["reported"]
+        assert [row for row in again if row["slot"] == 1] == []
+
+
+def test_restart_clears_a_stored_empty_slot(tmp_path: Path) -> None:
+    """A bay already stored as empty comes back with nothing on it."""
+    from watering_dashboard.domain.bindings import Binding
+    from watering_dashboard.persistence.database import connect
+    from watering_dashboard.persistence.repository import Repository
+
+    path = tmp_path / "dashboard.sqlite"
+    connection = connect(str(path))
+    repository = Repository(connection)
+    repository.migrate()
+    assert repository.add_controller("watering", _T0)
+    repository.save_slot("watering", 1, "empty", None, None, None, None, _T0)
+    repository.save_channel("watering", 1, "sensor", 1, "disconnected", _T0)
+    repository.save_channel("watering", 1, "pump", None, "off", _T0)
+    repository.save_pump("watering", 1, True, True, False, _T0)
+    repository.save_slot("watering", 2, "online", "Sensor", 0x11, None, None, _T0)
+    repository.save_channel("watering", 2, "sensor", 1, "connected 10", _T0)
+    revision, _items = repository.load_bindings()
+    assert repository.replace_bindings(
+        revision,
+        [
+            Binding("tank-main", "watering", 1, 1, "sensor"),
+            Binding("pump-house", "watering", 1, 1, "pump"),
+            Binding("zone-garden", "watering", 2, 1, "solenoid"),
+            Binding("controller-board", "watering", None, None, "controller"),
+        ],
+        [],
+        [],
+    )
+    connection.close()
+    app = create_app(_config(str(path)), start_mqtt=False)
+    with TestClient(app) as client:
+        live = client.get("/api/live").json()
+        assert [row for row in live["reported"] if row["slot"] == 1] == []
+        slot2 = [row for row in live["reported"] if row["slot"] == 2]
+        assert [(row["kind"], row["payload"]) for row in slot2] == [("sensor", "connected 10")]
+        assert live["desired"] == []
+        bindings = client.get("/api/bindings").json()
+        assert [item["object_id"] for item in bindings["items"]] == [
+            "controller-board",
+            "zone-garden",
+        ]
+
+
 def test_injected_message_is_on_the_websocket_snapshot() -> None:
     """A socket receives the cache after an injected status message."""
     app = create_app(_config(), start_mqtt=False)
@@ -555,6 +671,73 @@ def test_logged_in_page_can_register_a_prefix() -> None:
         names = [item["prefix"] for item in client.get("/api/controllers").json()["controllers"]]
         assert names == ["watering", "shed"]
         assert app.state.publisher.subscriptions == ["shed"]
+
+
+def test_controller_name_is_separate_from_the_prefix() -> None:
+    """The live document carries the display name. Rename leaves the prefix."""
+    app = _client_app()
+    with TestClient(app) as client:
+        _setup(client)
+        seeded = client.get("/api/live").json()["controllers"]
+        assert seeded == [{"prefix": "watering", "name": "watering"}]
+        assert client.post("/api/controllers", json={"prefix": "shed", "name": "Shed"}).status_code == 204
+        assert client.post("/api/controllers", json={"prefix": "glass", "name": "  "}).status_code == 400
+        client.cookies.clear()
+        assert client.patch("/api/controllers/watering", json={"name": "House"}).status_code == 401
+        assert client.post("/api/login", json={"password": "correct-horse"}).status_code == 204
+        assert client.patch("/api/controllers/watering", json={"name": " House "}).status_code == 204
+        assert client.patch("/api/controllers/watering", json={"name": "a\nb"}).status_code == 400
+        assert client.patch("/api/controllers/missing", json={"name": "Nope"}).status_code == 404
+        listed = client.get("/api/live").json()["controllers"]
+        assert listed == [
+            {"prefix": "watering", "name": "House"},
+            {"prefix": "shed", "name": "Shed"},
+        ]
+        shed = next(item for item in client.get("/api/controllers").json()["controllers"] if item["prefix"] == "shed")
+        assert shed["name"] == "Shed"
+
+
+def test_slot_log_records_inbound_and_outbound() -> None:
+    """A bay log keeps status lines, rejected text, and the command that followed."""
+    app = _client_app()
+    with TestClient(app) as client:
+        assert client.get("/api/controllers/watering/slots/1/log").status_code == 200
+        assert client.get("/api/controllers/watering/slots/9/log").status_code == 400
+        assert client.get("/api/controllers/missing/slots/1/log").status_code == 404
+        _setup(client)
+        recent = datetime.now(timezone.utc) - timedelta(minutes=5)
+        _feed(app, client, "watering/slot/2", "Online Pump addr=0x11", recent)
+        _feed(app, client, "watering/slot/2/pump", "off", recent)
+        _feed(app, client, "watering/slot/1/sensor/1", "nope", recent)
+        assert client.put(
+            "/api/bindings",
+            json={
+                "revision": 1,
+                "items": [
+                    {
+                        "object_id": "pump-house",
+                        "prefix": "watering",
+                        "slot": 2,
+                        "channel": 1,
+                        "kind": "pump",
+                    }
+                ],
+            },
+        ).status_code == 204
+        _feed(app, client, "watering/slot/2/pump", "off", recent + timedelta(seconds=1))
+        assert client.post("/api/pumps/watering:2/command", json={"state": "on"}).status_code == 204
+        reported = client.get("/api/live").json()["reported"]
+        assert all(row["payload"] != "nope" for row in reported)
+        slot2 = client.get("/api/controllers/watering/slots/2/log").json()["messages"]
+        outbound = next(row for row in slot2 if row["direction"] == "out")
+        assert outbound["topic"] == "watering/pump"
+        assert outbound["payload"] == "2 on"
+        assert outbound["object_id"] == "pump-house"
+        inbound = [row for row in slot2 if row["direction"] == "in" and row["topic"] == "watering/slot/2/pump"]
+        assert [row["object_id"] for row in inbound] == ["pump-house", None]
+        slot1 = client.get("/api/controllers/watering/slots/1/log").json()["messages"]
+        assert slot1[0]["payload"] == "nope"
+        assert slot1[0]["direction"] == "in"
 
 
 def test_sqlite_reopen_keeps_desired(tmp_path: Path) -> None:

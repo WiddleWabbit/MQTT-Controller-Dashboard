@@ -6,7 +6,7 @@ The served routes are setup, login, logout, session, health, live, bootstrap, la
 
 Field names below are what the UI sends. The schedule table stores `days_mask`. The wire format is `days`, an array of integers, Monday = 0 through Sunday = 6. `Date.getDay()` is Sunday = 0 and must not be sent raw. The UI converts.
 
-Unauthenticated reads: `GET /api/bootstrap`, `GET /api/layout`, `GET /api/bindings`, `GET /api/live`, `GET /api/history`, `GET /api/schedules`, `GET /api/site`, `GET /api/controllers`, `GET /api/session`, `GET /api/health`, and `GET /api/ws` (upgrade).
+Unauthenticated reads: `GET /api/bootstrap`, `GET /api/layout`, `GET /api/bindings`, `GET /api/live`, `GET /api/history`, `GET /api/schedules`, `GET /api/site`, `GET /api/controllers`, `GET /api/controllers/{prefix}/slots/{slot}/log`, `GET /api/session`, `GET /api/health`, and `GET /api/ws` (upgrade).
 
 Authenticated writes: everything that mutates, including pump reset and immediate sensor read.
 
@@ -22,9 +22,11 @@ Authenticated writes: everything that mutates, including pump reset and immediat
 | `PUT /api/layout` | yes | Body includes `revision`. Optional `north` as above. Any other heading is 400 `bad_body`. 409 with the current document on conflict. 409 `schedule_ref` if a delete is still referenced. |
 | `GET /api/bindings` | no | Binding rows plus the single `binding_set.revision`. |
 | `PUT /api/bindings` | yes | Body includes that integer. 409 `binding_revision_conflict` returns the current integer and the current rows. |
-| `GET /api/controllers` | no | Registered prefixes plus discovered slots and channels. |
-| `POST /api/controllers` `{prefix}` | yes | Insert and subscribe. 409 if the prefix exists. 400 if the pattern fails. |
-| `DELETE /api/controllers/{prefix}` | yes | 409 if a binding remains. Otherwise unsubscribe and delete. History rows stay. |
+| `GET /api/controllers` | no | Registered prefixes, display names, and discovered slots and channels. |
+| `POST /api/controllers` `{prefix, name?}` | yes | Insert and subscribe. `name` is the display name. Omitted, it is the prefix. 409 if the prefix exists. 400 `bad_prefix` if the pattern fails. 400 `bad_name` if the name is blank, longer than 64 characters, or contains a newline. |
+| `PATCH /api/controllers/{prefix}` `{name}` | yes | Rename. The prefix stays. 404 if the prefix is unknown. 400 `bad_name` for a blank or illegal name. |
+| `DELETE /api/controllers/{prefix}` | yes | 409 if a binding remains. Otherwise unsubscribe and delete. History rows stay. Log rows go. |
+| `GET /api/controllers/{prefix}/slots/{slot}/log` | no | Newest 200 MQTT lines for that bay: `received_at`, `direction` (`in` or `out`), `topic`, `payload`, `object_id`. 400 `bad_slot` outside 1..4. 404 if the prefix is unknown. |
 | `GET /api/schedules` | no | List, including enabled flag, `colour`, and next edge in site local time. |
 | `POST /api/schedules`, `PUT /api/schedules/{id}`, `DELETE /api/schedules/{id}` | yes | Zone ids must be zones. Pump id must be a pump. Duration 60..14400. At least one weekday. `colour` is `royal`, `green`, `amber`, `violet`, or `teal`. |
 | `GET /api/site`, `PUT /api/site` | write is auth | Timezone, latitude, longitude. Both coordinates null, or both inside range. Otherwise 400 `bad_body` and the stored row stays. |
@@ -32,7 +34,7 @@ Authenticated writes: everything that mutates, including pump reset and immediat
 | `POST /api/pumps/{id}/command` `{state: on\|off\|reset\|schedule}` | yes | `on` while fault is 409 `pump_fault` and publishes nothing new except the continuing `off` heartbeat. `reset` while not fault is 409. Success publishes `off` then `reset`. |
 | `POST /api/sensors/{id}/read` | yes | One `P/sensor/read`. 204. The firmware queue of four is documented in the UI and not tracked here. |
 | `GET /api/history` | no | `object_id`, `from`, `to`. 400 `bad_query` when either instant is missing or naive, or when `to` is not after `from`. 404 `not_found` for an unknown object. Ranges of 24 hours or less return stored points. Longer ranges are at most 500 points. Tank litres use the current calibration. Detail is in `docs/history.md`. |
-| `GET /api/live` | no | Snapshot: reported, desired, stale, fill, `mqtt_connected`, active schedule ids, `cutoff_unprotected` slots, and `sun`. `sun` is `{elevation, azimuth}` in degrees, or null when a coordinate is missing. |
+| `GET /api/live` | no | Snapshot: reported, desired, stale, fill, `mqtt_connected`, active schedule ids, `cutoff_unprotected` slots, `controllers` (`prefix` and display `name`), and `sun`. `sun` is `{elevation, azimuth}` in degrees, or null when a coordinate is missing. |
 | `GET /api/ws` | no | Upgrade. If `Origin` is present, its host must equal the request `Host`. Otherwise 403 and the socket is not taken. A missing `Origin` is allowed. First message is a snapshot. Later messages are snapshots on change and on the 30-second stale sweep. |
 
 Session cookie: name `wd_session`, httpOnly, SameSite=Lax, Path=/, no Domain attribute (host-only), Max-Age 30 days. `Secure` when the request is HTTPS or `cookie_secure` is true. The token is 32 random bytes, stored as a SHA-256 hash. Login failures are generic. After 5 failures in the process, each further attempt waits 2 seconds. There is no permanent lockout.

@@ -32,11 +32,28 @@ export interface DesiredBit {
   manual_hold: boolean;
 }
 
+/** One stored MQTT line for a controller bay. */
+export interface MqttLogLine {
+  received_at: number;
+  direction: "in" | "out";
+  topic: string;
+  payload: string;
+  object_id: string | null;
+}
+
+/** Display name for one registered controller. */
+export interface ControllerName {
+  prefix: string;
+  name: string;
+}
+
 /** Full snapshot pushed by the watcher. */
 export interface WatchSnapshot {
   type?: "snapshot";
   mqtt_connected: boolean;
   prefixes: string[];
+  /** Display names. Absent on an older snapshot, which uses the prefix. */
+  controllers?: ControllerName[];
   slots: SlotView[];
   reported: ReportedChannel[];
   desired: DesiredBit[];

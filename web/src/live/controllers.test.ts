@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  addControllerError,
   deleteBlockedNotice,
   deleteControllerOutcome,
   deleteControllerPrompt,
+  keptControllerName,
   linkedNames,
 } from "./controllers";
 
@@ -66,5 +68,22 @@ describe("deleteControllerOutcome", () => {
   it("says the delete was not accepted for any other status", () => {
     expect(deleteControllerOutcome(500).notice).toBe("The controller was not deleted.");
     expect(deleteControllerOutcome(400).notice).toBe("The controller was not deleted.");
+  });
+});
+
+describe("addControllerError", () => {
+  it("asks for a name, a legal prefix, and a prefix that is new", () => {
+    expect(addControllerError("  ", "glass", [])).toBe("Enter a name.");
+    expect(addControllerError("Glasshouse", "bad/prefix", [])).toContain("letter or number");
+    expect(addControllerError("Shed", "shed", ["shed"])).toBe("That prefix is already listed.");
+    expect(addControllerError(" Glasshouse ", "glass", [])).toBe("");
+  });
+});
+
+describe("keptControllerName", () => {
+  it("keeps a trimmed name and drops a blank one", () => {
+    expect(keptControllerName("  House  ")).toBe("House");
+    expect(keptControllerName("   ")).toBeNull();
+    expect(keptControllerName("a\nb")).toBeNull();
   });
 });

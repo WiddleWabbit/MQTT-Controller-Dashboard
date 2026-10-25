@@ -51,6 +51,59 @@ def test_online_module_forgets_the_other_kinds(tmp_path) -> None:
     connection.close()
 
 
+def test_empty_slot_forgets_channels_desired_and_links(tmp_path) -> None:
+    """An empty bay drops its cache and its yard links. Samples stay."""
+    from watering_dashboard.domain.bindings import Binding
+
+    path = tmp_path / "dashboard.sqlite"
+    connection = connect(str(path))
+    repository = Repository(connection)
+    repository.migrate()
+    assert repository.add_controller("watering", _T0)
+    repository.save_channel("watering", 1, "sensor", 2, "connected 6275", _T0)
+    repository.save_channel("watering", 1, "pump", None, "off", _T0)
+    repository.save_channel("watering", 2, "solenoid", 1, "on", _T0)
+    repository.save_solenoid("watering", 1, 1, True, True, _T0)
+    repository.save_pump("watering", 1, True, True, False, _T0)
+    repository.save_pump("watering", 2, True, False, False, _T0)
+    assert repository.remember_sample("watering", 1, "sensor", 2, "connected 6275", _T0)
+    revision, _items = repository.load_bindings()
+    stored = repository.replace_bindings(
+        revision,
+        [
+            Binding("tank-main", "watering", 1, 2, "sensor"),
+            Binding("pump-house", "watering", 1, 1, "pump"),
+            Binding("zone-garden", "watering", 2, 1, "solenoid"),
+            Binding("controller-board", "watering", None, None, "controller"),
+        ],
+        [],
+        [],
+    )
+    assert stored is True
+    assert repository.unlink_slot("watering", 4) == 0
+    _unchanged, before = repository.load_bindings()
+    assert _unchanged == revision + 1
+    assert repository.unlink_slot("watering", 1) == 2
+    repository.forget_slot("watering", 1)
+    channels = sorted((row.slot, row.kind) for row in repository.load_channels())
+    assert channels == [(2, "solenoid")]
+    assert repository.load_solenoids() == []
+    pumps = sorted(row.slot for row in repository.load_pumps())
+    assert pumps == [2]
+    again, left = repository.load_bindings()
+    assert again == revision + 2
+    assert [(item.object_id, item.slot) for item in left] == [
+        ("controller-board", None),
+        ("zone-garden", 2),
+    ]
+    assert repository.unlink_slot("watering", 1) == 0
+    final, _left = repository.load_bindings()
+    assert final == again
+    count = connection.execute("SELECT COUNT(*) FROM sample").fetchone()[0]
+    assert count == 1
+    connection.close()
+
+
 def test_argon_hasher_uses_the_specified_costs() -> None:
     """The production hasher is argon2id at 64 MiB, time 3, parallelism 1."""
     from watering_dashboard.auth import ArgonHasher
@@ -63,3 +116,98 @@ def test_argon_hasher_uses_the_specified_costs() -> None:
     assert stored.startswith("$argon2id$")
     assert hasher.verify(stored, "correct-horse") is True
     assert hasher.verify(stored, "wrong-password") is False
+
+
+def test_display_name_starts_as_the_prefix_and_can_be_renamed(tmp_path) -> None:
+    """A seeded controller is named after its prefix until it is renamed."""
+    path = tmp_path / "dashboard.sqlite"
+    connection = connect(str(path))
+    repository = Repository(connection)
+    repository.migrate()
+    repository.seed_controllers_if_empty(("watering",), _T0)
+    assert repository.add_controller("shed", _T0 + timedelta(seconds=1), "Shed") is True
+    assert repository.controller_records() == [("watering", "watering"), ("shed", "Shed")]
+    assert repository.rename_controller("watering", "House") is True
+    assert repository.rename_controller("missing", "Nope") is False
+    assert repository.controller_records() == [("watering", "House"), ("shed", "Shed")]
+    connection.close()
+
+
+def test_mqtt_log_is_newest_first_and_follows_the_object(tmp_path) -> None:
+    """A pump keeps the lines from both slots. Old lines are pruned."""
+    path = tmp_path / "dashboard.sqlite"
+    connection = connect(str(path))
+    repository = Repository(connection)
+    repository.migrate()
+    assert repository.add_controller("watering", _T0)
+    early = _T0 - timedelta(days=15)
+    repository.append_mqtt_log(
+        "watering", 3, "out", "watering/pump", "3 on", "pump-house", early
+    )
+    repository.append_mqtt_log(
+        "watering", 3, "out", "watering/pump", "3 off", "pump-house", _T0
+    )
+    repository.append_mqtt_log(
+        "watering", 2, "in", "watering/slot/2/pump", "off", "pump-house", _T0 + timedelta(seconds=1)
+    )
+    repository.append_mqtt_log(
+        "watering", 1, "in", "watering/slot/1", "Empty", None, _T0 + timedelta(seconds=2)
+    )
+    slot3 = [(row.payload, row.object_id) for row in repository.mqtt_log("watering", 3)]
+    assert slot3 == [("3 off", "pump-house")]
+    followed = [(row.slot, row.payload) for row in repository.mqtt_log_for_object("pump-house")]
+    assert followed == [(2, "off"), (3, "3 off")]
+    assert repository.remember_sample("watering", 1, "slot", None, "Empty", _T0)
+    assert repository.delete_controller("watering") is True
+    assert repository.mqtt_log("watering", 2) == []
+    count = connection.execute("SELECT COUNT(*) FROM sample").fetchone()[0]
+    assert count == 1
+    connection.close()
+
+
+def test_mqtt_log_returns_the_newest_two_hundred(tmp_path) -> None:
+    """The slot read stops at 200 lines, newest first."""
+    path = tmp_path / "dashboard.sqlite"
+    connection = connect(str(path))
+    repository = Repository(connection)
+    repository.migrate()
+    assert repository.add_controller("watering", _T0)
+    for index in range(201):
+        repository.append_mqtt_log(
+            "watering",
+            1,
+            "in",
+            "watering/slot/1/sensor/1",
+            str(index),
+            None,
+            _T0 + timedelta(seconds=index),
+        )
+    rows = repository.mqtt_log("watering", 1)
+    assert len(rows) == 200
+    assert rows[0].payload == "200"
+    assert rows[-1].payload == "1"
+    connection.close()
+
+
+def test_version_5_controller_gains_a_name(tmp_path) -> None:
+    """An existing controller row is named with its prefix."""
+    connection = connect(str(tmp_path / "v5.sqlite"))
+    connection.execute("CREATE TABLE schema_version (version INTEGER NOT NULL)")
+    connection.execute("INSERT INTO schema_version (version) VALUES (5)")
+    connection.execute(
+        """
+        CREATE TABLE controller (
+            prefix TEXT PRIMARY KEY,
+            created_at INTEGER NOT NULL
+        )
+        """
+    )
+    connection.execute("INSERT INTO controller (prefix, created_at) VALUES ('watering', 1)")
+    connection.commit()
+    repository = Repository(connection)
+    repository.migrate()
+    version = connection.execute("SELECT version FROM schema_version").fetchone()
+    assert version is not None
+    assert int(version["version"]) == 6
+    assert repository.controller_records() == [("watering", "watering")]
+    connection.close()

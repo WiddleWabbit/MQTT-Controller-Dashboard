@@ -3,7 +3,8 @@
 Version 1 is the operator, sessions, controllers, the hardware cache, and
 desired bits. Version 2 adds the layout and the binding set. Version 3
 adds the site, the schedules, and the schedule runtime. Version 4 adds
-history series and samples. Version 5 adds a schedule colour.
+history series and samples. Version 5 adds a schedule colour. Version 6
+adds a controller display name and the MQTT message log.
 """
 
 from __future__ import annotations
@@ -23,8 +24,15 @@ from watering_dashboard.domain.schedule import (
     days_to_mask,
     mask_to_days,
 )
+from watering_dashboard.domain.mqtt_log import LOG_RETENTION
 from watering_dashboard.domain.yard import YardLayout, layout_blob, layout_from_blob
-from watering_dashboard.persistence.migrations import migrate_to_2, migrate_to_3, migrate_to_4, migrate_to_5
+from watering_dashboard.persistence.migrations import (
+    migrate_to_2,
+    migrate_to_3,
+    migrate_to_4,
+    migrate_to_5,
+    migrate_to_6,
+)
 
 _SCHEMA = """
 CREATE TABLE schema_version (
@@ -173,6 +181,29 @@ class PumpDesiredRow:
     updated_at: datetime
 
 
+@dataclass(frozen=True)
+class MqttLogRow:
+    """One stored MQTT line.
+
+    Args:
+        prefix: Controller topic prefix.
+        slot: Motherboard slot.
+        direction: ``in`` or ``out``.
+        topic: Full topic.
+        payload: Payload text.
+        object_id: Yard object linked to the channel then, or None.
+        received_at: When the message was handled.
+    """
+
+    prefix: str
+    slot: int
+    direction: str
+    topic: str
+    payload: str
+    object_id: str | None
+    received_at: datetime
+
+
 class Repository:
     """Synchronous reads and writes on one connection.
 
@@ -205,7 +236,7 @@ class Repository:
         if version_row is None:
             raise RuntimeError("unsupported schema version: None")
         version = int(version_row["version"])
-        if version > 5:
+        if version > 6:
             raise RuntimeError(f"unsupported schema version: {version}")
         if version < 2:
             migrate_to_2(self._connection)
@@ -215,6 +246,8 @@ class Repository:
             migrate_to_4(self._connection)
         if version < 5:
             migrate_to_5(self._connection)
+        if version < 6:
+            migrate_to_6(self._connection)
 
     def seed_controllers_if_empty(self, prefixes: tuple[str, ...] | list[str], now: datetime) -> None:
         """Copy config prefixes into an empty controller table.
@@ -228,8 +261,8 @@ class Repository:
             return
         for prefix in prefixes:
             self._connection.execute(
-                "INSERT INTO controller (prefix, created_at) VALUES (?, ?)",
-                (prefix, _millis(now)),
+                "INSERT INTO controller (prefix, created_at, name) VALUES (?, ?, ?)",
+                (prefix, _millis(now), prefix),
             )
         self._connection.commit()
 
@@ -244,26 +277,56 @@ class Repository:
         ).fetchall()
         return [str(row["prefix"]) for row in rows]
 
-    def add_controller(self, prefix: str, now: datetime) -> bool:
+    def add_controller(self, prefix: str, now: datetime, name: str | None = None) -> bool:
         """Insert a prefix.
 
         Args:
             prefix: Controller topic prefix.
             now: Creation time.
+            name: Display name. The prefix is used when this is omitted.
 
         Returns:
             False when the prefix is already registered. True when inserted.
         """
+        label = prefix if name is None else name
         try:
             self._connection.execute(
-                "INSERT INTO controller (prefix, created_at) VALUES (?, ?)",
-                (prefix, _millis(now)),
+                "INSERT INTO controller (prefix, created_at, name) VALUES (?, ?, ?)",
+                (prefix, _millis(now), label),
             )
         except sqlite3.IntegrityError:
             self._connection.rollback()
             return False
         self._connection.commit()
         return True
+
+    def controller_records(self) -> list[tuple[str, str]]:
+        """Return registered prefixes and display names in insertion order.
+
+        Returns:
+            Pairs of prefix and name.
+        """
+        rows = self._connection.execute(
+            "SELECT prefix, name FROM controller ORDER BY created_at, prefix"
+        ).fetchall()
+        return [(str(row["prefix"]), str(row["name"])) for row in rows]
+
+    def rename_controller(self, prefix: str, name: str) -> bool:
+        """Replace the display name. The prefix stays.
+
+        Args:
+            prefix: Controller topic prefix.
+            name: New display name.
+
+        Returns:
+            False when the prefix is not registered.
+        """
+        cursor = self._connection.execute(
+            "UPDATE controller SET name = ? WHERE prefix = ?",
+            (name, prefix),
+        )
+        self._connection.commit()
+        return cursor.rowcount > 0
 
     def delete_controller(self, prefix: str) -> bool:
         """Delete a prefix and the rows that belong to it.
@@ -280,6 +343,87 @@ class Repository:
         )
         self._connection.commit()
         return cursor.rowcount > 0
+
+    def append_mqtt_log(
+        self,
+        prefix: str,
+        slot: int,
+        direction: str,
+        topic: str,
+        payload: str,
+        object_id: str | None,
+        received_at: datetime,
+    ) -> None:
+        """Store one MQTT line and drop lines older than the log window.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            direction: ``in`` or ``out``.
+            topic: Full topic.
+            payload: Payload text.
+            object_id: Yard object linked to the channel then, or None.
+            received_at: When the message was handled. Lines received more
+                than fourteen days before this instant are deleted.
+                History samples are left in place.
+        """
+        cutoff = _millis(received_at - LOG_RETENTION)
+        self._connection.execute("DELETE FROM mqtt_log WHERE received_at < ?", (cutoff,))
+        self._connection.execute(
+            """
+            INSERT INTO mqtt_log (
+                prefix, slot, direction, topic, payload, object_id, received_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (prefix, slot, direction, topic, payload, object_id, _millis(received_at)),
+        )
+        self._connection.commit()
+
+    def mqtt_log(self, prefix: str, slot: int, limit: int = 200) -> list[MqttLogRow]:
+        """Return one slot's newest messages.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            limit: Maximum rows. The newest stay.
+
+        Returns:
+            Rows newest first.
+        """
+        rows = self._connection.execute(
+            """
+            SELECT prefix, slot, direction, topic, payload, object_id, received_at
+            FROM mqtt_log
+            WHERE prefix = ? AND slot = ?
+            ORDER BY received_at DESC, id DESC
+            LIMIT ?
+            """,
+            (prefix, slot, limit),
+        ).fetchall()
+        return [_log_row(row) for row in rows]
+
+    def mqtt_log_for_object(self, object_id: str, limit: int = 200) -> list[MqttLogRow]:
+        """Return messages that named one yard object, across slots.
+
+        Args:
+            object_id: Yard object id stored on the line.
+            limit: Maximum rows. The newest stay.
+
+        Returns:
+            Rows newest first. A pump that moved from one slot to another
+            keeps both, because each line stored the object id then.
+        """
+        rows = self._connection.execute(
+            """
+            SELECT prefix, slot, direction, topic, payload, object_id, received_at
+            FROM mqtt_log
+            WHERE object_id = ?
+            ORDER BY received_at DESC, id DESC
+            LIMIT ?
+            """,
+            (object_id, limit),
+        ).fetchall()
+        return [_log_row(row) for row in rows]
 
     def operator_hash(self) -> str | None:
         """Return the operator password hash.
@@ -459,6 +603,55 @@ class Repository:
             (prefix, slot, kind, stored_channel),
         )
         self._connection.commit()
+
+    def forget_slot(self, prefix: str, slot: int) -> None:
+        """Delete cache and desired rows for a slot that is empty.
+
+        History samples are left in place. A controller link is not a
+        channel row and is not touched here.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+        """
+        self._connection.execute(
+            "DELETE FROM channel_cache WHERE prefix = ? AND slot = ?",
+            (prefix, slot),
+        )
+        self._connection.execute(
+            "DELETE FROM desired_solenoid WHERE prefix = ? AND slot = ?",
+            (prefix, slot),
+        )
+        self._connection.execute(
+            "DELETE FROM desired_pump WHERE prefix = ? AND slot = ?",
+            (prefix, slot),
+        )
+        self._connection.commit()
+
+    def unlink_slot(self, prefix: str, slot: int) -> int:
+        """Remove yard links that name this slot.
+
+        A controller link has no slot and stays. The binding revision
+        increments only when a row is deleted.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+
+        Returns:
+            How many binding rows were deleted.
+        """
+        cursor = self._connection.execute(
+            "DELETE FROM binding WHERE prefix = ? AND slot = ?",
+            (prefix, slot),
+        )
+        removed = cursor.rowcount
+        if removed:
+            self._connection.execute(
+                "UPDATE binding_set SET revision = revision + 1 WHERE id = 1"
+            )
+        self._connection.commit()
+        return removed
 
     def forget_other_module(self, prefix: str, slot: int, keep: str) -> None:
         """Delete cache and desired rows for kinds this slot is not.
@@ -1312,6 +1505,27 @@ def _optional_instant(value: object) -> datetime | None:
     if value is None:
         return None
     return _from_millis(int(value))  # type: ignore[arg-type]
+
+
+def _log_row(row: sqlite3.Row) -> MqttLogRow:
+    """Build one log row from a selected line.
+
+    Args:
+        row: A ``mqtt_log`` row.
+
+    Returns:
+        The stored line.
+    """
+    object_id = row["object_id"]
+    return MqttLogRow(
+        prefix=str(row["prefix"]),
+        slot=int(row["slot"]),
+        direction=str(row["direction"]),
+        topic=str(row["topic"]),
+        payload=str(row["payload"]),
+        object_id=None if object_id is None else str(object_id),
+        received_at=_from_millis(int(row["received_at"])),
+    )
 
 
 def _millis(instant: datetime) -> int:

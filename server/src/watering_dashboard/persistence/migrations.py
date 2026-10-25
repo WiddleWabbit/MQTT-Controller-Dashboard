@@ -148,3 +148,37 @@ def migrate_to_5(connection: sqlite3.Connection) -> None:
         )
     connection.execute("UPDATE schema_version SET version = 5")
     connection.commit()
+
+
+_MQTT_LOG = """
+CREATE TABLE IF NOT EXISTS mqtt_log (
+    id INTEGER PRIMARY KEY,
+    prefix TEXT NOT NULL REFERENCES controller(prefix) ON DELETE CASCADE,
+    slot INTEGER NOT NULL,
+    direction TEXT NOT NULL CHECK (direction IN ('in', 'out')),
+    topic TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    object_id TEXT,
+    received_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mqtt_log_slot_time ON mqtt_log (prefix, slot, received_at);
+CREATE INDEX IF NOT EXISTS mqtt_log_object_time ON mqtt_log (object_id, received_at);
+"""
+
+
+def migrate_to_6(connection: sqlite3.Connection) -> None:
+    """Add a controller display name and the MQTT message log.
+
+    Args:
+        connection: Open dashboard database on version 5. The caller has
+            not committed this step. A controller that has no name yet
+            keeps its prefix as the display name until it is renamed.
+            History samples are not touched.
+    """
+    columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(controller)")}
+    if "name" not in columns:
+        connection.execute("ALTER TABLE controller ADD COLUMN name TEXT NOT NULL DEFAULT ''")
+    connection.execute("UPDATE controller SET name = prefix WHERE name = ''")
+    connection.executescript(_MQTT_LOG)
+    connection.execute("UPDATE schema_version SET version = 6")
+    connection.commit()

@@ -126,10 +126,16 @@ def build_api(
         """
         snapshot = frame()
         controllers = []
+        named = {
+            item["prefix"]: item["name"]
+            for item in snapshot.get("controllers", [])
+            if isinstance(item, dict)
+        }
         for prefix in snapshot["prefixes"]:
             controllers.append(
                 {
                     "prefix": prefix,
+                    "name": named.get(prefix, prefix),
                     "slots": [
                         slot for slot in snapshot["slots"] if slot["prefix"] == prefix
                     ],

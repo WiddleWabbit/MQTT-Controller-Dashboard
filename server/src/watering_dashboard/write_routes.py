@@ -20,8 +20,8 @@ from watering_dashboard.domain.bindings import pump_kind_conflicts, solenoid_kin
 from watering_dashboard.domain.desired import ChannelId, DesiredState, parse_pump_id, parse_zone_id
 from watering_dashboard.domain.live import LiveState
 from watering_dashboard.domain.repeater import Discovery
-from watering_dashboard.domain.subscriptions import valid_prefix
-from watering_dashboard.persistence.repository import Repository
+from watering_dashboard.domain.subscriptions import controller_name, valid_prefix
+from watering_dashboard.persistence.repository import MqttLogRow, Repository
 
 _MAX_AGE = 30 * 24 * 60 * 60
 
@@ -90,12 +90,14 @@ def install_write_routes(
     cookie_secure: bool,
     notify: Callable[[], None],
     reapply: Callable[[ChannelId], CommandOutcome],
+    refresh_names: Callable[[], None],
 ) -> None:
     """Attach setup, session, controller, and command routes.
 
     Args:
         reapply: Clear one manual hold and publish the schedule result.
             ``state`` ``schedule`` uses this instead of a new hold.
+        refresh_names: Copy display names into the live document.
     """
     if getattr(app.state, "writes_installed", False):
         return
@@ -228,11 +230,12 @@ def install_write_routes(
         """Register a prefix and subscribe to its status topics.
 
         Args:
-            request: JSON ``prefix``.
+            request: JSON ``prefix`` and optional ``name``. When the name
+                is omitted, the prefix is the display name.
 
         Returns:
-            204, 400 when the pattern fails, 409 when it already exists,
-            or 401 when logged out.
+            204, 400 when the pattern or the name fails, 409 when the
+            prefix already exists, or 401 when logged out.
         """
         if not _authorized(request):
             return JSONResponse({"error": "unauthorized"}, status_code=401)
@@ -242,13 +245,65 @@ def install_write_routes(
         prefix = body["prefix"]
         if not valid_prefix(prefix):
             return JSONResponse({"error": "bad_prefix"}, status_code=400)
-        if not repository.add_controller(prefix, clock_now()):
+        raw_name = body.get("name", prefix)
+        if not isinstance(raw_name, str):
+            return JSONResponse({"error": "bad_body"}, status_code=400)
+        label = controller_name(raw_name)
+        if label is None:
+            return JSONResponse({"error": "bad_name"}, status_code=400)
+        if not repository.add_controller(prefix, clock_now(), label):
             return JSONResponse({"error": "prefix_exists"}, status_code=409)
         live.add_prefix(prefix)
         discovery.add_prefix(prefix)
         publisher.subscribe_prefix(prefix)
+        refresh_names()
         notify()
         return Response(status_code=204)
+
+    @app.patch("/api/controllers/{prefix}")
+    async def rename_controller(prefix: str, request: Request) -> Response:
+        """Replace the display name. The MQTT prefix stays.
+
+        Args:
+            prefix: Controller topic prefix.
+            request: JSON ``name``.
+
+        Returns:
+            204, 400 when the name is blank or too long, 404 when the
+            prefix is unknown, or 401 when logged out.
+        """
+        if not _authorized(request):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        body = await _object(request)
+        if body is None or not isinstance(body.get("name"), str):
+            return JSONResponse({"error": "bad_body"}, status_code=400)
+        label = controller_name(body["name"])
+        if label is None:
+            return JSONResponse({"error": "bad_name"}, status_code=400)
+        if not repository.rename_controller(prefix, label):
+            return JSONResponse({"error": "not_found"}, status_code=404)
+        refresh_names()
+        notify()
+        return Response(status_code=204)
+
+    @app.get("/api/controllers/{prefix}/slots/{slot}/log")
+    async def slot_log(prefix: str, slot: int) -> JSONResponse:
+        """Return one bay's MQTT lines, newest first.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot, 1..4.
+
+        Returns:
+            200 with at most 200 messages. 400 when the slot is outside
+            1..4. 404 when the prefix is not registered. No login.
+        """
+        if slot < 1 or slot > 4:
+            return JSONResponse({"error": "bad_slot"}, status_code=400)
+        if prefix not in repository.controllers():
+            return JSONResponse({"error": "not_found"}, status_code=404)
+        rows = repository.mqtt_log(prefix, slot)
+        return JSONResponse({"messages": [_log_document(row) for row in rows]})
 
     @app.delete("/api/controllers/{prefix}")
     async def delete_controller(prefix: str, request: Request) -> Response:
@@ -272,6 +327,7 @@ def install_write_routes(
         discovery.drop_prefix(prefix)
         desired.drop_prefix(prefix)
         publisher.unsubscribe_prefix(prefix)
+        refresh_names()
         notify()
         return Response(status_code=204)
 
@@ -442,6 +498,25 @@ def _solenoid_row(desired: DesiredState, prefix: str, slot: int, channel: int) -
         ):
             return row
     return None
+
+
+def _log_document(row: MqttLogRow) -> dict:
+    """Turn one stored line into the slot-log JSON.
+
+    Args:
+        row: Stored MQTT line.
+
+    Returns:
+        Time in unix milliseconds, direction, topic, payload, and the
+        yard object id when one was linked.
+    """
+    return {
+        "received_at": int(row.received_at.timestamp() * 1000),
+        "direction": row.direction,
+        "topic": row.topic,
+        "payload": row.payload,
+        "object_id": row.object_id,
+    }
 
 
 async def _object(request: Request) -> dict | None:

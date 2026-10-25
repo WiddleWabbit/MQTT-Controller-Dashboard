@@ -1,0 +1,1213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Controllers</title>
+  <style>
+    :root {
+      color: #1b1d22;
+      font-family: "Segoe UI", sans-serif;
+      line-height: 1.4;
+      --ink: #1b1d22;
+      --muted: #8b909a;
+      --line: #e6e8ee;
+      --field: #f4f6f8;
+      --blue: #2f5bff;
+      --ok: #178a4c;
+      --warn: #d64545;
+      --shadow: 0 12px 36px rgba(28, 39, 58, 0.08);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #121418;
+    }
+
+    button, input, select { font: inherit; color: inherit; }
+
+    button { cursor: pointer; }
+
+    .picker {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      height: 52px;
+      padding: 0 16px;
+      color: #eceff4;
+      background: #121418;
+    }
+
+    .picker p { margin: 0; font-size: 13px; }
+
+    .picker span, .picker a { color: #9aa3b2; }
+
+    .picker a { margin-left: auto; }
+
+    .picker a:hover { color: #eceff4; }
+
+    .notice-switch {
+      display: flex;
+      gap: 6px;
+    }
+
+    .notice-switch button {
+      height: 28px;
+      padding: 0 10px;
+      border: 1px solid #3a3f48;
+      border-radius: 999px;
+      background: transparent;
+      color: #c5cad3;
+      font-size: 12px;
+    }
+
+    .notice-switch button[aria-pressed="true"] {
+      border-color: #fff;
+      background: #fff;
+      color: #1b1d22;
+    }
+
+    .stage {
+      position: relative;
+      height: calc(100% - 52px);
+      min-height: 640px;
+      overflow: hidden;
+      background:
+        radial-gradient(900px 420px at 70% 40%, rgba(255, 255, 255, 0.55), transparent 70%),
+        linear-gradient(180deg, #cfe3f1 0%, #e4ebf1 46%, #d5e0e8 100%);
+    }
+
+    body.shot .picker { display: none; }
+    body.shot .stage { height: 100%; }
+
+    .rail {
+      position: absolute;
+      z-index: 2;
+      top: 16px;
+      left: 16px;
+      bottom: 16px;
+      width: 68px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 12px 0;
+      background: #fff;
+      border-radius: 20px;
+      box-shadow: var(--shadow);
+    }
+
+    .rail .mark {
+      width: 36px;
+      height: 36px;
+      margin-bottom: 8px;
+      border-radius: 12px;
+      background: var(--blue);
+      color: #fff;
+      display: grid;
+      place-items: center;
+    }
+
+    .rail button {
+      width: 40px;
+      height: 40px;
+      border: 0;
+      border-radius: 12px;
+      background: transparent;
+      color: #8b93a1;
+      display: grid;
+      place-items: center;
+    }
+
+    .rail button[aria-current="page"] { background: #1b1e24; color: #fff; }
+
+    .rail .spacer { flex: 1; }
+
+    .rail .dot {
+      width: 8px;
+      height: 8px;
+      margin-top: 8px;
+      border-radius: 50%;
+      background: #1f9d55;
+    }
+
+    .sheet {
+      position: absolute;
+      z-index: 1;
+      top: 16px;
+      left: 100px;
+      right: 16px;
+      bottom: 16px;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      padding: 22px 24px 18px;
+      overflow: hidden;
+      color: var(--ink);
+      background: rgba(255, 255, 255, 0.92);
+      border-radius: 22px;
+      box-shadow: var(--shadow);
+    }
+
+    .top, .board-head, .board-tools, .bay, .slot-top {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .top { justify-content: space-between; }
+
+    h1 { margin: 0; font-size: 28px; letter-spacing: -0.03em; }
+
+    .add-btn {
+      width: 36px;
+      height: 36px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+      color: var(--ink);
+      display: grid;
+      place-items: center;
+    }
+
+    .add-btn:hover { border-color: #cfd3da; }
+
+    .name-btn {
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: none;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      text-align: left;
+    }
+
+    .name-btn:hover { color: var(--blue); }
+
+    .name-field { width: 220px; font-size: 18px; font-weight: 650; }
+
+    .prefix { margin: 1px 0 0; color: var(--muted); font-size: 13px; }
+
+    input, select {
+      height: 36px;
+      padding: 0 10px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+    }
+
+    input { width: 180px; }
+
+    .ghost, .delete {
+      height: 36px;
+      padding: 0 14px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+    }
+
+    .split {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 16px;
+      min-height: 0;
+      flex: 1;
+      margin-top: 18px;
+    }
+
+    .split.open { grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); }
+
+    .boards {
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+      min-height: 0;
+      overflow: auto;
+      padding-bottom: 8px;
+    }
+
+    .board {
+      --accent: #2f5bff;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+    }
+
+    .board-head {
+      justify-content: space-between;
+      padding: 14px 16px 12px;
+      background: color-mix(in srgb, var(--accent) 9%, #fff);
+      border-bottom: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line));
+      border-radius: 14px 14px 0 0;
+    }
+
+    .badge {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+
+    .eyebrow, .meta { margin: 0; color: var(--muted); font-size: 13px; }
+
+    .board-head h2 { margin: 0; font-size: 20px; }
+
+    .board-tools { align-items: end; }
+
+    .board-tools label {
+      display: grid;
+      gap: 4px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .board-tools select { min-width: 180px; }
+
+    .group { margin: 8px 16px 16px; }
+
+    .modules {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .split.open .modules { grid-template-columns: 1fr; }
+
+    .slot {
+      position: relative;
+      padding: 16px 16px 14px;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      box-shadow: 0 8px 22px rgba(22, 24, 29, 0.04);
+    }
+
+    .slot.on { border-color: #1b1e24; }
+
+    .slot-top { justify-content: space-between; align-items: flex-start; padding-right: 40px; }
+
+    .kind {
+      margin: 2px 0 0;
+      font-size: 26px;
+      letter-spacing: -0.03em;
+    }
+
+    .log-btn {
+      width: 32px;
+      height: 32px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+      color: #5c6570;
+      display: grid;
+      place-items: center;
+    }
+
+    .slot .log-btn { position: absolute; top: 12px; right: 12px; }
+
+    .log-btn:hover { color: var(--ink); border-color: #cfd3da; }
+
+    .log-btn[aria-pressed="true"] {
+      background: #1b1e24;
+      border-color: #1b1e24;
+      color: #fff;
+    }
+
+    .notices { display: contents; }
+
+    .warn { margin: 8px 0 0; color: var(--warn); font-size: 13px; }
+
+    .stale { color: var(--warn); }
+
+    body[data-notice="notes"] .notices {
+      display: grid;
+      gap: 4px;
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: #fff4f4;
+    }
+
+    body[data-notice="notes"] .notices .warn { margin: 0; color: #8f2d2d; }
+
+    body[data-notice="notes"] .stale {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 0 6px;
+      border-radius: 999px;
+      background: #fff1df;
+      color: #8a4e10;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      line-height: 18px;
+      text-transform: uppercase;
+      vertical-align: 1px;
+    }
+
+    body[data-notice="notes"] .form-error {
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: #fff4f4;
+      color: #8f2d2d;
+    }
+
+    body[data-notice="edge"] .slot:has(.warn) {
+      box-shadow: inset 3px 0 0 var(--warn), 0 8px 22px rgba(22, 24, 29, 0.04);
+    }
+
+    body[data-notice="edge"] .notices {
+      display: block;
+      margin: 10px -16px 0;
+      padding: 8px 16px 8px 19px;
+      background: #fbf7f7;
+      border-top: 1px solid #f3e4e4;
+      border-bottom: 1px solid #f3e4e4;
+    }
+
+    body[data-notice="edge"] .notices .warn { margin: 0; color: var(--ink); }
+
+    body[data-notice="edge"] .notices .warn + .warn { margin-top: 4px; }
+
+    body[data-notice="edge"] .stale {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      margin-left: 8px;
+      color: #8a5a12;
+      font-size: 12px;
+      font-weight: 650;
+    }
+
+    body[data-notice="edge"] .stale::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #e0a23a;
+    }
+
+    body[data-notice="edge"] .form-error { color: var(--ink); }
+
+    table {
+      width: 100%;
+      margin-top: 12px;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    th {
+      padding: 0 8px 6px 0;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      text-align: left;
+    }
+
+    td {
+      padding: 8px 8px 0 0;
+      border-top: 1px solid var(--line);
+      vertical-align: middle;
+    }
+
+    td:first-child { white-space: nowrap; }
+
+    td select { max-width: 160px; }
+
+    .bay-pane {
+      padding: 4px;
+      background: #e7eef3;
+      border: 1px dashed #b7c5d1;
+      border-radius: 16px;
+    }
+
+    .bay {
+      justify-content: space-between;
+      padding: 10px 10px 10px 14px;
+    }
+
+    .bay + .bay { border-top: 1px dashed #c5d0db; }
+
+    .bay h3 {
+      margin: 0;
+      color: #4e5966;
+      font-size: 16px;
+    }
+
+    .bay .eyebrow { letter-spacing: 0.06em; text-transform: uppercase; font-size: 11px; }
+
+    .log-pane {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      padding: 14px 14px 8px;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+    }
+
+    .log-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .log-pane h3 { margin: 0; font-size: 16px; }
+
+    .rows { min-height: 0; margin-top: 8px; overflow: auto; }
+
+    .msg {
+      display: grid;
+      grid-template-columns: 78px 34px 1fr;
+      gap: 4px 8px;
+      align-items: baseline;
+      padding: 8px 0;
+      border-top: 1px solid var(--line);
+      font-size: 13px;
+    }
+
+    .dir {
+      color: var(--muted);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .dir.out { color: var(--blue); }
+
+    .msg .body { grid-column: 1 / -1; }
+
+    .topic { color: var(--muted); }
+
+    .msg .extra { grid-column: 1 / -1; color: var(--muted); }
+
+    .lightbox {
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: rgba(18, 20, 24, 0.38);
+    }
+
+    .dialog {
+      width: min(420px, 100%);
+      display: grid;
+      gap: 12px;
+      padding: 22px;
+      background: #fff;
+      border-radius: 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .dialog h2 { margin: 0; font-size: 20px; }
+
+    .dialog p { margin: 0; }
+
+    .dialog label {
+      display: grid;
+      gap: 4px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .dialog input { width: 100%; color: var(--ink); }
+
+    .dialog .actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    .primary {
+      height: 36px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 10px;
+      background: var(--blue);
+      color: #fff;
+    }
+
+    .form-error { color: var(--warn); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header class="picker">
+    <p>Controllers <span>Sample data. Compare how notices read.</span></p>
+    <div class="notice-switch" role="group" aria-label="Notice style">
+      <button type="button" data-notice-look="plain" aria-pressed="false">As now</button>
+      <button type="button" data-notice-look="notes" aria-pressed="true">Notes</button>
+      <button type="button" data-notice-look="edge" aria-pressed="false">Edge</button>
+    </div>
+    <a href="index.html">Styles</a>
+  </header>
+  <div class="stage">
+    <aside class="rail" aria-label="Pages">
+      <div class="mark" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M9 2 16 6.2V14L9 16 2 14V6.2L9 2Z" stroke="currentColor" stroke-width="1.6"/></svg>
+      </div>
+      <button type="button" aria-label="Yard"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M3 14.5 9 4l6 10.5H3Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></button>
+      <button type="button" aria-label="Tanks"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="4" y="3" width="10" height="12" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M4 10h10" stroke="currentColor" stroke-width="1.6"/></svg></button>
+      <button type="button" aria-label="Zones"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="3" y="3" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="10" y="3" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="10" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="10" y="10" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/></svg></button>
+      <button type="button" aria-label="Pumps"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><circle cx="7" cy="10" r="3.2" stroke="currentColor" stroke-width="1.6"/><path d="M10 8.2 14 5.5V8M10 10h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <button type="button" aria-label="Controllers"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="3" y="4" width="12" height="10" rx="1.5" stroke="currentColor" stroke-width="1.6"/><path d="M6 8h2M10 8h2M6 11h2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <button type="button" aria-current="page" aria-label="Hardware"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="3" y="3" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M7 3v3M11 12v3M3 7h3M12 11h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <button type="button" aria-label="Schedules"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.6"/><path d="M9 6v3.5L11.5 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <button type="button" aria-label="Settings"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><circle cx="9" cy="9" r="2" stroke="currentColor" stroke-width="1.6"/><path d="M9 2.5v2M9 13.5v2M2.5 9h2M13.5 9h2M4.2 4.2l1.4 1.4M12.4 12.4l1.4 1.4M13.8 4.2l-1.4 1.4M5.6 12.4l-1.4 1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <div class="spacer"></div>
+      <button type="button" aria-label="Account"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><circle cx="9" cy="7" r="2.4" stroke="currentColor" stroke-width="1.6"/><path d="M4.2 14.2c.8-2 2.5-3 4.8-3s4 .9 4.8 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <div class="dot" title="Broker connected"></div>
+    </aside>
+    <main class="sheet" id="sheet"></main>
+  </div>
+  <script>
+    /**
+     * Modules layout for the controllers page.
+     * Each slot has a log icon. The icon opens that bay's messages in a
+     * pane on the right, one third of the sheet, and the boards narrow.
+     * A controller has a display name and a separate MQTT prefix.
+     */
+
+    const accents = ["#2f5bff", "#0f766e", "#b45309"];
+    const prefixPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
+    const controllers = [
+      {
+        name: "House",
+        prefix: "watering",
+        link: "Board",
+        options: ["Board"],
+        slots: [
+          { n: 1, state: "Empty", address: "", channels: [] },
+          {
+            n: 2,
+            state: "Online Pump",
+            address: "0x11",
+            channels: [
+              { title: "Pump", payload: "off", wanted: "off", stale: true, link: "House pump", options: ["House pump", "Bore pump"] },
+            ],
+          },
+          { n: 3, state: "Empty", address: "", channels: [] },
+          {
+            n: 4,
+            state: "Online Solenoid",
+            address: "0x10",
+            addressWarning: true,
+            cutoff: true,
+            channels: [
+              { title: "Solenoid 1", payload: "on", wanted: "on, held", stale: false, link: "Front lawn", options: ["Front lawn", "Veggie beds"] },
+              { title: "Solenoid 2", payload: "off", wanted: "off", stale: true, link: "", options: ["Front lawn", "Veggie beds"] },
+            ],
+          },
+        ],
+      },
+      {
+        name: "Shed",
+        prefix: "shed",
+        link: "",
+        options: ["Shed board"],
+        slots: [
+          {
+            n: 1,
+            state: "Online Sensor",
+            address: "0x10",
+            channels: [
+              { title: "Sensor 1", payload: "connected 4100", wanted: "", stale: false, link: "Shed tank", options: ["Shed tank"] },
+              { title: "Sensor 2", payload: "disconnected", wanted: "", stale: true, link: "", options: ["Shed tank"] },
+            ],
+          },
+          {
+            n: 2,
+            state: "Online Pump",
+            address: "0x11",
+            channels: [
+              { title: "Pump", payload: "off", wanted: "off", stale: false, link: "Bore pump", options: ["Bore pump"] },
+            ],
+          },
+          { n: 3, state: "Empty", address: "", channels: [] },
+          { n: 4, state: "Empty", address: "", channels: [] },
+        ],
+      },
+    ];
+
+    const messages = [
+      { prefix: "watering", t: "Sat 17:02", slot: 1, dir: "in", topic: "watering/slot/1", payload: "Online Sensor addr=0x10" },
+      { prefix: "watering", t: "Sat 17:02", slot: 1, dir: "in", topic: "watering/slot/1/sensor/1", payload: "disconnected" },
+      { prefix: "watering", t: "Sat 17:02", slot: 1, dir: "in", topic: "watering/slot/1/sensor/2", payload: "connected 6275", note: "House tank" },
+      { prefix: "watering", t: "Sat 17:02", slot: 1, dir: "in", topic: "watering/slot/1/sensor/3", payload: "disconnected" },
+      { prefix: "watering", t: "Sat 17:40", slot: 1, dir: "in", topic: "watering/slot/1/sensor/2", payload: "connected 6190", note: "House tank" },
+      { prefix: "watering", t: "Sat 18:12", slot: 3, dir: "in", topic: "watering/slot/3", payload: "Online Pump addr=0x12" },
+      { prefix: "watering", t: "Sat 18:12", slot: 3, dir: "in", topic: "watering/slot/3/pump", payload: "off", note: "House pump" },
+      { prefix: "watering", t: "Sat 18:40", slot: 3, dir: "out", topic: "watering/pump", payload: "3 on", note: "House pump" },
+      { prefix: "watering", t: "Sat 18:40", slot: 3, dir: "in", topic: "watering/slot/3/pump", payload: "on", note: "House pump" },
+      { prefix: "watering", t: "Sat 19:02", slot: 3, dir: "out", topic: "watering/pump", payload: "3 off", note: "House pump" },
+      { prefix: "watering", t: "Sat 19:02", slot: 3, dir: "in", topic: "watering/slot/3/pump", payload: "off", note: "House pump" },
+      { prefix: "watering", t: "Sat 19:10", slot: 3, dir: "in", topic: "watering/slot/3", payload: "Empty", note: "Unlinked House pump" },
+      { prefix: "watering", t: "Sat 21:15", slot: 1, dir: "in", topic: "watering/slot/1", payload: "Empty", note: "Unlinked House tank" },
+      { prefix: "watering", t: "Sun 04:10", slot: 4, dir: "in", topic: "watering/slot/4", payload: "Online Solenoid addr=0x10" },
+      { prefix: "watering", t: "Sun 04:10", slot: 4, dir: "in", topic: "watering/slot/4/solenoid/2", payload: "off" },
+      { prefix: "watering", t: "Sun 04:12", slot: 2, dir: "in", topic: "watering/slot/2", payload: "Online Pump addr=0x11" },
+      { prefix: "watering", t: "Sun 04:12", slot: 2, dir: "out", topic: "watering/pump", payload: "2 off", note: "House pump relinked" },
+      { prefix: "watering", t: "Sun 04:40", slot: 2, dir: "in", topic: "watering/slot/2/pump", payload: "off", note: "House pump" },
+      { prefix: "watering", t: "Sun 07:20", slot: 4, dir: "out", topic: "watering/solenoids", payload: "4 on off", note: "Front lawn" },
+      { prefix: "watering", t: "Sun 07:41", slot: 4, dir: "in", topic: "watering/slot/4/solenoid/1", payload: "on", note: "Front lawn" },
+      { prefix: "shed", t: "Sun 05:40", slot: 3, dir: "in", topic: "shed/slot/3", payload: "Empty" },
+      { prefix: "shed", t: "Sun 05:40", slot: 4, dir: "in", topic: "shed/slot/4", payload: "Empty" },
+      { prefix: "shed", t: "Sun 06:01", slot: 1, dir: "in", topic: "shed/slot/1", payload: "Online Sensor addr=0x10" },
+      { prefix: "shed", t: "Sun 06:01", slot: 1, dir: "in", topic: "shed/slot/1/sensor/1", payload: "connected 4100", note: "Shed tank" },
+      { prefix: "shed", t: "Sun 06:01", slot: 1, dir: "in", topic: "shed/slot/1/sensor/2", payload: "disconnected" },
+      { prefix: "shed", t: "Sun 06:05", slot: 2, dir: "in", topic: "shed/slot/2", payload: "Online Pump addr=0x11" },
+      { prefix: "shed", t: "Sun 06:05", slot: 2, dir: "in", topic: "shed/slot/2/pump", payload: "off", note: "Bore pump" },
+      { prefix: "shed", t: "Sun 06:20", slot: 2, dir: "out", topic: "shed/pump", payload: "2 off", note: "Bore pump" },
+    ];
+
+    const params = new URLSearchParams(location.search);
+    let open = null;
+    let adding = params.get("add") === "1";
+    let editing = params.get("rename") || null;
+    let addError = "";
+    let addDraft = { name: "", prefix: "" };
+    const requested = params.get("open");
+    if (requested && requested.includes(":")) {
+      const [prefix, slot] = requested.split(":");
+      open = { prefix: prefix, slot: Number(slot) };
+    }
+    if (params.get("shot") === "1") {
+      document.body.classList.add("shot");
+    }
+    const noticeLooks = ["plain", "notes", "edge"];
+    let noticeLook = noticeLooks.includes(params.get("notice") || "") ? params.get("notice") : "notes";
+
+    /**
+     * Apply the selected notice style and mark its button.
+     *
+     * @returns Nothing.
+     */
+    function applyNoticeLook() {
+      document.body.dataset.notice = noticeLook || "plain";
+      document.querySelectorAll("[data-notice-look]").forEach((button) => {
+        button.setAttribute("aria-pressed", button.dataset.noticeLook === noticeLook ? "true" : "false");
+      });
+    }
+
+    document.querySelectorAll("[data-notice-look]").forEach((button) => {
+      button.addEventListener("click", () => {
+        noticeLook = button.dataset.noticeLook || "plain";
+        applyNoticeLook();
+      });
+    });
+    applyNoticeLook();
+
+    const sheet = document.getElementById("sheet");
+    const stage = document.querySelector(".stage");
+
+    /**
+     * Draw the sheet and, when adding, the lightbox.
+     *
+     * @returns Nothing. The sheet is replaced.
+     */
+    function render() {
+      const root = el("div");
+      root.style.display = "flex";
+      root.style.flexDirection = "column";
+      root.style.minHeight = "0";
+      root.style.flex = "1";
+      root.append(header(), split());
+      sheet.replaceChildren(root);
+      stage.querySelectorAll(".lightbox").forEach((node) => node.remove());
+      if (adding) {
+        stage.append(lightbox());
+      }
+      sheet.querySelectorAll("[data-slot]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const prefix = button.dataset.prefix || "";
+          const slot = Number(button.dataset.slot);
+          if (open && open.prefix === prefix && open.slot === slot) {
+            open = null;
+          } else {
+            open = { prefix: prefix, slot: slot };
+          }
+          render();
+        });
+      });
+      const close = sheet.querySelector("[data-close]");
+      if (close) {
+        close.addEventListener("click", () => {
+          open = null;
+          render();
+        });
+      }
+      const add = sheet.querySelector("[data-add]");
+      if (add) {
+        add.addEventListener("click", () => {
+          adding = true;
+          addError = "";
+          addDraft = { name: "", prefix: "" };
+          render();
+        });
+      }
+      sheet.querySelectorAll("[data-rename]").forEach((button) => {
+        button.addEventListener("click", () => {
+          editing = button.dataset.rename || null;
+          render();
+        });
+      });
+      const field = sheet.querySelector("[data-rename-input]");
+      if (field instanceof HTMLInputElement) {
+        field.focus();
+        field.select();
+        field.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            commitName(field.dataset.renameInput || "", field.value);
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            editing = null;
+            render();
+          }
+        });
+        field.addEventListener("blur", () => {
+          if (editing === null) {
+            return;
+          }
+          commitName(field.dataset.renameInput || "", field.value);
+        });
+      }
+      const nameInput = stage.querySelector(".dialog input[name='name']");
+      if (nameInput instanceof HTMLInputElement && adding) {
+        nameInput.focus();
+      }
+    }
+
+    /**
+     * Build the title and the add button.
+     *
+     * @returns The header.
+     */
+    function header() {
+      const row = el("div", { class: "top" });
+      const add = el("button", {
+        class: "add-btn",
+        type: "button",
+        "data-add": "1",
+        "aria-label": "Add controller",
+      });
+      add.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+      row.append(el("h1", {}, ["Controllers"]), add);
+      return row;
+    }
+
+    /**
+     * Lightbox for a new controller. The name and the MQTT prefix are separate.
+     *
+     * @returns The overlay.
+     */
+    function lightbox() {
+      const veil = el("div", { class: "lightbox" });
+      const dialog = el("form", {
+        class: "dialog",
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-labelledby": "add-title",
+      });
+      dialog.append(el("h2", { id: "add-title" }, ["Add controller"]));
+      dialog.append(el("p", { class: "meta" }, [
+        "The name is what you see. The prefix is the start of this controller's topics.",
+      ]));
+      const nameLabel = el("label", {}, ["Name"]);
+      nameLabel.append(el("input", { name: "name", placeholder: "Glasshouse", value: addDraft.name }));
+      const prefixLabel = el("label", {}, ["MQTT prefix"]);
+      prefixLabel.append(el("input", {
+        name: "prefix",
+        placeholder: "glass",
+        value: addDraft.prefix,
+        spellcheck: "false",
+        autocapitalize: "off",
+      }));
+      dialog.append(nameLabel, prefixLabel);
+      if (addError) {
+        dialog.append(el("p", { class: "form-error" }, [addError]));
+      }
+      const actions = el("div", { class: "actions" });
+      actions.append(
+        el("button", { class: "ghost", type: "button", "data-cancel-add": "1" }, ["Cancel"]),
+        el("button", { class: "primary", type: "submit" }, ["Add"]),
+      );
+      dialog.append(actions);
+      veil.append(dialog);
+      veil.addEventListener("click", () => {
+        adding = false;
+        addError = "";
+        render();
+      });
+      dialog.addEventListener("click", (event) => event.stopPropagation());
+      dialog.addEventListener("submit", submitAdd);
+      dialog.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          adding = false;
+          addError = "";
+          render();
+        }
+      });
+      const cancel = dialog.querySelector("[data-cancel-add]");
+      if (cancel) {
+        cancel.addEventListener("click", () => {
+          adding = false;
+          addError = "";
+          render();
+        });
+      }
+      return veil;
+    }
+
+    /**
+     * Store a new controller from the lightbox, or show why it was refused.
+     *
+     * @param event - Submit event.
+     * @returns Nothing.
+     */
+    function submitAdd(event) {
+      event.preventDefault();
+      const data = new FormData(event.target);
+      const name = String(data.get("name") || "").trim();
+      const prefix = String(data.get("prefix") || "").trim();
+      addDraft = { name: name, prefix: prefix };
+      if (name === "") {
+        addError = "Enter a name.";
+        render();
+        return;
+      }
+      if (!prefixPattern.test(prefix)) {
+        addError = "The prefix must start with a letter or number, then only letters, numbers, _ or -.";
+        render();
+        return;
+      }
+      if (controllers.some((item) => item.prefix === prefix)) {
+        addError = "That prefix is already listed.";
+        render();
+        return;
+      }
+      controllers.push({
+        name: name,
+        prefix: prefix,
+        link: "",
+        options: [],
+        slots: [1, 2, 3, 4].map((n) => ({ n: n, state: "Empty", address: "", channels: [] })),
+      });
+      adding = false;
+      addError = "";
+      addDraft = { name: "", prefix: "" };
+      render();
+    }
+
+    /**
+     * Save a display name. A blank name is left as it was.
+     *
+     * @param prefix - MQTT prefix of the controller being renamed.
+     * @param raw - Typed name.
+     * @returns Nothing.
+     */
+    function commitName(prefix, raw) {
+      const name = raw.trim();
+      const controller = controllers.find((item) => item.prefix === prefix);
+      editing = null;
+      if (controller && name !== "") {
+        controller.name = name;
+      }
+      render();
+    }
+
+    /**
+     * Build the boards and, when a slot log is open, the right-hand pane.
+     *
+     * @returns The split.
+     */
+    function split() {
+      const wrap = el("div", { class: open ? "split open" : "split" });
+      const boards = el("div", { class: "boards" });
+      controllers.forEach((controller, index) => boards.append(board(controller, index)));
+      wrap.append(boards);
+      if (open) {
+        wrap.append(logPane());
+      }
+      return wrap;
+    }
+
+    /**
+     * One controller. Installed modules stay in slot order. Empty bays
+     * are gathered into one pane at the bottom.
+     *
+     * @param controller - Name, prefix, link, and slots.
+     * @param index - Position in the list, used for the badge and accent.
+     * @returns The board.
+     */
+    function board(controller, index) {
+      const panel = el("section", { class: "board" });
+      panel.style.setProperty("--accent", accents[index % accents.length]);
+      const head = el("div", { class: "board-head" });
+      const name = el("div", { class: "slot-top" });
+      name.append(el("div", { class: "badge" }, [String(index + 1).padStart(2, "0")]));
+      name.append(nameBlock(controller));
+      const tools = el("div", { class: "board-tools" });
+      const link = el("label", {}, ["Link"]);
+      link.append(select(controller.link, controller.options));
+      tools.append(link, el("button", { class: "delete", type: "button" }, ["Delete"]));
+      head.append(name, tools);
+      panel.append(head);
+      const installed = controller.slots.filter((slot) => slot.state !== "Empty");
+      const empty = controller.slots.filter((slot) => slot.state === "Empty");
+      if (installed.length > 0) {
+        panel.append(moduleGrid(controller, installed));
+      }
+      if (empty.length > 0) {
+        panel.append(emptyPane(controller, empty));
+      }
+      return panel;
+    }
+
+    /**
+     * The display name, which can be edited, and the MQTT prefix under it.
+     *
+     * @param controller - Board being titled.
+     * @returns The title block.
+     */
+    function nameBlock(controller) {
+      const titles = el("div");
+      if (editing === controller.prefix) {
+        titles.append(el("input", {
+          class: "name-field",
+          value: controller.name,
+          "aria-label": "Controller name",
+          "data-rename-input": controller.prefix,
+        }));
+      } else {
+        titles.append(el("button", {
+          class: "name-btn",
+          type: "button",
+          "data-rename": controller.prefix,
+          "aria-label": "Rename " + controller.name,
+        }, [controller.name]));
+      }
+      titles.append(el("p", { class: "prefix" }, [controller.prefix]));
+      return titles;
+    }
+
+    /**
+     * A quiet pane for one or more empty bays.
+     *
+     * @param controller - The board these bays belong to.
+     * @param slots - Consecutive empty bays.
+     * @returns The pane.
+     */
+    function emptyPane(controller, slots) {
+      const pane = el("div", { class: "group bay-pane" });
+      slots.forEach((slot) => {
+        const row = el("div", { class: "bay" });
+        const text = el("div");
+        text.append(el("p", { class: "eyebrow" }, ["Slot " + slot.n]));
+        text.append(el("h3", {}, ["Empty"]));
+        row.append(text, logButton(controller.prefix, slot.n));
+        pane.append(row);
+      });
+      return pane;
+    }
+
+    /**
+     * Cards for a run of installed modules.
+     *
+     * @param controller - The board these modules belong to.
+     * @param slots - Consecutive occupied bays.
+     * @returns The grid.
+     */
+    function moduleGrid(controller, slots) {
+      const grid = el("div", { class: "group modules" });
+      slots.forEach((slot) => grid.append(moduleCard(controller, slot)));
+      return grid;
+    }
+
+    /**
+     * One installed module. The kind is the title. The log sits at the top right.
+     *
+     * @param controller - The board this module belongs to.
+     * @param slot - Occupied bay.
+     * @returns The card.
+     */
+    function moduleCard(controller, slot) {
+      const selected = open && open.prefix === controller.prefix && open.slot === slot.n;
+      const card = el("article", { class: selected ? "slot on" : "slot" });
+      const top = el("div", { class: "slot-top" });
+      const text = el("div");
+      text.append(el("p", { class: "eyebrow" }, ["Slot " + slot.n + (slot.address ? " · " + slot.address : "")]));
+      text.append(el("h3", { class: "kind" }, [slot.state.replace("Online ", "")]));
+      top.append(text);
+      card.append(top, logButton(controller.prefix, slot.n));
+      const warnings = [];
+      if (slot.addressWarning) {
+        warnings.push("Address does not match this slot.");
+      }
+      if (slot.cutoff) {
+        warnings.push("This slot cannot be commanded yet. Its output count is not confirmed, so the 15-minute cutoff is not protecting it.");
+      }
+      if (warnings.length > 0) {
+        const stack = el("div", { class: "notices" });
+        warnings.forEach((text) => stack.append(el("p", { class: "warn" }, [text])));
+        card.append(stack);
+      }
+      const sensor = slot.state.includes("Sensor");
+      const table = el("table");
+      const thead = el("thead");
+      const hr = el("tr");
+      const columns = sensor ? ["Channel", "Reported", "Link"] : ["Channel", "Reported", "Wanted", "Link"];
+      columns.forEach((label) => hr.append(el("th", {}, [label])));
+      thead.append(hr);
+      const body = el("tbody");
+      slot.channels.forEach((channel) => {
+        const tr = el("tr");
+        const name = el("td");
+        name.append(document.createTextNode(channel.title + " "));
+        if (channel.stale) {
+          name.append(el("span", { class: "stale" }, ["stale"]));
+        }
+        tr.append(name);
+        tr.append(el("td", {}, [channel.payload]));
+        if (!sensor) {
+          tr.append(el("td", { class: "meta" }, [channel.wanted || ""]));
+        }
+        const link = el("td");
+        link.append(select(channel.link, channel.options));
+        tr.append(link);
+        body.append(tr);
+      });
+      table.append(thead, body);
+      card.append(table);
+      return card;
+    }
+
+    /**
+     * The log icon for one bay.
+     *
+     * @param prefix - Controller topic prefix.
+     * @param slot - Bay number.
+     * @returns The button.
+     */
+    function logButton(prefix, slot) {
+      const pressed = open && open.prefix === prefix && open.slot === slot;
+      const button = el("button", {
+        class: "log-btn",
+        type: "button",
+        "aria-label": "Log for " + prefix + " slot " + slot,
+        "aria-pressed": pressed ? "true" : "false",
+        "data-prefix": prefix,
+        "data-slot": String(slot),
+      });
+      button.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.2 2.4h5.1L12.6 5.6V13.6H4.2V2.4Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M9.1 2.6V5.6h3.2" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M6.1 8.2h4.4M6.1 10.6h4.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+      return button;
+    }
+
+    /**
+     * The right-hand message pane for the open bay.
+     *
+     * @returns The pane.
+     */
+    function logPane() {
+      const panel = el("section", { class: "log-pane", "aria-label": "MQTT log" });
+      const head = el("div", { class: "log-head" });
+      const controller = controllers.find((item) => item.prefix === open.prefix);
+      const titles = el("div");
+      titles.append(el("h3", {}, [(controller ? controller.name : open.prefix) + " · Slot " + open.slot]));
+      titles.append(el("p", { class: "meta" }, [(controller ? controller.prefix : open.prefix) + " · newest first."]));
+      head.append(titles);
+      head.append(el("button", { class: "log-btn", type: "button", "data-close": "1", "aria-label": "Close log" }));
+      panel.append(head);
+      const close = head.lastChild;
+      close.innerHTML = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+      const list = el("div", { class: "rows" });
+      const rows = messages.filter((message) => message.prefix === open.prefix && message.slot === open.slot).slice().reverse();
+      if (rows.length === 0) {
+        list.append(el("p", { class: "meta" }, ["No messages."]));
+      } else {
+        rows.forEach((message) => list.append(messageRow(message)));
+      }
+      panel.append(list);
+      return panel;
+    }
+
+    /**
+     * One log line.
+     *
+     * @param message - Sample MQTT message.
+     * @returns The row.
+     */
+    function messageRow(message) {
+      const row = el("div", { class: "msg" });
+      row.append(el("span", {}, [message.t]));
+      row.append(el("span", { class: message.dir === "out" ? "dir out" : "dir" }, [message.dir]));
+      const body = el("span", { class: "body" });
+      body.append(el("span", { class: "topic" }, [message.topic + " "]));
+      body.append(el("b", {}, [message.payload]));
+      row.append(body);
+      if (message.note) {
+        row.append(el("span", { class: "extra" }, [message.note]));
+      }
+      return row;
+    }
+
+    /**
+     * A link dropdown. Not linked is the first choice.
+     *
+     * @param value - Currently linked name. Empty is not linked.
+     * @param options - Yard objects this control can name.
+     * @returns The select.
+     */
+    function select(value, options) {
+      const node = el("select");
+      node.append(el("option", { value: "" }, ["Not linked"]));
+      options.forEach((name) => {
+        const option = el("option", { value: name }, [name]);
+        if (name === value) {
+          option.selected = true;
+        }
+        node.append(option);
+      });
+      return node;
+    }
+
+    /**
+     * Create an element.
+     *
+     * @param tag - Tag name.
+     * @param attrs - Attributes.
+     * @param children - Text or nodes.
+     * @returns The element.
+     */
+    function el(tag, attrs, children) {
+      const node = document.createElement(tag);
+      Object.entries(attrs || {}).forEach(([key, value]) => {
+        if (value !== null && value !== undefined) {
+          node.setAttribute(key, value);
+        }
+      });
+      (children || []).forEach((child) => {
+        node.append(typeof child === "string" ? document.createTextNode(child) : child);
+      });
+      return node;
+    }
+
+    render();
+  </script>
+</body>
+</html>

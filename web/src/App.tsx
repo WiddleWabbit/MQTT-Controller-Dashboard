@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Editor, EditorFrame } from "./editor/Editor";
 import { createObject, hardwareChoices, nextPlacement } from "./editor/edit";
 import { applySnapshot } from "./live/applySnapshot";
@@ -6,7 +6,7 @@ import { deleteBlockedNotice, deleteControllerOutcome, linkedNames } from "./liv
 import { browserStore, loadScheduleBar, loadYardStyle, saveScheduleBar, saveYardStyle } from "./preferences";
 import type { CommandSender } from "./StatusPage";
 import { StatusPage } from "./StatusPage";
-import type { WatchSnapshot } from "./live/types";
+import type { MqttLogLine, WatchSnapshot } from "./live/types";
 import { SchedulesPage } from "./schedules/SchedulesPage";
 import type { ScheduleRequest, ScheduleRow, SiteSettings } from "./schedules/form";
 import { SettingsPage } from "./settings/SettingsPage";
@@ -53,6 +53,9 @@ export function App() {
   const [style, setStyle] = useState<YardStyle>(() => loadYardStyle(browserStore()));
   const [schedulesOpen, setSchedulesOpen] = useState(() => loadScheduleBar(browserStore()));
   const [posedField, setPosedField] = useState<string | null>(null);
+  const [openLog, setOpenLog] = useState<{ prefix: string; slot: number } | null>(null);
+  const [logMessages, setLogMessages] = useState<MqttLogLine[]>([]);
+  const logTicket = useRef(0);
   const sun = useSolarPosition(site.latitude, site.longitude);
 
   useEffect(() => {
@@ -531,6 +534,34 @@ export function App() {
     });
   };
 
+  const closeSlotLog = () => {
+    logTicket.current += 1;
+    setOpenLog(null);
+    setLogMessages([]);
+  };
+
+  const openSlotLog = (prefix: string, slot: number) => {
+    const ticket = logTicket.current + 1;
+    logTicket.current = ticket;
+    setOpenLog({ prefix, slot });
+    setLogMessages([]);
+    void fetch(`/api/controllers/${encodeURIComponent(prefix)}/slots/${slot}/log`, {
+      credentials: "same-origin",
+    })
+      .then((response) => (response.ok ? response.json() : { messages: [] }))
+      .then((body: { messages?: MqttLogLine[] }) => {
+        if (logTicket.current !== ticket) {
+          return;
+        }
+        setLogMessages(body.messages ?? []);
+      })
+      .catch(() => {
+        if (logTicket.current === ticket) {
+          setLogMessages([]);
+        }
+      });
+  };
+
   return (
     <div
       className={shellClass}
@@ -673,15 +704,43 @@ export function App() {
             snapshot={snapshot}
             authenticated={authenticated}
             notice={notice}
-            onAddPrefix={(prefix) => {
-              void postJson("/api/controllers", { prefix }).then((response) => {
-                if (response.status === 204) {
+            onAddController={async (name, prefix) => {
+              const response = await postJson("/api/controllers", { name, prefix });
+              if (response.status === 204) {
+                setNotice("");
+                return "";
+              }
+              if (response.status === 401) {
+                setAuthenticated(false);
+                return "Log in to add a controller.";
+              }
+              if (response.status === 409) {
+                return "That prefix is already listed.";
+              }
+              return "The prefix was not accepted.";
+            }}
+            onRename={(prefix, name) => {
+              void fetch(`/api/controllers/${encodeURIComponent(prefix)}`, {
+                method: "PATCH",
+                credentials: "same-origin",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name }),
+              }).then((response) => {
+                if (response.status === 401) {
+                  setAuthenticated(false);
                   setNotice("");
+                  setMessage("Log in to rename a controller.");
                   return;
                 }
-                setNotice(response.status === 409 ? "That controller is already listed." : "The prefix was not accepted.");
+                if (response.status !== 204) {
+                  setNotice("The name was not saved.");
+                }
               });
             }}
+            openLog={openLog}
+            logMessages={logMessages}
+            onOpenLog={openSlotLog}
+            onCloseLog={closeSlotLog}
             onNotice={setNotice}
             onDeletePrefix={(prefix) => {
               void fetch(`/api/controllers/${encodeURIComponent(prefix)}`, {
