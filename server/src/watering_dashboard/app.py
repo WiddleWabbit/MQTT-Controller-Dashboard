@@ -107,7 +107,7 @@ class RecordingPublisher:
 
 
 class _PublisherGate:
-    """Forwards publishes, then stores each one in the MQTT log."""
+    """Forwards publishes to a live session, then stores each one in the MQTT log."""
 
     def __init__(
         self,
@@ -115,6 +115,7 @@ class _PublisherGate:
         repositories: dict[str, Repository | None],
         yard: dict[str, object],
         clock_now: Callable[[], datetime],
+        broker_up: Callable[[], bool] | None = None,
     ) -> None:
         """Start forwarding to the recorder.
 
@@ -123,18 +124,24 @@ class _PublisherGate:
             repositories: Holds the open repository once startup has run.
             yard: In-memory bindings. The object id is taken from here.
             clock_now: UTC clock for the log line.
+            broker_up: Live MQTT session flag. None means this is an HTTP
+                test and every command is recorded. False drops the batch
+                without forwarding or logging.
         """
         self.inner: RecordingPublisher | object = inner
         self._repositories = repositories
         self._yard = yard
         self._now = clock_now
+        self._broker_up = broker_up
 
     def submit(self, outbounds: list) -> None:
         """Forward publishes, then record each command.
 
         Args:
-            outbounds: Command messages.
+            outbounds: Command messages. Ignored while the broker is down.
         """
+        if self._broker_up is not None and not self._broker_up():
+            return
         self.inner.submit(outbounds)  # type: ignore[attr-defined]
         repository = self._repositories.get("repo")
         if repository is None:
@@ -232,7 +239,13 @@ def create_app(
     repo_box: dict[str, Repository | None] = {"repo": None}
     yard_box: dict[str, object] = {"layout": None, "revision": 0, "items": []}
     names_box: dict[str, list[tuple[str, str]]] = {"rows": []}
-    publisher = _PublisherGate(recorder, repo_box, yard_box, now)
+    publisher = _PublisherGate(
+        recorder,
+        repo_box,
+        yard_box,
+        now,
+        connection.get if start_mqtt else None,
+    )
     plan_box: dict[str, object] = {
         "schedules": [],
         "runtime": {},
