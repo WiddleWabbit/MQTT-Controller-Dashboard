@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Editor, EditorFrame } from "./editor/Editor";
 import { createObject, hardwareChoices, nextPlacement } from "./editor/edit";
 import { applySnapshot } from "./live/applySnapshot";
@@ -6,7 +6,8 @@ import { deleteBlockedNotice, deleteControllerOutcome, linkedNames } from "./liv
 import { browserStore, loadScheduleBar, loadYardStyle, saveScheduleBar, saveYardStyle } from "./preferences";
 import type { CommandSender } from "./StatusPage";
 import { StatusPage } from "./StatusPage";
-import type { MqttLogLine, WatchSnapshot } from "./live/types";
+import { slotLogPath, useMqttLog } from "./live/mqttLog";
+import type { WatchSnapshot } from "./live/types";
 import { SchedulesPage } from "./schedules/SchedulesPage";
 import type { ScheduleRequest, ScheduleRow, SiteSettings } from "./schedules/form";
 import { SettingsPage } from "./settings/SettingsPage";
@@ -54,8 +55,7 @@ export function App() {
   const [schedulesOpen, setSchedulesOpen] = useState(() => loadScheduleBar(browserStore()));
   const [posedField, setPosedField] = useState<string | null>(null);
   const [openLog, setOpenLog] = useState<{ prefix: string; slot: number } | null>(null);
-  const [logMessages, setLogMessages] = useState<MqttLogLine[]>([]);
-  const logTicket = useRef(0);
+  const slotLog = useMqttLog(openLog === null ? null : slotLogPath(openLog.prefix, openLog.slot));
   const sun = useSolarPosition(site.latitude, site.longitude);
 
   useEffect(() => {
@@ -535,31 +535,11 @@ export function App() {
   };
 
   const closeSlotLog = () => {
-    logTicket.current += 1;
     setOpenLog(null);
-    setLogMessages([]);
   };
 
   const openSlotLog = (prefix: string, slot: number) => {
-    const ticket = logTicket.current + 1;
-    logTicket.current = ticket;
     setOpenLog({ prefix, slot });
-    setLogMessages([]);
-    void fetch(`/api/controllers/${encodeURIComponent(prefix)}/slots/${slot}/log`, {
-      credentials: "same-origin",
-    })
-      .then((response) => (response.ok ? response.json() : { messages: [] }))
-      .then((body: { messages?: MqttLogLine[] }) => {
-        if (logTicket.current !== ticket) {
-          return;
-        }
-        setLogMessages(body.messages ?? []);
-      })
-      .catch(() => {
-        if (logTicket.current === ticket) {
-          setLogMessages([]);
-        }
-      });
   };
 
   return (
@@ -738,7 +718,8 @@ export function App() {
               });
             }}
             openLog={openLog}
-            logMessages={logMessages}
+            logMessages={slotLog.messages}
+            logError={slotLog.error}
             onOpenLog={openSlotLog}
             onCloseLog={closeSlotLog}
             onNotice={setNotice}

@@ -9,7 +9,8 @@ import {
   zoneCommandBody,
   zoneId,
 } from "../live/commands";
-import type { DesiredBit, MqttLogLine, ReportedChannel } from "../live/types";
+import { objectLogPath, useMqttLog } from "../live/mqttLog";
+import type { DesiredBit, ReportedChannel } from "../live/types";
 import type { BindingItem, SceneObject } from "./types";
 import { HistoryChart } from "../reports/HistoryChart";
 import { applyObjectDetails, type WalkType } from "./walk";
@@ -548,39 +549,13 @@ function DetailForm(props: {
 /**
  * MQTT lines that named this yard object, newest first.
  *
+ * The pane reads on open and again every 30 seconds until it closes.
+ *
  * @param props - The object id and a close handler.
  * @returns The log pane.
  */
 function ObjectLog(props: { objectId: string; name: string; onClose: () => void }) {
-  const [messages, setMessages] = useState<MqttLogLine[]>([]);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    const controller = new AbortController();
-    setMessages([]);
-    setError("");
-    void fetch(`/api/objects/${encodeURIComponent(props.objectId)}/log`, {
-      credentials: "same-origin",
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        if (!response.ok) {
-          throw new Error("log");
-        }
-        return (await response.json()) as { messages?: MqttLogLine[] };
-      })
-      .then((body) => {
-        if (!controller.signal.aborted) {
-          setMessages(body.messages ?? []);
-        }
-      })
-      .catch((reason: unknown) => {
-        if (isAbort(reason) || controller.signal.aborted) {
-          return;
-        }
-        setError("The log could not be loaded.");
-      });
-    return () => controller.abort();
-  }, [props.objectId]);
+  const log = useMqttLog(objectLogPath(props.objectId));
   return (
     <section className="object-pane" aria-label="MQTT log">
       <div className="log-head">
@@ -593,9 +568,9 @@ function ObjectLog(props: { objectId: string; name: string; onClose: () => void 
         </button>
       </div>
       <div className="rows">
-        {error !== "" ? <p className="warn">{error}</p> : null}
-        {error === "" && messages.length === 0 ? <p className="meta">No messages.</p> : null}
-        {messages.map((message, index) => (
+        {log.error !== "" ? <p className="warn">{log.error}</p> : null}
+        {log.error === "" && log.messages.length === 0 ? <p className="meta">No messages.</p> : null}
+        {log.messages.map((message, index) => (
           <div key={`${message.received_at}-${message.topic}-${index}`} className="msg">
             <span>{logClock.format(new Date(message.received_at))}</span>
             <span className={message.direction === "out" ? "dir out" : "dir"}>{message.direction}</span>
@@ -883,16 +858,6 @@ function desiredRow(
 
 function text(value: number | null | undefined): string {
   return value === null || value === undefined ? "" : String(value);
-}
-
-/**
- * Report whether a fetch failure is the abort from leaving the page.
- *
- * @param reason - Value caught from `fetch`.
- * @returns True when the request was aborted.
- */
-function isAbort(reason: unknown): boolean {
-  return reason instanceof Error && reason.name === "AbortError";
 }
 
 function ChevronLeftIcon(): ReactNode {

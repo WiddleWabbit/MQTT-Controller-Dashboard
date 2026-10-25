@@ -287,6 +287,28 @@ describe("StatusPage", () => {
     expect(html).toContain('aria-pressed="true"');
   });
 
+  it("keeps the slot lines when a refresh fails", () => {
+    const html = renderToStaticMarkup(
+      <StatusPage
+        snapshot={snapshot}
+        openLog={{ prefix: "watering", slot: 1 }}
+        logError="The log could not be loaded."
+        logMessages={[
+          {
+            received_at: Date.UTC(2026, 9, 12, 6, 0),
+            direction: "in",
+            topic: "watering/slot/1/pump",
+            payload: "off",
+            object_id: null,
+          },
+        ]}
+      />,
+    );
+    expect(html).toContain("The log could not be loaded.");
+    expect(html).toContain(">off<");
+    expect(html).not.toContain("No messages.");
+  });
+
   it("shows the display name and the add button when signed in", () => {
     const named: WatchSnapshot = {
       ...snapshot,

@@ -52,6 +52,7 @@ const logClock = new Intl.DateTimeFormat("en-AU", {
  * @param props.onBind - Replaces the binding set. Shown only when signed in.
  * @param props.openLog - The bay whose log is open, if any.
  * @param props.logMessages - Messages for that bay, newest first.
+ * @param props.logError - Load sentence. Empty after a successful read.
  * @param props.onOpenLog - Opens one bay's log.
  * @param props.onCloseLog - Closes the log pane.
  * @returns The controllers layout.
@@ -69,6 +70,7 @@ export function StatusPage(props: {
   onBind?: (items: BindingItem[]) => void;
   openLog?: { prefix: string; slot: number } | null;
   logMessages?: MqttLogLine[];
+  logError?: string;
   onOpenLog?: (prefix: string, slot: number) => void;
   onCloseLog?: () => void;
 }) {
@@ -85,6 +87,7 @@ export function StatusPage(props: {
     onBind,
     openLog = null,
     logMessages = [],
+    logError = "",
     onOpenLog,
     onCloseLog,
   } = props;
@@ -240,6 +243,7 @@ export function StatusPage(props: {
             prefix={openLog.prefix}
             slot={openLog.slot}
             messages={logMessages}
+            error={logError}
             objects={objects}
             onClose={() => onCloseLog?.()}
           />
@@ -511,6 +515,7 @@ function LogPane(props: {
   prefix: string;
   slot: number;
   messages: MqttLogLine[];
+  error: string;
   objects: SceneObject[];
   onClose: () => void;
 }) {
@@ -528,7 +533,8 @@ function LogPane(props: {
         </button>
       </div>
       <div className="rows">
-        {props.messages.length === 0 ? <p className="meta">No messages.</p> : null}
+        {props.error !== "" ? <p className="warn">{props.error}</p> : null}
+        {props.error === "" && props.messages.length === 0 ? <p className="meta">No messages.</p> : null}
         {props.messages.map((message, index) => {
           const note = objectNote(message.object_id, props.objects);
           return (

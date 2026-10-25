@@ -26,8 +26,8 @@ Authenticated writes: everything that mutates, including pump reset and immediat
 | `POST /api/controllers` `{prefix, name?}` | yes | Insert and subscribe. `name` is the display name. Omitted, it is the prefix. 409 if the prefix exists. 400 `bad_prefix` if the pattern fails. 400 `bad_name` if the name is blank, longer than 64 characters, or contains a newline. |
 | `PATCH /api/controllers/{prefix}` `{name}` | yes | Rename. The prefix stays. 404 if the prefix is unknown. 400 `bad_name` for a blank or illegal name. |
 | `DELETE /api/controllers/{prefix}` | yes | 409 if a binding remains. Otherwise unsubscribe and delete. History rows stay. Log rows go. |
-| `GET /api/controllers/{prefix}/slots/{slot}/log` | no | Newest 200 MQTT lines for that bay: `received_at`, `direction` (`in` or `out`), `topic`, `payload`, `object_id`. 400 `bad_slot` outside 1..4. 404 if the prefix is unknown. |
-| `GET /api/objects/{object_id}/log` | no | Newest 200 MQTT lines that named that yard object, across slots. Same document as the slot log. 404 if the object is not in the current layout. |
+| `GET /api/controllers/{prefix}/slots/{slot}/log` | no | Newest 200 MQTT lines for that bay: `received_at`, `direction` (`in` or `out`), `topic`, `payload`, `object_id`. 400 `bad_slot` outside 1..4. 404 if the prefix is unknown. The open pane repeats this read every 30 seconds. |
+| `GET /api/objects/{object_id}/log` | no | Newest 200 MQTT lines that named that yard object, across slots. Same document as the slot log. 404 if the object is not in the current layout. The open pane repeats this read every 30 seconds. |
 | `GET /api/schedules` | no | List, including enabled flag, `colour`, and next edge in site local time. |
 | `POST /api/schedules`, `PUT /api/schedules/{id}`, `DELETE /api/schedules/{id}` | yes | Zone ids must be zones. Pump id must be a pump. Duration 60..14400. At least one weekday. `colour` is `royal`, `green`, `amber`, `violet`, or `teal`. |
 | `GET /api/site`, `PUT /api/site` | write is auth | Timezone, latitude, longitude. Both coordinates null, or both inside range. Otherwise 400 `bad_body` and the stored row stays. |
