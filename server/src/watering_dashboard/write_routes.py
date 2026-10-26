@@ -305,6 +305,31 @@ def install_write_routes(
         rows = repository.mqtt_log(prefix, slot)
         return JSONResponse({"messages": [_log_document(row) for row in rows]})
 
+    @app.get("/api/controllers/{prefix}/log")
+    async def controller_log(prefix: str, request: Request) -> JSONResponse:
+        """Return one controller's MQTT lines, newest first.
+
+        Args:
+            prefix: Controller topic prefix.
+            request: Current request. ``slot`` is optional and is 1..4.
+
+        Returns:
+            200 with at most 200 messages. Without ``slot``, the lines
+            come from every bay. With ``slot``, only that bay. 400
+            ``bad_slot`` when ``slot`` is present and not 1..4. 404 when
+            the prefix is not registered. No login.
+        """
+        raw = request.query_params.get("slot")
+        slot: int | None = None
+        if raw is not None:
+            if raw not in {"1", "2", "3", "4"}:
+                return JSONResponse({"error": "bad_slot"}, status_code=400)
+            slot = int(raw)
+        if prefix not in repository.controllers():
+            return JSONResponse({"error": "not_found"}, status_code=404)
+        rows = repository.mqtt_log_for_prefix(prefix, slot)
+        return JSONResponse({"messages": [_log_document(row) for row in rows]})
+
     @app.get("/api/objects/{object_id}/log")
     async def object_log(object_id: str) -> JSONResponse:
         """Return MQTT lines that named one yard object, newest first.
@@ -534,6 +559,7 @@ def _log_document(row: MqttLogRow) -> dict:
         "topic": row.topic,
         "payload": row.payload,
         "object_id": row.object_id,
+        "slot": row.slot,
     }
 
 

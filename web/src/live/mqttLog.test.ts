@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LOG_POLL_MS, nextLogView, objectLogPath, pollMqttLog, slotLogPath } from "./mqttLog";
+import { LOG_POLL_MS, controllerLogPath, nextLogView, objectLogPath, pollMqttLog, slotLogPath } from "./mqttLog";
 import type { MqttLogLine } from "./types";
 
 /** One stored line, with the payload as the only varying field. */
@@ -24,6 +24,8 @@ describe("log paths", () => {
     expect(slotLogPath("watering", 2)).toBe("/api/controllers/watering/slots/2/log");
     expect(slotLogPath("a b", 1)).toBe("/api/controllers/a%20b/slots/1/log");
     expect(objectLogPath("pump house")).toBe("/api/objects/pump%20house/log");
+    expect(controllerLogPath("watering", null)).toBe("/api/controllers/watering/log");
+    expect(controllerLogPath("a b", 4)).toBe("/api/controllers/a%20b/log?slot=4");
   });
 });
 

@@ -72,6 +72,24 @@ describe("YardTools", () => {
     expect(html).toContain('aria-label="Schedules"');
   });
 
+  it("hides the schedule toggle on the controller page and on the full-width pages", () => {
+    for (const page of ["controller", "schedules", "hardware"]) {
+      const html = renderToStaticMarkup(
+        <YardTools
+          page={page}
+          canEdit
+          editing={false}
+          schedulesOpen
+          north={0}
+          onEdit={() => undefined}
+          onToggleSchedules={() => undefined}
+          onRotateNorth={() => undefined}
+        />,
+      );
+      expect(html).not.toContain('aria-label="Schedules"');
+    }
+  });
+
   it("shows a notice under the buttons", () => {
     const html = renderToStaticMarkup(
       <YardTools

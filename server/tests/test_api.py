@@ -796,6 +796,31 @@ def test_object_log_follows_the_yard_object() -> None:
         assert all(row["object_id"] == "pump-house" for row in followed)
 
 
+def test_controller_log_is_every_slot_newest_first() -> None:
+    """A controller log is unauthenticated and spans every bay on that prefix."""
+    app = _client_app()
+    with TestClient(app) as client:
+        assert client.get("/api/controllers/missing/log").status_code == 404
+        assert client.get("/api/controllers/watering/log", params={"slot": 9}).status_code == 400
+        assert client.get("/api/controllers/watering/log", params={"slot": "nope"}).status_code == 400
+        assert client.get("/api/controllers/watering/log").json()["messages"] == []
+        recent = datetime.now(timezone.utc) - timedelta(minutes=5)
+        _feed(app, client, "watering/slot/1/sensor/2", "connected 612", recent)
+        _feed(app, client, "watering/slot/2/pump", "on", recent + timedelta(seconds=1))
+        _feed(app, client, "watering/slot/4/solenoid/1", "off", recent + timedelta(seconds=2))
+        messages = client.get("/api/controllers/watering/log").json()["messages"]
+        assert [(row["slot"], row["payload"]) for row in messages] == [
+            (4, "off"),
+            (2, "on"),
+            (1, "connected 612"),
+        ]
+        assert messages[1]["direction"] == "in"
+        assert messages[1]["topic"] == "watering/slot/2/pump"
+        slot2 = client.get("/api/controllers/watering/log", params={"slot": 2}).json()["messages"]
+        assert [(row["slot"], row["payload"]) for row in slot2] == [(2, "on")]
+        assert client.get("/api/controllers/watering/log", params={"slot": 3}).json()["messages"] == []
+
+
 def test_sqlite_reopen_keeps_desired(tmp_path: Path) -> None:
     """Desired bits are still there after the process opens the file again."""
     database = str(tmp_path / "dashboard.sqlite")

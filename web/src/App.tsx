@@ -14,7 +14,7 @@ import { SettingsPage } from "./settings/SettingsPage";
 import type { SiteRequest } from "./settings/site";
 import { MenuRail } from "./shell/MenuRail";
 import { ScheduleBar } from "./shell/ScheduleBar";
-import { scheduleListVisible, widePage } from "./shell/sheets";
+import { scheduleListVisible, scheduleSummaryVisible, widePage } from "./shell/sheets";
 import { YardTools } from "./shell/YardTools";
 import { fieldBackground, type YardStyle } from "./yard/appearance";
 import { LIVE_WEATHER } from "./yard/daylight";
@@ -515,7 +515,7 @@ export function App() {
     }
   };
 
-  const summaryOpen = schedulesOpen && !widePage(page);
+  const summaryOpen = scheduleSummaryVisible(page, schedulesOpen);
   const shellClass = ["shell", summaryOpen ? "schedules-open" : "", canEdit && editing ? "editing" : ""]
     .filter((part) => part !== "")
     .join(" ");
@@ -671,6 +671,10 @@ export function App() {
             desired={snapshot?.desired ?? []}
             levels={snapshot?.levels ?? []}
             cutoff={focusedCutoff}
+            slots={snapshot?.slots ?? []}
+            objects={shownLayout.objects}
+            bindings={bindings?.items ?? []}
+            cutoffs={snapshot?.cutoff_unprotected ?? []}
             authenticated={authenticated}
             onCommand={onCommand}
             onStep={(direction) => stepFocus(direction)}

@@ -1302,7 +1302,7 @@
           ariaLabel: "History for " + state.item.name,
           ariaPressed: pane === "history" ? "true" : "false",
           onclick: () => togglePane("history"),
-          html: ICONS.history,
+          html: page === "controller" ? ICONS.log : ICONS.history,
         }),
         page === "controller"
           ? null

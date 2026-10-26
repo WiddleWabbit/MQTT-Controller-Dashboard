@@ -1351,6 +1351,67 @@ li > .warn {
   font-size: 13px;
 }
 
+.object-page .summary {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.object-page .bays {
+  display: flex;
+  flex-direction: column;
+  margin-top: 4px;
+}
+
+.object-page .bay {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 2px 8px;
+  align-items: baseline;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.object-page .bay .slot-label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.object-page .bay h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.object-page .bay h3.is-quiet {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.object-page .bay .meta {
+  grid-column: 2;
+  margin: 0;
+  font-size: 13px;
+}
+
+.object-page .bay .notices {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+}
+
+.object-page .history-ranges {
+  margin-top: 8px;
+}
+
+.object-page .msg .extra {
+  grid-column: 1 / -1;
+  color: var(--muted);
+}
+
 .object-page .object-pane {
   display: flex;
   flex-direction: column;

@@ -28,6 +28,24 @@ export function objectLogPath(objectId: string): string {
   return `/api/objects/${encodeURIComponent(objectId)}/log`;
 }
 
+/**
+ * Path for every MQTT line on one controller.
+ *
+ * A null slot is the whole prefix. A slot is that bay only, still the
+ * newest 200 rather than a filter of the mixed list.
+ *
+ * @param prefix - Controller topic prefix.
+ * @param slot - Motherboard slot, or null for every bay.
+ * @returns The controller log URL path.
+ */
+export function controllerLogPath(prefix: string, slot: number | null): string {
+  const path = `/api/controllers/${encodeURIComponent(prefix)}/log`;
+  if (slot === null) {
+    return path;
+  }
+  return `${path}?slot=${slot}`;
+}
+
 /** One finished read. A failure leaves the lines already on screen. */
 export type LogRead = { ok: true; messages: MqttLogLine[] } | { ok: false };
 

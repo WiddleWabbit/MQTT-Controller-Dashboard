@@ -1,8 +1,10 @@
 import { Compass } from "../yard/Compass";
+import { scheduleToggleVisible } from "./sheets";
 
 /**
  * The schedule toggle, the yard pencil, and the compass, fixed at the top right.
  *
+ * The clock is omitted on the controller page, Hardware, and Schedules.
  * The compass is mounted only while the yard editor is open. The pencil is
  * mounted on the yard page, when the operator can edit and is not already editing.
  *
@@ -24,14 +26,16 @@ export function YardTools(props: {
   return (
     <div className="yard-tools">
       {props.editing ? <Compass north={props.north} onRotate={props.onRotateNorth} /> : null}
-      <button
-        type="button"
-        aria-label="Schedules"
-        aria-pressed={props.schedulesOpen}
-        onClick={props.onToggleSchedules}
-      >
-        <ClockIcon />
-      </button>
+      {scheduleToggleVisible(props.page) ? (
+        <button
+          type="button"
+          aria-label="Schedules"
+          aria-pressed={props.schedulesOpen}
+          onClick={props.onToggleSchedules}
+        >
+          <ClockIcon />
+        </button>
+      ) : null}
       {props.page === "yard" && props.canEdit && !props.editing ? (
         <button type="button" aria-label="Edit yard" onClick={props.onEdit}>
           <PencilIcon />

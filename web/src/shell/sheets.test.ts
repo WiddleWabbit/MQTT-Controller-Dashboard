@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { scheduleListVisible, widePage } from "./sheets";
+import { scheduleListVisible, scheduleSummaryVisible, scheduleToggleVisible, widePage } from "./sheets";
 
 describe("widePage", () => {
   it("gives Hardware and Schedules the full width beside the rail", () => {
@@ -21,15 +21,42 @@ describe("scheduleListVisible", () => {
   });
 
   it("keeps the list current while the summary is open on a narrow page", () => {
-    for (const page of ["yard", "tank", "zone", "pump", "controller", "settings"]) {
+    for (const page of ["yard", "tank", "zone", "pump", "settings"]) {
       expect(scheduleListVisible(page, true)).toBe(true);
     }
   });
 
-  it("leaves the list alone when the summary is shut or Hardware hides it", () => {
+  it("leaves the list alone when the summary is shut or a full page hides it", () => {
     expect(scheduleListVisible("yard", false)).toBe(false);
     expect(scheduleListVisible("settings", false)).toBe(false);
     expect(scheduleListVisible("hardware", true)).toBe(false);
     expect(scheduleListVisible("hardware", false)).toBe(false);
+    expect(scheduleListVisible("controller", true)).toBe(false);
+    expect(scheduleListVisible("controller", false)).toBe(false);
+  });
+});
+
+describe("scheduleToggleVisible", () => {
+  it("hides the clock on the controller page and on the full-width pages", () => {
+    expect(scheduleToggleVisible("controller")).toBe(false);
+    expect(scheduleToggleVisible("schedules")).toBe(false);
+    expect(scheduleToggleVisible("hardware")).toBe(false);
+  });
+
+  it("keeps the clock on the yard, the other object pages, and settings", () => {
+    for (const page of ["yard", "tank", "zone", "pump", "settings"]) {
+      expect(scheduleToggleVisible(page)).toBe(true);
+    }
+  });
+});
+
+describe("scheduleSummaryVisible", () => {
+  it("draws the summary only while the clock's choice is open on a page that shows the clock", () => {
+    expect(scheduleSummaryVisible("yard", true)).toBe(true);
+    expect(scheduleSummaryVisible("tank", true)).toBe(true);
+    expect(scheduleSummaryVisible("yard", false)).toBe(false);
+    expect(scheduleSummaryVisible("controller", true)).toBe(false);
+    expect(scheduleSummaryVisible("hardware", true)).toBe(false);
+    expect(scheduleSummaryVisible("schedules", true)).toBe(false);
   });
 });

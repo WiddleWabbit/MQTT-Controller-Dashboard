@@ -155,6 +155,9 @@ def test_mqtt_log_is_newest_first_and_follows_the_object(tmp_path) -> None:
     )
     slot3 = [(row.payload, row.object_id) for row in repository.mqtt_log("watering", 3)]
     assert slot3 == [("3 off", "pump-house")]
+    mixed = [(row.slot, row.payload) for row in repository.mqtt_log_for_prefix("watering")]
+    assert mixed == [(1, "Empty"), (2, "off"), (3, "3 off")]
+    assert [(row.payload) for row in repository.mqtt_log_for_prefix("watering", 2)] == ["off"]
     followed = [(row.slot, row.payload) for row in repository.mqtt_log_for_object("pump-house")]
     assert followed == [(2, "off"), (3, "3 off")]
     assert repository.remember_sample("watering", 1, "slot", None, "Empty", _T0)
@@ -186,6 +189,9 @@ def test_mqtt_log_returns_the_newest_two_hundred(tmp_path) -> None:
     assert len(rows) == 200
     assert rows[0].payload == "200"
     assert rows[-1].payload == "1"
+    prefix_rows = repository.mqtt_log_for_prefix("watering")
+    assert len(prefix_rows) == 200
+    assert prefix_rows[0].payload == "200"
     connection.close()
 
 

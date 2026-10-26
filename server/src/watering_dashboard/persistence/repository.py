@@ -390,15 +390,40 @@ class Repository:
         Returns:
             Rows newest first.
         """
+        return self.mqtt_log_for_prefix(prefix, slot, limit)
+
+    def mqtt_log_for_prefix(
+        self,
+        prefix: str,
+        slot: int | None = None,
+        limit: int = 200,
+    ) -> list[MqttLogRow]:
+        """Return one controller's newest messages.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot, or None for every bay on the prefix.
+            limit: Maximum rows. The newest stay.
+
+        Returns:
+            Rows newest first. A slot narrows the same store the bay log
+            uses. It is not a filter of a shorter mixed list.
+        """
+        where = "prefix = ?"
+        parameters: list[object] = [prefix]
+        if slot is not None:
+            where += " AND slot = ?"
+            parameters.append(slot)
+        parameters.append(limit)
         rows = self._connection.execute(
-            """
+            f"""
             SELECT prefix, slot, direction, topic, payload, object_id, received_at
             FROM mqtt_log
-            WHERE prefix = ? AND slot = ?
+            WHERE {where}
             ORDER BY received_at DESC, id DESC
             LIMIT ?
             """,
-            (prefix, slot, limit),
+            parameters,
         ).fetchall()
         return [_log_row(row) for row in rows]
 

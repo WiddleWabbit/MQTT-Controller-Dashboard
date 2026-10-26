@@ -9,8 +9,9 @@ import {
   zoneCommandBody,
   zoneId,
 } from "../live/commands";
-import { objectLogPath, useMqttLog } from "../live/mqttLog";
-import type { DesiredBit, ReportedChannel } from "../live/types";
+import { controllerLogPath, objectLogPath, useMqttLog } from "../live/mqttLog";
+import type { DesiredBit, MqttLogLine, ReportedChannel, SlotView } from "../live/types";
+import { controllerBoard } from "./controllerBoard";
 import type { BindingItem, SceneObject } from "./types";
 import { HistoryChart } from "../reports/HistoryChart";
 import { applyObjectDetails, type WalkType } from "./walk";
@@ -47,7 +48,8 @@ const logClock = new Intl.DateTimeFormat("en-AU", {
  * signed in. A zone command does not start or stop the pump.
  *
  * The page opens on its readings. History and the MQTT log are header
- * icons; opening one replaces the other. Signed in, the name is
+ * icons; opening one replaces the other. A controller has history only:
+ * every MQTT line for its prefix. Signed in, the name is
  * click-to-rename. A tank's pencil opens capacity and the two raw
  * points. Cancel returns to the readings. While that form is open, the
  * readings, commands, and panes stay hidden.
@@ -67,6 +69,14 @@ export function ObjectPage(props: {
   desired: DesiredBit[];
   levels: TankLevelView[];
   cutoff: boolean;
+  /** Slots from the live snapshot. Used by a controller page. */
+  slots?: SlotView[];
+  /** Yard blocks, so a bay and a log line can show a name. */
+  objects?: SceneObject[];
+  /** Links, so a controller bay can name what sits on it. */
+  bindings?: BindingItem[];
+  /** Slots whose solenoid count is not confirmed. */
+  cutoffs?: { prefix: string; slot: number }[];
   authenticated: boolean;
   startEditing?: boolean;
   openPane?: ObjectPane;
@@ -77,7 +87,7 @@ export function ObjectPage(props: {
   const { object } = props;
   const [editing, setEditing] = useState(props.startEditing === true && props.type === "tank");
   const [renaming, setRenaming] = useState(props.startEditing === true && props.type !== "tank");
-  const [pane, setPane] = useState<ObjectPane | null>(props.openPane ?? null);
+  const [pane, setPane] = useState<ObjectPane | null>(openedPane(props.type, props.openPane));
   const [seenId, setSeenId] = useState(object?.id ?? "");
   const objectId = object?.id ?? "";
   if (seenId !== objectId) {
@@ -87,7 +97,7 @@ export function ObjectPage(props: {
     setPane(null);
   }
   const canEdit = object !== null && props.authenticated && props.onSave !== undefined;
-  const hasHistory = props.type === "tank" || props.type === "zone" || props.type === "pump";
+  const showLog = props.type !== "controller";
   return (
     <section className="object-page" aria-label={TITLE[props.type]}>
       <div className="top">
@@ -102,32 +112,32 @@ export function ObjectPage(props: {
         </div>
         {object !== null ? (
           <div className="tools">
-            {hasHistory ? (
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label={`History for ${object.name}`}
-                aria-pressed={pane === "history"}
-                onClick={() => {
-                  setEditing(false);
-                  setPane((current) => (current === "history" ? null : "history"));
-                }}
-              >
-                <HistoryIcon />
-              </button>
-            ) : null}
             <button
               type="button"
               className="icon-btn"
-              aria-label={`Log for ${object.name}`}
-              aria-pressed={pane === "log"}
+              aria-label={`History for ${object.name}`}
+              aria-pressed={pane === "history"}
               onClick={() => {
                 setEditing(false);
-                setPane((current) => (current === "log" ? null : "log"));
+                setPane((current) => (current === "history" ? null : "history"));
               }}
             >
-              <LogIcon />
+              {props.type === "controller" ? <LogIcon /> : <HistoryIcon />}
             </button>
+            {showLog ? (
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label={`Log for ${object.name}`}
+                aria-pressed={pane === "log"}
+                onClick={() => {
+                  setEditing(false);
+                  setPane((current) => (current === "log" ? null : "log"));
+                }}
+              >
+                <LogIcon />
+              </button>
+            ) : null}
             {canEdit ? (
               <button
                 type="button"
@@ -160,10 +170,14 @@ export function ObjectPage(props: {
           desired={props.desired}
           levels={props.levels}
           cutoff={props.cutoff}
+          slots={props.slots ?? []}
+          objects={props.objects ?? []}
+          bindings={props.bindings ?? []}
+          cutoffs={props.cutoffs ?? []}
           authenticated={props.authenticated}
           editing={editing}
           renaming={renaming}
-          pane={hasHistory ? pane : pane === "log" ? "log" : null}
+          pane={props.type === "controller" && pane === "log" ? null : pane}
           onCommand={props.onCommand}
           onSave={props.onSave}
           onCloseEdit={() => setEditing(false)}
@@ -183,6 +197,10 @@ function ObjectBody(props: {
   desired: DesiredBit[];
   levels: TankLevelView[];
   cutoff: boolean;
+  slots: SlotView[];
+  objects: SceneObject[];
+  bindings: BindingItem[];
+  cutoffs: { prefix: string; slot: number }[];
   authenticated: boolean;
   editing: boolean;
   renaming: boolean;
@@ -265,33 +283,47 @@ function ObjectBody(props: {
           />
         )}
       </div>
-      {object.type === "tank" ? (
+      {object.type === "controller" ? (
+        props.binding === undefined ? null : (
+          <ControllerBays
+            prefix={props.binding.prefix}
+            slots={props.slots}
+            objects={props.objects}
+            bindings={props.bindings}
+            reported={props.reported}
+            cutoffs={props.cutoffs}
+          />
+        )
+      ) : object.type === "tank" ? (
         <TankFacts object={object} binding={props.binding} levels={props.levels} staleChip={staleChip} />
       ) : (
         <dl className="facts">
-          {object.type === "controller" ? null : (
-            <>
-              <div>
-                <dt>Reported</dt>
-                <dd>
-                  {channel === undefined ? "—" : channel.payload}
-                  {staleChip}
-                </dd>
-              </div>
-              <div>
-                <dt>Wanted</dt>
-                <dd>{wanted ?? "—"}</dd>
-              </div>
-            </>
-          )}
+          <div>
+            <dt>Reported</dt>
+            <dd>
+              {channel === undefined ? "—" : channel.payload}
+              {staleChip}
+            </dd>
+          </div>
+          <div>
+            <dt>Wanted</dt>
+            <dd>{wanted ?? "—"}</dd>
+          </div>
           <div>
             <dt>Link</dt>
             <dd>{linked ? linkLabel(object, props.binding) : "Not linked."}</dd>
           </div>
         </dl>
       )}
-      {props.pane === "history" ? (
-        <section className="object-pane">
+      {props.pane === "history" && object.type === "controller" ? (
+        <ControllerHistory
+          prefix={props.binding?.prefix ?? null}
+          objects={props.objects}
+          onClose={props.onClosePane}
+        />
+      ) : null}
+      {props.pane === "history" && object.type !== "controller" ? (
+        <section className="object-pane" aria-label="History">
           <div className="log-head">
             <div>
               <h3>History</h3>
@@ -306,6 +338,162 @@ function ObjectBody(props: {
       {props.pane === "log" ? (
         <ObjectLog objectId={object.id} name={object.name} onClose={props.onClosePane} />
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * First pane, ignoring a log request on a controller.
+ *
+ * A controller's history is the prefix log, so the object log is not a
+ * second pane.
+ *
+ * @param type - The open page.
+ * @param open - Pane requested on the first paint.
+ * @returns The pane to show, or null.
+ */
+function openedPane(type: WalkType, open: ObjectPane | undefined): ObjectPane | null {
+  if (open === undefined || (type === "controller" && open === "log")) {
+    return null;
+  }
+  return open;
+}
+
+/**
+ * Four bays for a linked controller.
+ *
+ * @param props - The prefix and the live rows.
+ * @returns The summary and the bay list.
+ */
+function ControllerBays(props: {
+  prefix: string;
+  slots: SlotView[];
+  objects: SceneObject[];
+  bindings: BindingItem[];
+  reported: ReportedChannel[];
+  cutoffs: { prefix: string; slot: number }[];
+}) {
+  const board = controllerBoard(props);
+  return (
+    <>
+      <p className="summary">{board.summary}</p>
+      <div className="bays">
+        {board.bays.map((bay) => (
+          <article key={bay.slot} className="bay">
+            <p className="slot-label">Slot {bay.slot}</p>
+            <h3 className={bay.quiet ? "is-quiet" : undefined}>{bay.title}</h3>
+            {bay.links.map((link) => (
+              <p key={link.text} className="meta">
+                {link.text}
+                {link.stale ? <span className="stale">Stale</span> : null}
+              </p>
+            ))}
+            {bay.notes.length > 0 ? (
+              <div className="notices">
+                {bay.notes.map((note) => (
+                  <p key={note} className="warn">
+                    {note}
+                  </p>
+                ))}
+              </div>
+            ) : null}
+          </article>
+        ))}
+      </div>
+    </>
+  );
+}
+
+const SLOT_FILTERS: { slot: number | null; label: string }[] = [
+  { slot: null, label: "All" },
+  { slot: 1, label: "Slot 1" },
+  { slot: 2, label: "Slot 2" },
+  { slot: 3, label: "Slot 3" },
+  { slot: 4, label: "Slot 4" },
+];
+
+/**
+ * Every MQTT line for one controller, newest first.
+ *
+ * All reads the prefix. A slot chip reads that bay's newest lines.
+ * The pane repeats the read every 30 seconds while it is open.
+ *
+ * @param props - The linked prefix, or null when the block is not linked.
+ * @returns The history pane.
+ */
+function ControllerHistory(props: {
+  prefix: string | null;
+  objects: SceneObject[];
+  onClose: () => void;
+}) {
+  const [slot, setSlot] = useState<number | null>(null);
+  const log = useMqttLog(props.prefix === null ? null : controllerLogPath(props.prefix, slot));
+  const empty = slot === null ? "No messages." : "No messages for this slot.";
+  return (
+    <section className="object-pane" aria-label="History">
+      <div className="log-head">
+        <div>
+          <h3>History</h3>
+          <p className="prefix">
+            {props.prefix === null
+              ? "Link this block to a controller to read its MQTT history."
+              : `Every line for ${props.prefix}. Newest first.`}
+          </p>
+        </div>
+        <button type="button" className="icon-btn" aria-label="Close history" onClick={props.onClose}>
+          <CloseIcon />
+        </button>
+      </div>
+      {props.prefix === null ? null : (
+        <div className="history-ranges">
+          {SLOT_FILTERS.map((filter) => (
+            <button
+              key={filter.label}
+              type="button"
+              aria-pressed={slot === filter.slot}
+              onClick={() => setSlot(filter.slot)}
+            >
+              {filter.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {props.prefix === null ? null : (
+        <div className="rows">
+          {log.error !== "" ? <p className="warn">{log.error}</p> : null}
+          {log.error === "" && log.messages.length === 0 ? <p className="meta">{empty}</p> : null}
+          {log.messages.map((message, index) => (
+            <ControllerLine
+              key={`${message.received_at}-${message.topic}-${index}`}
+              message={message}
+              objects={props.objects}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * One controller history row.
+ *
+ * @param props - The stored line and the current yard, for the object name.
+ * @returns The row. A line with no linked object has no name.
+ */
+function ControllerLine(props: { message: MqttLogLine; objects: SceneObject[] }) {
+  const { message } = props;
+  const name =
+    message.object_id === null
+      ? ""
+      : (props.objects.find((object) => object.id === message.object_id)?.name ?? "");
+  return (
+    <div className="msg">
+      <span>{logClock.format(new Date(message.received_at))}</span>
+      <span className={message.direction === "out" ? "dir out" : "dir"}>{message.direction}</span>
+      <span className="topic">{message.topic}</span>
+      <b className="body">{message.payload}</b>
+      {name === "" ? null : <span className="extra">{name}</span>}
     </div>
   );
 }

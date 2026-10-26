@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ComponentProps } from "react";
-import type { ReportedChannel } from "../live/types";
+import type { ReportedChannel, SlotView } from "../live/types";
 import { ObjectPage } from "./ObjectPage";
 import type { BindingItem, SceneObject } from "./types";
 
@@ -57,6 +57,8 @@ describe("ObjectPage", () => {
     expect(html).toContain("does not start or stop the pump");
     expect(html).toContain('aria-label="Log for Garden"');
     expect(html).toContain('aria-label="History for Garden"');
+    expect(html).toContain("M3.5 12.5V8");
+    expect(html).toContain("M4.2 2.4h5.1L12.6 5.6V13.6H4.2V2.4Z");
     expect(html).not.toContain("Edit zone");
     expect(html).not.toContain('aria-label="On"');
     expect(html).not.toContain('aria-label="Off"');
@@ -183,8 +185,11 @@ describe("ObjectPage", () => {
       openPane: "history",
     });
     expect(boardHtml).not.toContain("24 hours");
-    expect(boardHtml).not.toContain('aria-label="History"');
-    expect(boardHtml).toContain('aria-label="Log for Board"');
+    expect(boardHtml).toContain('aria-label="History for Board"');
+    expect(boardHtml).toContain('aria-label="History"');
+    expect(boardHtml).toContain("Link this block to a controller to read its MQTT history.");
+    expect(boardHtml).not.toContain('aria-label="Log for Board"');
+    expect(boardHtml).not.toContain("All");
   });
 
   it("opens the MQTT log pane without waiting for a fetch", () => {
@@ -372,6 +377,100 @@ describe("ObjectPage", () => {
     expect(boardEdit).not.toContain("Not linked.");
     expect(boardEdit).toContain("watering");
     expect(boardEdit).not.toContain("24 hours");
+  });
+
+  it("lists the four bays and the prefix history on a linked controller", () => {
+    const board: SceneObject = { ...zone, id: "controller-board", type: "controller", name: "House controller", colour: "slate" };
+    const slots: SlotView[] = [
+      {
+        prefix: "watering",
+        slot: 1,
+        state: "online",
+        kind: "Sensor",
+        address: "0x10",
+        type_id: null,
+        reason: null,
+        received_at: 1,
+        address_warning: false,
+      },
+      {
+        prefix: "watering",
+        slot: 2,
+        state: "online",
+        kind: "Pump",
+        address: "0x10",
+        type_id: null,
+        reason: null,
+        received_at: 1,
+        address_warning: true,
+      },
+      {
+        prefix: "watering",
+        slot: 3,
+        state: "empty",
+        kind: null,
+        address: null,
+        type_id: null,
+        reason: null,
+        received_at: 1,
+        address_warning: false,
+      },
+      {
+        prefix: "watering",
+        slot: 4,
+        state: "online",
+        kind: "Solenoid",
+        address: "0x13",
+        type_id: null,
+        reason: null,
+        received_at: 1,
+        address_warning: false,
+      },
+    ];
+    const html = markup({
+      type: "controller",
+      object: board,
+      binding: { object_id: "controller-board", prefix: "watering", slot: null, channel: null, kind: "controller" },
+      reported: [
+        { ...reported, kind: "sensor", channel: 2, payload: "connected 612", stale: true },
+        { ...reported, slot: 2, kind: "pump", channel: null, payload: "on", stale: false },
+      ],
+      slots,
+      objects: [
+        board,
+        { ...zone, id: "tank-house", type: "tank", name: "House tank" },
+        { ...zone, id: "pump-house", type: "pump", name: "House pump" },
+      ],
+      bindings: [
+        { object_id: "tank-house", prefix: "watering", slot: 1, channel: 2, kind: "sensor" },
+        { object_id: "pump-house", prefix: "watering", slot: 2, channel: 1, kind: "pump" },
+      ],
+      cutoffs: [{ prefix: "watering", slot: 4 }],
+      openPane: "history",
+      authenticated: true,
+      onSave: () => undefined,
+    });
+    expect(html).toContain("3 online · 1 empty");
+    expect(html).toContain("Sensor · 0x10");
+    expect(html).toContain("House tank");
+    expect(html).toContain("Stale");
+    expect(html).toContain("Pump · 0x10");
+    expect(html).toContain("House pump · on");
+    expect(html).toContain("Address does not match this slot.");
+    expect(html).toContain("cannot be commanded yet");
+    expect(html).toContain("Empty");
+    expect(html).toContain('aria-label="History for House controller"');
+    expect(html).toContain("M4.2 2.4h5.1L12.6 5.6V13.6H4.2V2.4Z");
+    expect(html).not.toContain("M3.5 12.5V8");
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain(">All<");
+    expect(html).toContain(">Slot 4<");
+    expect(html).toContain("Every line for watering. Newest first.");
+    expect(html).toContain("No messages.");
+    expect(html).not.toContain("24 hours");
+    expect(html).not.toContain('aria-label="Log for House controller"');
+    expect(html).not.toContain('aria-label="On"');
+    expect(html).not.toContain(">Save<");
   });
 
   it("says when a type has no blocks", () => {

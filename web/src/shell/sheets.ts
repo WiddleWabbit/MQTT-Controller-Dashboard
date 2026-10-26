@@ -12,11 +12,42 @@ export function widePage(page: string): boolean {
 }
 
 /**
+ * Whether the top-right schedule clock is mounted.
+ *
+ * Hardware and Schedules fill the width, so the clock sits on the card.
+ * The controller page hides it too. The yard, the other object pages, and
+ * Settings keep it.
+ *
+ * @param page - The open page id.
+ * @returns False on the controller page, Hardware, and Schedules.
+ */
+export function scheduleToggleVisible(page: string): boolean {
+  return !widePage(page) && page !== "controller";
+}
+
+/**
+ * Whether the bottom schedule summary is drawn.
+ *
+ * It follows the remembered clock choice, and only on a page that still
+ * shows that clock. The controller page, Hardware, and Schedules leave
+ * the summary off, so an open choice is not stranded without a close
+ * control. The choice itself stays remembered.
+ *
+ * @param page - The open page id.
+ * @param barOpen - The remembered summary toggle.
+ * @returns True when the summary should be on screen.
+ */
+export function scheduleSummaryVisible(page: string, barOpen: boolean): boolean {
+  return barOpen && scheduleToggleVisible(page);
+}
+
+/**
  * Whether a visible surface is drawing the schedule list.
  *
  * The Schedules page always draws it. The bottom summary draws it on the
- * yard, the object pages, and Settings, and only while that summary is
- * open. Hardware hides the summary, so it does not keep the list current.
+ * yard, the tank, zone, and pump pages, and Settings, and only while that
+ * summary is open. The controller page, Hardware, and a closed summary
+ * leave the list alone.
  *
  * @param page - The open page id.
  * @param barOpen - The remembered summary toggle.
@@ -26,5 +57,5 @@ export function scheduleListVisible(page: string, barOpen: boolean): boolean {
   if (page === "schedules") {
     return true;
   }
-  return barOpen && !widePage(page);
+  return scheduleSummaryVisible(page, barOpen);
 }
