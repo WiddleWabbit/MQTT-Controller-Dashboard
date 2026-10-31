@@ -11,7 +11,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-_TYPES = frozenset({"decor", "plant", "tank", "pump", "zone", "controller"})
+_TYPES = frozenset({"decor", "plant", "tank", "pump", "zone", "controller", "building"})
 _COLOURS = frozenset({"slate", "royal", "green", "blue", "amber", "soil"})
 _FACINGS = frozenset({0, 90, 180, 270})
 _NORTH = frozenset({0, 45, 90, 135, 180, 225, 270, 315})
@@ -77,6 +77,8 @@ class SurfaceProfile:
 
 _FLAT = SurfaceProfile("flat")
 _SHAPES = frozenset({"box", "cylinder", "rounded-cylinder", "pump", "garden-bed", "pot"})
+_ROOFS = frozenset({"shed", "gable"})
+_MAX_RISE = 16
 _FINISHED = frozenset({"pump", "garden-bed", "pot"})
 _SHAPE_OWNER = {"pump": "pump", "garden-bed": "zone", "pot": "zone"}
 _FLUTES = frozenset({"trapezoid", "square", "sawtooth"})
@@ -89,8 +91,8 @@ class SceneObject:
 
     Args:
         id: Stable id, 1..64 characters, unique in the document.
-        type: ``decor``, ``plant``, ``tank``, ``pump``, ``zone``, or
-            ``controller``.
+        type: ``decor``, ``plant``, ``tank``, ``pump``, ``zone``,
+            ``controller``, or ``building``.
         name: Operator label, 1..80 characters.
         position: Minimum corner, in grid units.
         size: Edge lengths, each 1..64.
@@ -109,6 +111,12 @@ class SceneObject:
             a flat face.
         source_tank_ids: Tank ids this pump draws from, in stored order.
             Empty when the pump lists none. Only a pump may carry any.
+        roof_kind: ``shed`` or ``gable`` on a building. Empty on every
+            other type.
+        roof_rise: Height of the roof above the walls, 1..16. Zero when
+            the object is not a building.
+        extends_yard: Whether a building joins the lawn. False omits the
+            field. Other types are always false.
     """
 
     id: str
@@ -124,6 +132,9 @@ class SceneObject:
     shape: str = "box"
     profile: SurfaceProfile = _FLAT
     source_tank_ids: tuple[str, ...] = ()
+    roof_kind: str = ""
+    roof_rise: int = 0
+    extends_yard: bool = False
 
 
 @dataclass(frozen=True)
@@ -425,6 +436,9 @@ def _object(raw: Mapping[str, object]) -> SceneObject:
     profile = _profile(raw)
     if shape in _FINISHED and profile.kind != "flat":
         raise ValueError("bad shape")
+    if kind == "building" and (shape != "box" or profile.kind != "flat"):
+        raise ValueError("bad shape")
+    roof_kind, roof_rise = _roof(kind, raw)
     return SceneObject(
         id=object_id,
         type=str(kind),
@@ -439,6 +453,9 @@ def _object(raw: Mapping[str, object]) -> SceneObject:
         shape=shape,
         profile=profile,
         source_tank_ids=_sources(kind, raw),
+        roof_kind=roof_kind,
+        roof_rise=roof_rise,
+        extends_yard=_extends_yard(kind, raw),
     )
 
 
@@ -478,7 +495,66 @@ def _object_document(item: SceneObject) -> dict:
         document["raw_full"] = item.raw_full
     if item.type == "pump" and item.source_tank_ids:
         document["source_tank_ids"] = list(item.source_tank_ids)
+    if item.type == "building":
+        document["roof"] = {"kind": item.roof_kind, "rise": item.roof_rise}
+        if item.extends_yard:
+            document["extends_yard"] = True
     return document
+
+
+def _roof(kind: object, raw: Mapping[str, object]) -> tuple[str, int]:
+    """Read the roof on a building.
+
+    Args:
+        kind: Object type.
+        raw: Object mapping. A building must name a shed or a gable
+            and a rise of 1..16. Any other type rejects the field.
+
+    Returns:
+        The roof kind and its rise. Both are empty when the object
+        is not a building.
+
+    Raises:
+        ValueError: The roof is missing, unknown, or out of range, or
+            a non-building carries one.
+    """
+    if kind != "building":
+        if "roof" in raw:
+            raise ValueError("bad roof")
+        return "", 0
+    value = raw.get("roof")
+    if not isinstance(value, Mapping):
+        raise ValueError("bad roof")
+    roof_kind = value.get("kind")
+    if roof_kind not in _ROOFS:
+        raise ValueError("bad roof")
+    rise = _snap(value.get("rise"))
+    if rise < 1 or rise > _MAX_RISE:
+        raise ValueError("bad roof")
+    return str(roof_kind), rise
+
+
+def _extends_yard(kind: object, raw: Mapping[str, object]) -> bool:
+    """Read whether a building joins the lawn.
+
+    Args:
+        kind: Object type.
+        raw: Object mapping. A missing field means false.
+
+    Returns:
+        True when a building stores the flag.
+
+    Raises:
+        ValueError: The flag is not a boolean, or another type carries it.
+    """
+    if "extends_yard" not in raw:
+        return False
+    if kind != "building":
+        raise ValueError("bad roof")
+    value = raw.get("extends_yard")
+    if not isinstance(value, bool):
+        raise ValueError("bad roof")
+    return value
 
 
 def _shape(raw: Mapping[str, object], kind: str) -> str:

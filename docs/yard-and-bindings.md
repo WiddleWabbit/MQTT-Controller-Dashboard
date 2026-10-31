@@ -12,6 +12,8 @@ Shape is `box`, `cylinder`, `rounded-cylinder`, `pump`, `garden-bed`, or `pot`. 
 
 `save_layout` requires the proposed revision to match the stored one, then stores revision + 1. A mismatch raises `RevisionConflict` and writes nothing. It does not look at schedules. `PUT /api/layout` calls `layout_delete_conflicts` before that write. When a removed object is still named by a schedule, the response is 409 `schedule_ref` with those schedule ids and the layout is left as it was. Retyping a block keeps the id, so it is not a schedule conflict. The engine skips a stored id that is no longer a zone or a pump. Removing an object drops its binding in the same transaction, stores an abandoned solenoid or pump off with no manual hold, and increments the binding revision only when a binding row was deleted. Changing a block to a type that cannot keep its row does the same.
 
+A building stores `roof` of `shed` or `gable` with a `rise` of 1..16, and may store `extends_yard`. The rise is the height of the roof above the walls. `size.y` is the wall height. Omitted `extends_yard` means the shell is cut off at the lawn and the building does not enlarge the yard. A building cannot carry a shape, a profile, calibration, or source tanks. See `docs/building.md`.
+
 A tank may store `capacity_litres`, `raw_empty`, and `raw_full`. Those stay with the tank when it is rebound. Other object types cannot carry them.
 
 A pump may store `source_tank_ids`, the tanks it draws from, in list order. The field is omitted when empty. Each id must be a tank in the same document, with no duplicates. Another type that carries the field is rejected, as is an unknown id. Deleting or retyping a tank in the editor removes that id from every pump before save. Retyping a pump drops the list. The pump page edits it. `server/tests/test_yard.py` `test_pump_source_tanks_round_trip_and_reject_a_bad_list` stores two ids and rejects a bad list.
@@ -26,7 +28,7 @@ A pump may store `source_tank_ids`, the tanks it draws from, in list order. The 
 | `zone` | one solenoid channel |
 | `pump` | pump channel 1 on an `Online Pump` slot |
 | `controller` | one registered prefix, no slot and no channel |
-| `decor`, `plant` | nothing |
+| `decor`, `plant`, `building` | nothing |
 
 An object may stay unbound. A slot discovery has never seen is allowed. An online module of a different kind is `contradictory_kind`. Two objects cannot share one `(prefix, slot, channel)`. Two controller blocks cannot share one prefix.
 

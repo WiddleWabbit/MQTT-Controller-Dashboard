@@ -64,8 +64,8 @@ def validate_bindings(
     """Type-check the whole binding set.
 
     An unbound tank, zone, pump, or controller is allowed. A row that
-    exists must be the kind that object can use. Decor and plant objects
-    cannot have a row. A slot that discovery has not seen is allowed.
+    exists must be the kind that object can use. Decor, plant, and building
+    objects cannot have a row. A slot that discovery has not seen is allowed.
 
     Args:
         objects: Yard objects the bindings point at.
@@ -78,7 +78,7 @@ def validate_bindings(
         None.
 
     Raises:
-        BindingError: A decor or plant has a row, a row does not match
+        BindingError: A decor, plant, or building has a row, a row does not match
             its object, the prefix is unknown, an index is outside 1..4
             or 1..16, two objects share one channel, two controller
             blocks share one prefix, or the online module kind contradicts
@@ -249,8 +249,8 @@ def binding_matches_object(obj: SceneObject, binding: Binding) -> bool:
         binding: Row stored for that object id.
 
     Returns:
-        True when the kind and indexes fit. False for decor, plant, or a
-        row that belongs to a different type.
+        True when the kind and indexes fit. False for decor, plant,
+        building, or a row that belongs to a different type.
     """
     try:
         _check_shape(obj, binding)
@@ -314,7 +314,7 @@ def _check_shape(obj: SceneObject, binding: Binding) -> None:
     Raises:
         BindingError: The row is the wrong shape.
     """
-    if obj.type in ("decor", "plant"):
+    if obj.type in ("decor", "plant", "building"):
         raise BindingError("binding_type")
     if obj.type == "controller":
         if binding.kind != "controller" or binding.slot is not None or binding.channel is not None:

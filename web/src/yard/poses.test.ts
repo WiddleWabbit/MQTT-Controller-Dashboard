@@ -80,6 +80,30 @@ describe("homePose", () => {
     const pose = homePose([]);
     expect(pose.target).toEqual([0, 0, 0]);
   });
+
+  it("leaves a building out of the frame unless it extends the yard", () => {
+    const tank = blocksFromLayout(layout)[0];
+    if (tank === undefined) {
+      throw new Error("missing tank");
+    }
+    const building = {
+      id: "house",
+      type: "building" as const,
+      name: "House",
+      position: [40, 0, 0] as [number, number, number],
+      size: [10, 20, 8] as [number, number, number],
+      facing: 0 as const,
+      colour: "slate" as const,
+      roof: { kind: "gable" as const, rise: 4 },
+      extendsYard: false,
+    };
+    const alone = homePose([tank]);
+    expect(groundSize([tank, building])).toEqual(groundSize([tank]));
+    expect(homePose([tank, building])).toEqual(alone);
+    const extended = { ...building, extendsYard: true };
+    expect(groundSize([tank, extended]).centerX).toBeGreaterThan(groundSize([tank]).centerX);
+    expect(homePose([tank, extended]).frame[1]).toBeGreaterThan(alone.frame[1]);
+  });
 });
 
 describe("frontPose", () => {

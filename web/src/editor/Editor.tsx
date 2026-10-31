@@ -14,7 +14,18 @@ import type {
   YardLayout,
 } from "../yard/types";
 import { assignHardware, editModeAvailable } from "../yard/poses";
-import { bindingKind, changeObjectType, channelsFor, chooseShape, hardwareKey, rotateQuarter, setPosition } from "./edit";
+import {
+  bindingKind,
+  changeObjectType,
+  channelsFor,
+  chooseRoof,
+  chooseShape,
+  hardwareKey,
+  rotateQuarter,
+  setExtendsYard,
+  setPosition,
+  setRoofRise,
+} from "./edit";
 import type { HardwareChoice } from "./edit";
 import { resizeFromAxisDrag } from "./handles";
 
@@ -25,6 +36,7 @@ const PALETTE: { type: ObjectType; label: string }[] = [
   { type: "controller", label: "Controller" },
   { type: "plant", label: "Plant" },
   { type: "decor", label: "Decor" },
+  { type: "building", label: "Building" },
 ];
 
 const COLOUR_TOKENS: ColourToken[] = ["slate", "royal", "green", "blue", "amber", "soil"];
@@ -237,7 +249,13 @@ function PlaceFields(props: {
       <AxisField object={object} axis="y" label="Position Y" kind="position" onChange={props.onChange} />
       <AxisField object={object} axis="z" label="Position Z" kind="position" onChange={props.onChange} />
       <AxisField object={object} axis="x" label="Size X" kind="size" onChange={props.onChange} />
-      <AxisField object={object} axis="y" label="Size Y" kind="size" onChange={props.onChange} />
+      <AxisField
+        object={object}
+        axis="y"
+        label={object.type === "building" ? "Wall height" : "Size Y"}
+        kind="size"
+        onChange={props.onChange}
+      />
       <AxisField object={object} axis="z" label="Size Z" kind="size" onChange={props.onChange} />
       <button type="button" onClick={() => props.onChange(rotateQuarter(object))}>
         Rotate 90°
@@ -257,6 +275,9 @@ function PlaceFields(props: {
  */
 function AppearanceFields(props: { object: SceneObject; onChange: (object: SceneObject) => void }) {
   const { object } = props;
+  if (object.type === "building") {
+    return <BuildingFields object={object} onChange={props.onChange} />;
+  }
   const shape = object.shape ?? "box";
   const profile = object.profile ?? { kind: "flat" };
   return (
@@ -329,6 +350,60 @@ function AppearanceFields(props: { object: SceneObject; onChange: (object: Scene
 }
 
 /**
+ * Colour, roof, and whether a building joins the lawn.
+ *
+ * The low edge of a shed roof is the front. A gable ridge runs across the front.
+ *
+ * @param props - The building and the change handler.
+ * @returns The appearance panel for a building.
+ */
+function BuildingFields(props: { object: SceneObject; onChange: (object: SceneObject) => void }) {
+  const roof = props.object.roof ?? { kind: "shed" as const, rise: 2 };
+  return (
+    <div className="inspector">
+      <div className="swatches" role="group" aria-label="Colour">
+        {COLOUR_TOKENS.map((token) => (
+          <button
+            key={token}
+            type="button"
+            aria-label={token}
+            aria-pressed={props.object.colour === token}
+            style={{ background: COLOURS[token] }}
+            onClick={() => props.onChange({ ...props.object, colour: token })}
+          />
+        ))}
+      </div>
+      <div className="choice-row" role="group" aria-label="Roof">
+        <button type="button" aria-pressed={roof.kind === "shed"} onClick={() => props.onChange(chooseRoof(props.object, "shed"))}>
+          Shed
+        </button>
+        <button type="button" aria-pressed={roof.kind === "gable"} onClick={() => props.onChange(chooseRoof(props.object, "gable"))}>
+          Gable
+        </button>
+      </div>
+      <label>
+        Roof rise
+        <input
+          aria-label="Roof rise"
+          type="number"
+          min={1}
+          max={16}
+          value={roof.rise}
+          onChange={(event) => props.onChange(setRoofRise(props.object, Number(event.target.value)))}
+        />
+      </label>
+      <button
+        type="button"
+        aria-pressed={props.object.extends_yard === true}
+        onClick={() => props.onChange(setExtendsYard(props.object, props.object.extends_yard !== true))}
+      >
+        Extend the yard
+      </button>
+    </div>
+  );
+}
+
+/**
  * Depth, width, and spacing for a groove or a cross.
  *
  * @param props - The block, its cut, and the change handler.
@@ -373,7 +448,7 @@ function GrooveFields(props: {
 /**
  * Hardware link for one block.
  *
- * Decor and plant have nothing to bind. The other types keep the channel
+ * Decor, plant, and building have nothing to bind. The other types keep the channel
  * list they had on the old card.
  *
  * @param props - The block, the discovered channels, and the bind handler.

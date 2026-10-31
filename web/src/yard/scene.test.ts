@@ -662,6 +662,36 @@ describe("buildYard", () => {
     expect(yellow.color.getHexString()).toBe("e6b325");
     expect(grey.color.getHexString()).toBe("8b93a1");
   });
+
+  it("draws a building as its own shell", () => {
+    const scene = new THREE.Scene();
+    const house = blocksFromLayout({
+      revision: 1,
+      objects: [
+        {
+          id: "house",
+          type: "building",
+          name: "House",
+          position: { x: -8, y: 0, z: -8 },
+          size: { x: 6, y: 4, z: 6 },
+          facing: 0,
+          colour: "slate",
+          roof: { kind: "shed", rise: 2 },
+        },
+      ],
+    });
+    buildYard(scene, {
+      blocks: house,
+      fillById: new Map(),
+      activeIds: new Set(),
+      highlightedIds: new Set(),
+      selectedId: null,
+    });
+    const group = scene.getObjectByName("building:house");
+    expect(group).toBeDefined();
+    const solid = group?.children.find((child) => child.name === "solid");
+    expect(solid).toBeInstanceOf(THREE.Mesh);
+  });
 });
 
 /**

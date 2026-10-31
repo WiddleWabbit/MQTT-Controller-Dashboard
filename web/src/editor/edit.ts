@@ -1,6 +1,6 @@
 import type { ReportedChannel } from "../live/types";
 import { isFinishedShape } from "../yard/body";
-import type { BlockShape, ColourToken, Facing, GridPoint, ObjectType, SceneObject } from "../yard/types";
+import type { BlockShape, ColourToken, Facing, GridPoint, ObjectType, RoofKind, SceneObject } from "../yard/types";
 
 /** One discovered channel or controller prefix the editor can offer. */
 export interface HardwareChoice {
@@ -32,6 +32,7 @@ const DEFAULTS: Record<ObjectType, { name: string; size: GridPoint; colour: Colo
   pump: { name: "Pump", size: { x: 2, y: 2, z: 2 }, colour: "amber" },
   zone: { name: "Zone", size: { x: 4, y: 1, z: 4 }, colour: "green" },
   controller: { name: "Controller", size: { x: 2, y: 1, z: 2 }, colour: "slate" },
+  building: { name: "Building", size: { x: 8, y: 4, z: 6 }, colour: "slate" },
 };
 
 /**
@@ -183,6 +184,59 @@ export function changeObjectType(object: SceneObject, type: ObjectType): SceneOb
   if (type !== "zone" && (next.shape === "garden-bed" || next.shape === "pot")) {
     delete next.shape;
   }
+  if (type === "building") {
+    delete next.shape;
+    delete next.profile;
+    delete next.extends_yard;
+    next.roof = { kind: "shed", rise: 2 };
+  } else {
+    delete next.roof;
+    delete next.extends_yard;
+  }
+  return next;
+}
+
+/**
+ * Set the roof kind on a building and keep its rise.
+ *
+ * @param object - Building being edited.
+ * @param kind - Shed or gable.
+ * @returns The building with that roof.
+ */
+export function chooseRoof(object: SceneObject, kind: RoofKind): SceneObject {
+  return { ...object, roof: { kind, rise: object.roof?.rise ?? 2 } };
+}
+
+/**
+ * Set how far a roof rises above the walls.
+ *
+ * The value snaps to an integer from 1 to 16, the same limits the layout stores.
+ *
+ * @param object - Building being edited.
+ * @param rise - Rise in yard units.
+ * @returns The building with that rise.
+ */
+export function setRoofRise(object: SceneObject, rise: number): SceneObject {
+  const snapped = Math.min(16, Math.max(1, snapComponent(rise)));
+  return { ...object, roof: { kind: object.roof?.kind ?? "shed", rise: snapped } };
+}
+
+/**
+ * Choose whether a building joins the lawn.
+ *
+ * False omits the field, which is the stored default.
+ *
+ * @param object - Building being edited.
+ * @param extendsYard - True joins the lawn. False cuts the shell off at the lawn edge.
+ * @returns The building with that choice.
+ */
+export function setExtendsYard(object: SceneObject, extendsYard: boolean): SceneObject {
+  const next: SceneObject = { ...object };
+  if (extendsYard) {
+    next.extends_yard = true;
+  } else {
+    delete next.extends_yard;
+  }
   return next;
 }
 
@@ -209,7 +263,7 @@ export function chooseShape(object: SceneObject, shape: BlockShape): SceneObject
  * Binding kind an object type can use.
  *
  * @param type - Yard object type.
- * @returns The hardware kind, or null for decor and plant.
+ * @returns The hardware kind, or null for decor, plant, and building.
  */
 export function bindingKind(type: ObjectType): HardwareChoice["kind"] | null {
   if (type === "tank") {
@@ -334,11 +388,11 @@ export function nextPlacement(objects: SceneObject[]): GridPoint {
 /**
  * Create one block of a palette type.
  *
- * @param type - One of the six yard types.
+ * @param type - One of the yard types.
  * @param id - Client id. The server checks uniqueness and length.
  * @param at - Minimum corner. It is snapped.
  * @returns A block with the default name, size, colour, and facing 0.
- *   A tank carries empty calibration fields.
+ *   A tank carries empty calibration fields. A building carries a shed roof.
  */
 export function createObject(type: ObjectType, id: string, at: GridPoint): SceneObject {
   const defaults = DEFAULTS[type];
@@ -355,6 +409,9 @@ export function createObject(type: ObjectType, id: string, at: GridPoint): Scene
     object.capacity_litres = null;
     object.raw_empty = null;
     object.raw_full = null;
+  }
+  if (type === "building") {
+    object.roof = { kind: "shed", rise: 2 };
   }
   return object;
 }

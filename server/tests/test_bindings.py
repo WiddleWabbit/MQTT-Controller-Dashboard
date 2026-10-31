@@ -40,6 +40,8 @@ def _object(object_id: str, kind: str) -> SceneObject:
         raw["capacity_litres"] = 1000
         raw["raw_empty"] = 0
         raw["raw_full"] = 1000
+    if kind == "building":
+        raw["roof"] = {"kind": "shed", "rise": 2}
     return layout_from_document({"revision": 1, "objects": [raw]}).objects[0]
 
 
@@ -113,6 +115,13 @@ def test_decor_and_plant_reject_bindings() -> None:
         validate_bindings([decor], [_bind("d1", "solenoid")], Discovery(()), {"watering"})
     with pytest.raises(BindingError):
         validate_bindings([plant], [_bind("plant1", "sensor")], Discovery(()), {"watering"})
+
+
+def test_building_rejects_a_binding() -> None:
+    """A building is scenery and has no channel."""
+    house = _object("house", "building")
+    with pytest.raises(BindingError):
+        validate_bindings([house], [_bind("house", "sensor")], Discovery(()), {"watering"})
 
 
 def test_duplicate_channel_binding_rejected() -> None:

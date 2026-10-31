@@ -19,8 +19,8 @@ import {
   type CameraNavigation,
 } from "./navigate";
 import { blocksFromLayout, focusPose, highlightedObjectIds, homePose, lerpPose, shiftAside } from "./poses";
-import { footprintsOf } from "./route";
-import { applyPose, buildYard, pulseLinks, pulsePumps } from "./scene";
+import { linkFootprints } from "./route";
+import { applyPose, buildYard, pulseLinks, pulsePumps, updateBuildingViews, type YardModel } from "./scene";
 import type { BindingItem, CameraPose, GridPoint, SceneObject, YardLayout } from "./types";
 import { flightProgress } from "./walk";
 
@@ -136,46 +136,10 @@ export function YardView(props: {
         if (!alive) {
           return;
         }
-        const current = model.current;
-        const blocks = blocksFromLayout(current.layout);
-        const focus = current.editing === true ? null : current.focusId ?? null;
-        const fillById = new Map(current.levels.map((level) => [level.object_id, level.fill_fraction]));
-        const style = current.style ?? "infographic";
         drawing.setClearColor(0x000000, 0);
-        buildYard(scene, {
-          blocks,
-          fillById,
-          activeIds: activeObjectIds(blocks, current.bindings, current.reported),
-          highlightedIds: new Set(
-            highlightedObjectIds(current.selected, current.layout.objects, current.bindings),
-          ),
-          selectedId: current.editing === true ? current.selected : null,
-          focusId: focus,
-          sun: current.sun ?? null,
-          weather: LIVE_WEATHER,
-          style,
-          north: current.layout.north ?? 0,
-          links: drawYardLinks(
-            {
-              blocks: blocks.map((block) => {
-                const source = current.layout.objects.find((object) => object.id === block.id);
-                const sourceTankIds = source?.source_tank_ids;
-                return sourceTankIds !== undefined && sourceTankIds.length > 0
-                  ? { ...block, sourceTankIds }
-                  : block;
-              }),
-              schedules: current.schedules ?? [],
-              bindings: current.bindings,
-              reported: current.reported,
-              desired: current.desired ?? [],
-              focusId: focus,
-              focusScheduleId: current.editing === true ? null : current.focusScheduleId ?? null,
-            },
-            footprintsOf(blocks),
-          ),
-        });
+        buildYard(scene, yardModel());
         if (model.current.editing === true && model.current.selected !== null) {
-          const selectedBlock = blocks.find((item) => item.id === model.current.selected);
+          const selectedBlock = blocksFromLayout(model.current.layout).find((item) => item.id === model.current.selected);
           if (selectedBlock !== undefined) {
             scene.add(buildGizmo(selectedBlock));
           }
@@ -190,6 +154,46 @@ export function YardView(props: {
       let navigation: CameraNavigation = emptyNavigation();
       let cameraDrag: "pan" | "orbit" | null = null;
       let lastPointer = { x: 0, y: 0 };
+      let towardCamera: [number, number, number] = [1, 1, 1];
+      let buildingKey = "";
+      const heldWalls = new Map<string, number>();
+      const yardModel = (): YardModel => {
+        const current = model.current;
+        const blocks = blocksFromLayout(current.layout);
+        const focus = current.editing === true ? null : current.focusId ?? null;
+        const fillById = new Map(current.levels.map((level) => [level.object_id, level.fill_fraction]));
+        return {
+          blocks,
+          fillById,
+          activeIds: activeObjectIds(blocks, current.bindings, current.reported),
+          highlightedIds: new Set(highlightedObjectIds(current.selected, current.layout.objects, current.bindings)),
+          selectedId: current.editing === true ? current.selected : null,
+          focusId: focus,
+          sun: current.sun ?? null,
+          weather: LIVE_WEATHER,
+          style: current.style ?? "infographic",
+          north: current.layout.north ?? 0,
+          editing: current.editing === true,
+          towardCamera,
+          heldWalls,
+          links: drawYardLinks(
+            {
+              blocks: blocks.map((block) => {
+                const source = current.layout.objects.find((object) => object.id === block.id);
+                const sourceTankIds = source?.source_tank_ids;
+                return sourceTankIds !== undefined && sourceTankIds.length > 0 ? { ...block, sourceTankIds } : block;
+              }),
+              schedules: current.schedules ?? [],
+              bindings: current.bindings,
+              reported: current.reported,
+              desired: current.desired ?? [],
+              focusId: focus,
+              focusScheduleId: current.editing === true ? null : current.focusScheduleId ?? null,
+            },
+            linkFootprints(blocks),
+          ),
+        };
+      };
       const destination = (width: number, height: number): CameraPose => {
         const current = model.current;
         const boxes = blocksFromLayout(current.layout);
@@ -306,6 +310,19 @@ export function YardView(props: {
         pulsePumps(scene, seconds);
         pulseLinks(scene, seconds);
         frameCamera();
+        if (shown !== null) {
+          const nextToward: [number, number, number] = [
+            shown.position[0] - shown.target[0],
+            shown.position[1] - shown.target[1],
+            shown.position[2] - shown.target[2],
+          ];
+          const key = nextToward.map((value) => value.toFixed(3)).join(",");
+          if (key !== buildingKey) {
+            buildingKey = key;
+            towardCamera = nextToward;
+            updateBuildingViews(scene, yardModel());
+          }
+        }
         paintField();
         drawing.render(scene, camera);
       };

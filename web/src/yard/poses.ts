@@ -62,7 +62,22 @@ export function blocksFromLayout(layout: YardLayout): BoxDescriptor[] {
     colour: object.colour,
     shape: object.shape ?? "box",
     profile: object.profile ?? { kind: "flat" },
+    ...(object.roof === undefined ? {} : { roof: object.roof }),
+    ...(object.extends_yard === true ? { extendsYard: true } : {}),
   }));
+}
+
+/**
+ * Whether a block joins the lawn and the home frame.
+ *
+ * A building stays out unless the operator extends the yard. Every other
+ * block counts.
+ *
+ * @param object - One box from the layout.
+ * @returns True when the ground and the home pose include it.
+ */
+export function countsTowardYard(object: BoxDescriptor): boolean {
+  return object.type !== "building" || object.extendsYard === true;
 }
 
 /**
@@ -70,24 +85,26 @@ export function blocksFromLayout(layout: YardLayout): BoxDescriptor[] {
  *
  * An empty yard is 32 by 32. Otherwise the ground covers the rotated
  * footprints plus a margin of 4 on every side, and is still at least 32.
+ * A building is left out unless it extends the yard.
  *
  * @param objects - Boxes already taken from the layout.
  * @returns Width, depth, and the centre of the ground on X and Z.
  */
-export function groundSize(objects: BoxDescriptor[]): {
+export function groundSize(objects: readonly BoxDescriptor[]): {
   width: number;
   depth: number;
   centerX: number;
   centerZ: number;
 } {
-  if (objects.length === 0) {
+  const framed = objects.filter(countsTowardYard);
+  if (framed.length === 0) {
     return { width: 32, depth: 32, centerX: 0, centerZ: 0 };
   }
   let minX = Number.POSITIVE_INFINITY;
   let maxX = Number.NEGATIVE_INFINITY;
   let minZ = Number.POSITIVE_INFINITY;
   let maxZ = Number.NEGATIVE_INFINITY;
-  for (const object of objects) {
+  for (const object of framed) {
     const box = footprint(object);
     minX = Math.min(minX, box.minX);
     maxX = Math.max(maxX, box.maxX);
@@ -112,15 +129,17 @@ export function groundSize(objects: BoxDescriptor[]): {
  */
 export function homePose(objects: BoxDescriptor[]): CameraPose {
   const ground = groundSize(objects);
+  const framed = objects.filter(countsTowardYard);
   let minY = 0;
   let maxY = 0;
-  if (objects.length > 0) {
+  if (framed.length > 0) {
     minY = Number.POSITIVE_INFINITY;
     maxY = Number.NEGATIVE_INFINITY;
-    for (const object of objects) {
+    for (const object of framed) {
       const box = footprint(object);
+      const rise = object.type === "building" ? (object.roof?.rise ?? 0) : 0;
       minY = Math.min(minY, box.minY);
-      maxY = Math.max(maxY, box.maxY);
+      maxY = Math.max(maxY, box.maxY + rise);
     }
   }
   const target: [number, number, number] = [ground.centerX, (minY + maxY) / 2, ground.centerZ];

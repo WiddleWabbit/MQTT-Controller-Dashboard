@@ -70,7 +70,7 @@ describe("Editor", () => {
     );
     expect(html).toContain('aria-label="Type"');
     expect(html).toContain("Add block");
-    for (const label of ["Tank", "Zone", "Pump", "Controller", "Plant", "Decor"]) {
+    for (const label of ["Tank", "Zone", "Pump", "Controller", "Plant", "Decor", "Building"]) {
       expect(html).toContain(label);
     }
     expect(html).toContain("well sensor");
@@ -374,6 +374,47 @@ describe("Editor", () => {
         onCancel={() => undefined}
       />,
     );
+    const link = html.slice(html.indexOf('data-panel="link"'));
+    expect(link).toContain("This block does not link to hardware.");
+  });
+
+  it("offers a wall height, a shed or a gable, and the yard edge for a building", () => {
+    const html = renderToStaticMarkup(
+      <Editor
+        draft={{
+          revision: 1,
+          objects: [
+            {
+              ...tank,
+              id: "house",
+              type: "building",
+              name: "House",
+              colour: "slate",
+              size: { x: 8, y: 4, z: 6 },
+              roof: { kind: "shed", rise: 2 },
+            },
+          ],
+        }}
+        selectedId="house"
+        choices={choices}
+        bindings={[]}
+        notice=""
+        onAdd={() => undefined}
+        onChange={() => undefined}
+        onDelete={() => undefined}
+        onBind={() => undefined}
+        onSave={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    const place = html.slice(html.indexOf('data-panel="place"'), html.indexOf('data-panel="appearance"'));
+    expect(place).toContain("Wall height");
+    const look = html.slice(html.indexOf('data-panel="appearance"'), html.indexOf('data-panel="link"'));
+    expect(look).toContain("Shed");
+    expect(look).toContain("Gable");
+    expect(look).toContain("Roof rise");
+    expect(look).toContain("Extend the yard");
+    expect(look).not.toContain("Fence");
     const link = html.slice(html.indexOf('data-panel="link"'));
     expect(link).toContain("This block does not link to hardware.");
   });

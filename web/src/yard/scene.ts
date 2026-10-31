@@ -1,5 +1,13 @@
 import * as THREE from "three";
 import { blockColour, groundColour, type YardStyle } from "./appearance";
+import {
+  contentRect,
+  lawnRect,
+  planBuilding,
+  rememberHeights,
+  shellGeometry,
+  viewPoints,
+} from "./building";
 import { buildBody, isFinishedShape, openVessel } from "./body";
 import {
   COLOURS,
@@ -55,6 +63,12 @@ export interface YardModel {
   weather?: WeatherName;
   /** Drawn style. Omitted means infographic. */
   style?: YardStyle;
+  /** Direction from the look-at point toward the camera. Omitted uses +X +Y +Z. */
+  towardCamera?: [number, number, number];
+  /** When true, the part of a building past the lawn is drawn pale. */
+  editing?: boolean;
+  /** Last drawn wall tops. Updated in place so a grazing orbit does not flicker. */
+  heldWalls?: Map<string, number>;
   /** Degrees clockwise from -Z. Omitted means 0. */
   north?: number;
   /**
@@ -170,6 +184,9 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
   scene.add(ambient, fill, sun, sun.target);
 
   for (const block of model.blocks) {
+    if (block.type === "building") {
+      continue;
+    }
     const [sx, sy, sz] = block.size;
     const group = new THREE.Group();
     group.name = `block:${block.id}`;
@@ -232,7 +249,147 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
     }
     scene.add(group);
   }
+  updateBuildingViews(scene, model);
   addLinks(scene, model.links ?? []);
+}
+
+/**
+ * Replace every building shell for the current view.
+ *
+ * The rest of the scene stays. Call this when the camera orbits, so the
+ * walls and the roof can get out of the way without rebuilding the yard.
+ *
+ * @param scene - Scene that already holds the ground and the other blocks.
+ * @param model - Boxes, the view direction, and the wall-height hold.
+ */
+export function updateBuildingViews(scene: THREE.Scene, model: YardModel): void {
+  removeBuildings(scene);
+  const toward = model.towardCamera ?? [1, 1, 1];
+  const editing = model.editing === true;
+  const held = model.heldWalls ?? new Map<string, number>();
+  const lawn = lawnRect(groundSize(model.blocks));
+  const points = viewPoints(model.blocks, contentRect(model.blocks));
+  const style = model.style ?? "infographic";
+  const subject = model.focusId ?? model.openId ?? null;
+  for (const block of model.blocks) {
+    if (block.type !== "building" || block.roof === undefined) {
+      continue;
+    }
+    const planned = planBuilding(
+      {
+        id: block.id,
+        position: block.position,
+        size: block.size,
+        facing: block.facing,
+        roof: block.roof,
+        extendsYard: block.extendsYard === true,
+      },
+      lawn,
+      toward,
+      points,
+      held,
+      editing,
+    );
+    rememberHeights(planned, held);
+    const source = new THREE.MeshLambertMaterial({ color: blockColour(style), side: THREE.DoubleSide });
+    const solid = blockMaterial(
+      source,
+      block.id === model.selectedId,
+      false,
+      subject !== null && block.id !== subject,
+      true,
+    );
+    const group = new THREE.Group();
+    group.name = `building:${block.id}`;
+    const added = addShell(group, planned.walls, planned.roof, planned.baseY, solid, block.id);
+    let ghostAdded = false;
+    if (planned.ghost !== null) {
+      const ghost = source.clone();
+      ghost.transparent = true;
+      ghost.opacity = 0.35;
+      ghost.depthWrite = false;
+      ghost.side = THREE.DoubleSide;
+      ghostAdded = addShell(group, planned.ghost.walls, planned.ghost.roof, planned.baseY, ghost, null);
+      if (!ghostAdded) {
+        ghost.dispose();
+      }
+    }
+    if (!added) {
+      solid.dispose();
+    }
+    if (solid !== source) {
+      source.dispose();
+    }
+    if (added || ghostAdded) {
+      scene.add(group);
+    }
+  }
+}
+
+/**
+ * Drop the building groups and the meshes they own.
+ *
+ * Shared block materials are not on these groups.
+ *
+ * @param scene - Scene that may hold building groups.
+ */
+function removeBuildings(scene: THREE.Scene): void {
+  const groups = scene.children.filter((child) => child.name.startsWith("building:"));
+  for (const group of groups) {
+    group.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) {
+        return;
+      }
+      object.geometry.dispose();
+      const material = object.material;
+      if (!Array.isArray(material)) {
+        material.dispose();
+      }
+    });
+    scene.remove(group);
+  }
+}
+
+/**
+ * Add one shell mesh to a building group.
+ *
+ * An empty plan adds nothing. A ghost passes a null id and does not take clicks.
+ *
+ * @param group - Building group in world space.
+ * @param walls - Wall spans.
+ * @param roof - Roof triangles.
+ * @param baseY - Bottom of the walls.
+ * @param material - Material for this shell. The caller disposes it when unused.
+ * @param objectId - Block id for a click, or null for a ghost.
+ * @returns True when a mesh was added.
+ */
+function addShell(
+  group: THREE.Group,
+  walls: Parameters<typeof shellGeometry>[0],
+  roof: Parameters<typeof shellGeometry>[1],
+  baseY: number,
+  material: THREE.MeshLambertMaterial,
+  objectId: string | null,
+): boolean {
+  const plan = shellGeometry(walls, roof, baseY);
+  if (plan.positions.length === 0) {
+    return false;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(plan.positions, 3));
+  geometry.setAttribute("normal", new THREE.BufferAttribute(plan.normals, 3));
+  geometry.setIndex(new THREE.BufferAttribute(plan.indices, 1));
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = objectId === null ? "ghost" : "solid";
+  mesh.castShadow = objectId !== null;
+  mesh.receiveShadow = objectId !== null;
+  if (objectId === null) {
+    mesh.raycast = () => undefined;
+  } else {
+    mesh.userData.objectId = objectId;
+  }
+  group.add(mesh);
+  return true;
 }
 
 /** UI royal the running pump shifts toward. Both colour stops move, so the corners stay shaded. */

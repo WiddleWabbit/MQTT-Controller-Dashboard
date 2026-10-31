@@ -17,6 +17,7 @@ const MOVE_REACH = 0.85 * Math.SQRT2;
  * on the camera side, so a turn does not hide it on the far face. One
  * curved button sits off the side and turns the block by a quarter. The
  * arrows point along the block's own axes, including after it has been rotated.
+ * The outline and the arrows draw in front of the block, so a roof cannot cover them.
  *
  * @param block - Selected block, in layout units.
  * @param cameraBack - Direction from the look-at point to the camera.
@@ -42,6 +43,7 @@ export function buildGizmo(
     transparent: true,
     opacity: HANDLE_OPACITY,
     depthWrite: false,
+    depthTest: false,
   });
   const hitMaterial = new THREE.MeshBasicMaterial({
     transparent: true,
@@ -51,9 +53,10 @@ export function buildGizmo(
 
   const bounds = new THREE.LineSegments(
     new THREE.EdgesGeometry(new THREE.BoxGeometry(sx + 0.04, sy + 0.04, sz + 0.04)),
-    new THREE.LineBasicMaterial({ color: INK }),
+    new THREE.LineBasicMaterial({ color: INK, transparent: true, depthTest: false }),
   );
   bounds.name = "bounds";
+  bounds.renderOrder = 4;
   group.add(bounds);
 
   group.add(placeArrow("size-x", [sx / 2 + 0.08, 0, 0], [0, 0, -Math.PI / 2], handleMaterial, hitMaterial));

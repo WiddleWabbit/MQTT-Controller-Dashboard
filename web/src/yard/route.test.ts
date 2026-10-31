@@ -5,10 +5,12 @@ import {
   LINK_Y,
   fillet,
   footprintsOf,
+  linkFootprints,
   ribbonPositions,
   routeBetween,
   type PlanPoint,
 } from "./route";
+import type { BoxDescriptor } from "./types";
 
 /**
  * Report whether each step of a polyline changes only one axis.
@@ -190,6 +192,42 @@ describe("ribbonPositions", () => {
     const ribbon = ribbonPositions([{ x: 1, z: 1 }], LINK_WIDTH, LINK_Y);
     expect(ribbon.positions.length).toBe(0);
     expect(ribbon.indices.length).toBe(0);
+  });
+});
+
+describe("linkFootprints", () => {
+  const block = (id: string, type: BoxDescriptor["type"], x: number, z: number, w: number, d: number): BoxDescriptor => ({
+    id,
+    type,
+    name: id,
+    position: [x, 0, z],
+    size: [w, 2, d],
+    facing: 0,
+    colour: "slate",
+    roof: type === "building" ? { kind: "shed", rise: 2 } : undefined,
+  });
+
+  it("routes around the part of a building that sits on the lawn", () => {
+    const zone = block("zone", "zone", 0, 0, 2, 2);
+    const pump = block("pump", "pump", 8, 0, 2, 2);
+    const house = block("house", "building", 3, 0, 2, 3);
+    const footprints = linkFootprints([zone, pump, house]);
+    const obstacle = footprints.find((item) => item.id === "house");
+    expect(obstacle).toEqual({ id: "house", x: 3, z: 0, w: 2, d: 3 });
+    const route = routeBetween("zone", "pump", footprints, LINK_CORNER);
+    expect(route).not.toBeNull();
+    if (route === null || obstacle === undefined) {
+      return;
+    }
+    const inside = route.samples.some(
+      (point) => point.x > obstacle.x && point.x < obstacle.x + obstacle.w && point.z > obstacle.z && point.z < obstacle.z + obstacle.d,
+    );
+    expect(inside).toBe(false);
+
+    const overhang = block("over", "building", 14, 0, 8, 4);
+    const clipped = linkFootprints([block("bed", "zone", 0, 0, 1, 1), overhang]).find((item) => item.id === "over");
+    expect(clipped?.w).toBeLessThan(8);
+    expect(clipped?.x).toBe(14);
   });
 });
 

@@ -261,6 +261,59 @@ def test_pump_source_tanks_round_trip_and_reject_a_bad_list() -> None:
             layout_from_document({"revision": 0, "objects": objects})
 
 
+def test_building_roof_round_trip_and_rejects_a_bad_roof() -> None:
+    """A building stores a shed or a gable. The yard stays put unless it extends."""
+    house = _zone(
+        id="house",
+        type="building",
+        name="House",
+        colour="slate",
+        size={"x": 8, "y": 4, "z": 6},
+        roof={"kind": "gable", "rise": 2.2},
+        extends_yard=True,
+    )
+    loaded = layout_from_document({"revision": 1, "objects": [house]})
+    stored = loaded.objects[0]
+    assert stored.roof_kind == "gable"
+    assert stored.roof_rise == 2
+    assert stored.extends_yard is True
+    document = layout_document(loaded)["objects"][0]
+    assert document["roof"] == {"kind": "gable", "rise": 2}
+    assert document["extends_yard"] is True
+    quiet = layout_from_document(
+        {"revision": 0, "objects": [_zone(id="shed", type="building", name="Shed", roof={"kind": "shed", "rise": 1})]}
+    )
+    assert quiet.objects[0].extends_yard is False
+    assert quiet.objects[0].roof_kind == "shed"
+    assert "extends_yard" not in layout_document(quiet)["objects"][0]
+    rejected = [
+        _zone(id="house", type="building", name="House", roof={"kind": "hip", "rise": 2}),
+        _zone(id="house", type="building", name="House", roof={"kind": "shed", "rise": 0}),
+        _zone(id="house", type="building", name="House", roof={"kind": "shed", "rise": 17}),
+        _zone(id="house", type="building", name="House"),
+        _zone(roof={"kind": "shed", "rise": 2}),
+        _zone(extends_yard=True),
+        _zone(id="house", type="building", name="House", roof={"kind": "shed", "rise": 2}, extends_yard="yes"),
+        _zone(
+            id="house",
+            type="building",
+            name="House",
+            roof={"kind": "shed", "rise": 2},
+            shape="cylinder",
+        ),
+        _zone(
+            id="house",
+            type="building",
+            name="House",
+            roof={"kind": "gable", "rise": 3},
+            profile={"kind": "fence", "flute": "square"},
+        ),
+    ]
+    for item in rejected:
+        with pytest.raises(ValueError):
+            layout_from_document({"revision": 0, "objects": [item]})
+
+
 def test_layout_delete_conflicts_names_schedules_and_save_does_not() -> None:
     """Schedule references are reported beside save, which ignores them."""
     conflicts = layout_delete_conflicts(["z1", "p1"], {"z1": ["morning"]})

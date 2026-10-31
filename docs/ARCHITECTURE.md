@@ -110,6 +110,7 @@ The HTTP server may be up before MQTT connects. It does not publish, and it does
 | --- | --- |
 | MQTT payload codec | `docs/mqtt-codec.md` |
 | Yard, bindings, calibration | `docs/yard-and-bindings.md` |
+| Buildings | `docs/building.md` |
 | Desired state, heartbeat, schedules | `docs/desired-state-and-schedules.md` |
 | SQLite | `docs/persistence.md` |
 | HTTP and WebSocket contract | `docs/api.md` |

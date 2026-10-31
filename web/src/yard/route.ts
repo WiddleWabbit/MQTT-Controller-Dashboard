@@ -1,3 +1,7 @@
+import { intersectRect, lawnRect, worldFootprint } from "./building";
+import { groundSize } from "./poses";
+import type { BoxDescriptor } from "./types";
+
 /** Ribbon width in yard units. */
 export const LINK_WIDTH = 0.15;
 
@@ -98,6 +102,40 @@ export function footprintsOf(
     w: block.size[0],
     d: block.size[2],
   }));
+}
+
+/**
+ * Footprints the schedule lines route around.
+ *
+ * A building that does not extend the yard contributes only the part on
+ * the lawn. A building that misses the lawn is not an obstacle. Every
+ * other block keeps the rectangle `footprintsOf` uses.
+ *
+ * @param blocks - Boxes in the layout, including buildings.
+ * @returns One footprint per obstacle, buildings clipped.
+ */
+export function linkFootprints(blocks: readonly BoxDescriptor[]): Footprint[] {
+  const lawn = lawnRect(groundSize(blocks));
+  const footprints: Footprint[] = [];
+  for (const block of blocks) {
+    if (block.type !== "building") {
+      footprints.push(...footprintsOf([block]));
+      continue;
+    }
+    const full = worldFootprint(block.position, block.size, block.facing);
+    const used = block.extendsYard === true ? full : intersectRect(full, lawn);
+    if (used === null) {
+      continue;
+    }
+    footprints.push({
+      id: block.id,
+      x: used.minX,
+      z: used.minZ,
+      w: used.maxX - used.minX,
+      d: used.maxZ - used.minZ,
+    });
+  }
+  return footprints;
 }
 
 /**

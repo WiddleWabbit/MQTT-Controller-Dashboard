@@ -164,7 +164,7 @@ function addSchedule(
 /**
  * Add the grey lines for the focused block.
  *
- * A plant or a decor block adds none. A tank or a zone draws its
+ * A plant, a decor block, or a building adds none. A tank or a zone draws its
  * controller. A pump draws its controller and each source tank.
  *
  * @param input - The yard.
@@ -175,7 +175,7 @@ function addFocus(input: LinkInput, links: Map<string, YardLink>): void {
     return;
   }
   const focused = input.blocks.find((block) => block.id === input.focusId);
-  if (focused === undefined || focused.type === "plant" || focused.type === "decor") {
+  if (focused === undefined || focused.type === "plant" || focused.type === "decor" || focused.type === "building") {
     return;
   }
   if (focused.type === "controller") {

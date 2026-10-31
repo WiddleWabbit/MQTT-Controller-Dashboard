@@ -101,6 +101,35 @@ describe("buildGizmo", () => {
     expect(overhead.x).toBeGreaterThan(0.4);
     expect(overhead.z).toBeGreaterThan(0.4);
   });
+
+  it("draws the outline and the arrows in front of the shell", () => {
+    const gizmo = buildGizmo(block);
+    const bounds = gizmo.getObjectByName("bounds");
+    expect(bounds).toBeInstanceOf(THREE.LineSegments);
+    if (!(bounds instanceof THREE.LineSegments)) {
+      return;
+    }
+    expect(bounds.renderOrder).toBe(4);
+    const line = bounds.material;
+    expect(line).toBeInstanceOf(THREE.LineBasicMaterial);
+    if (!(line instanceof THREE.LineBasicMaterial)) {
+      return;
+    }
+    expect(line.depthTest).toBe(false);
+    expect(line.transparent).toBe(true);
+    const arrow = gizmo.getObjectByName("size-y");
+    expect(arrow).toBeDefined();
+    arrow?.traverse((object) => {
+      if (!(object instanceof THREE.Mesh) || !(object.material instanceof THREE.MeshBasicMaterial)) {
+        return;
+      }
+      if (object.material.opacity === 0) {
+        return;
+      }
+      expect(object.material.depthTest).toBe(false);
+      expect(object.renderOrder).toBe(4);
+    });
+  });
 });
 
 function offsetFromCenter(gizmo: THREE.Object3D, name: string): THREE.Vector3 {

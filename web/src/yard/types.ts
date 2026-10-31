@@ -5,7 +5,10 @@ export type Facing = 0 | 90 | 180 | 270;
 export type ColourToken = "slate" | "royal" | "green" | "blue" | "amber" | "soil";
 
 /** Object kinds the yard can draw. */
-export type ObjectType = "decor" | "plant" | "tank" | "pump" | "zone" | "controller";
+export type ObjectType = "decor" | "plant" | "tank" | "pump" | "zone" | "controller" | "building";
+
+/** Roof on a building. Rise is yard units above the walls. */
+export type RoofKind = "shed" | "gable";
 
 /**
  * Solid the block fills.
@@ -53,6 +56,13 @@ export interface SceneObject {
   raw_full?: number | null;
   /** Tank ids this pump draws from. Omitted when the pump lists none. */
   source_tank_ids?: string[];
+  /** Shed or gable. Present on a building and omitted on every other block. */
+  roof?: { kind: RoofKind; rise: number };
+  /**
+   * When true, a building joins the lawn. Omitted means the shell stops
+   * at the lawn edge.
+   */
+  extends_yard?: boolean;
 }
 
 /** The yard document. */
@@ -94,6 +104,10 @@ export interface BoxDescriptor {
   shape?: BlockShape;
   /** Omitted when the caller only needs the size box. */
   profile?: SurfaceProfile;
+  /** Present on a building. */
+  roof?: { kind: RoofKind; rise: number };
+  /** True when a building joins the lawn. Omitted means it does not. */
+  extendsYard?: boolean;
 }
 
 /**

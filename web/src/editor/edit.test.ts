@@ -2,13 +2,17 @@ import { describe, expect, it } from "vitest";
 import {
   changeObjectType,
   channelsFor,
+  chooseRoof,
   chooseShape,
+  createObject,
   dragPosition,
   dropSourceTank,
   resizeAxis,
   setPosition,
   rotateQuarter,
   rotateQuarterBack,
+  setExtendsYard,
+  setRoofRise,
 } from "./edit";
 import type { HardwareChoice } from "./edit";
 import type { SceneObject } from "../yard/types";
@@ -174,6 +178,26 @@ describe("changeObjectType", () => {
     const stillRound = changeObjectType({ ...zone, shape: "cylinder" }, "tank");
     expect(stillRound.shape).toBe("cylinder");
     expect(changeObjectType(bed, "zone")).toBe(bed);
+  });
+
+  it("gives a building a shed roof and drops the roof when the type changes", () => {
+    const created = createObject("building", "house", { x: 1.2, y: 0, z: 0 });
+    expect(created.position.x).toBe(1);
+    expect(created.size).toEqual({ x: 8, y: 4, z: 6 });
+    expect(created.roof).toEqual({ kind: "shed", rise: 2 });
+    const gable = setRoofRise(chooseRoof(created, "gable"), 3.2);
+    expect(gable.roof).toEqual({ kind: "gable", rise: 3 });
+    const extended = setExtendsYard(gable, true);
+    expect(extended.extends_yard).toBe(true);
+    expect(setExtendsYard(extended, false)).not.toHaveProperty("extends_yard");
+    const cleared = changeObjectType(extended, "zone");
+    expect(cleared.type).toBe("zone");
+    expect(cleared).not.toHaveProperty("roof");
+    expect(cleared).not.toHaveProperty("extends_yard");
+    const fenced = changeObjectType({ ...zone, profile: { kind: "fence", flute: "square" } }, "building");
+    expect(fenced.roof).toEqual({ kind: "shed", rise: 2 });
+    expect(fenced).not.toHaveProperty("profile");
+    expect(changeObjectType(created, "building")).toBe(created);
   });
 });
 
