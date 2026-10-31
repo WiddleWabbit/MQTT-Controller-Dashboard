@@ -35,6 +35,8 @@ export function SchedulesPage(props: {
   onSave: (body: ScheduleRequest, id: string | null) => void;
   onDelete: (id: string) => void;
   onSite: (timezone: string) => void;
+  /** The schedule the yard should draw. Null while a new run is unsaved. */
+  onFocus?: (id: string | null) => void;
 }) {
   const first = props.schedules[0] ?? null;
   const [selectedId, setSelectedId] = useState<string | null>(first?.id ?? null);
@@ -127,6 +129,10 @@ export function SchedulesPage(props: {
     }
     blankFields();
   }, [props.schedules, creating, selectedId]);
+
+  useEffect(() => {
+    props.onFocus?.(creating ? null : selectedId);
+  }, [creating, selectedId, props.onFocus]);
 
   const select = (id: string) => {
     const row = props.schedules.find((item) => item.id === id);

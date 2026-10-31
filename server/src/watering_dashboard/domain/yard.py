@@ -107,6 +107,8 @@ class SceneObject:
             means ``box``.
         profile: Surface treatment. An older object that omits it means
             a flat face.
+        source_tank_ids: Tank ids this pump draws from, in stored order.
+            Empty when the pump lists none. Only a pump may carry any.
     """
 
     id: str
@@ -121,6 +123,7 @@ class SceneObject:
     raw_full: int | None = None
     shape: str = "box"
     profile: SurfaceProfile = _FLAT
+    source_tank_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -167,7 +170,8 @@ def layout_from_document(document: Mapping[str, object]) -> YardLayout:
 
     Raises:
         ValueError: The revision, north, a type, a facing, a size, a
-            colour, an id, a name, or the object count is illegal.
+            colour, an id, a name, the object count, or a pump's source
+            tanks are illegal.
     """
     revision = document.get("revision")
     if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
@@ -187,6 +191,7 @@ def layout_from_document(document: Mapping[str, object]) -> YardLayout:
             raise ValueError("duplicate id")
         seen.add(obj.id)
         objects.append(obj)
+    _require_known_tanks(objects)
     return YardLayout(revision=revision, objects=tuple(objects), north=_north(document))
 
 
@@ -433,6 +438,7 @@ def _object(raw: Mapping[str, object]) -> SceneObject:
         raw_full=raw_full,
         shape=shape,
         profile=profile,
+        source_tank_ids=_sources(kind, raw),
     )
 
 
@@ -470,6 +476,8 @@ def _object_document(item: SceneObject) -> dict:
         document["capacity_litres"] = item.capacity_litres
         document["raw_empty"] = item.raw_empty
         document["raw_full"] = item.raw_full
+    if item.type == "pump" and item.source_tank_ids:
+        document["source_tank_ids"] = list(item.source_tank_ids)
     return document
 
 
@@ -640,6 +648,55 @@ def _facing(value: object) -> int:
     if facing not in _FACINGS:
         raise ValueError("bad facing")
     return facing
+
+
+def _sources(kind: object, raw: Mapping[str, object]) -> tuple[str, ...]:
+    """Read the tanks a pump draws from.
+
+    Args:
+        kind: Object type.
+        raw: Object mapping. A missing list means none.
+
+    Returns:
+        Tank ids in the stored order. Empty when the pump lists none.
+
+    Raises:
+        ValueError: A non-pump carries the field, or a pump list is not
+            unique ids of 1..64 characters.
+    """
+    if "source_tank_ids" not in raw:
+        return ()
+    if kind != "pump":
+        raise ValueError("source tanks on a non-pump")
+    value = raw.get("source_tank_ids")
+    if not isinstance(value, list):
+        raise ValueError("bad_source")
+    ids: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        if not isinstance(item, str) or not 1 <= len(item) <= _MAX_ID:
+            raise ValueError("bad_source")
+        if item in seen:
+            raise ValueError("bad_source")
+        seen.add(item)
+        ids.append(item)
+    return tuple(ids)
+
+
+def _require_known_tanks(objects: Sequence[SceneObject]) -> None:
+    """Reject a source id that is not a tank in this document.
+
+    Args:
+        objects: Snapped objects.
+
+    Raises:
+        ValueError: A listed id is missing or is not a tank.
+    """
+    tanks = {item.id for item in objects if item.type == "tank"}
+    for item in objects:
+        for tank_id in item.source_tank_ids:
+            if tank_id not in tanks:
+                raise ValueError("bad_source")
 
 
 def _calibration(

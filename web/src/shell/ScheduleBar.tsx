@@ -8,13 +8,16 @@ import { scheduleFilm, toggleRun, type FilmSchedule } from "../schedules/film";
  *
  * Three hours either side of now, in the site time zone. Whatever is
  * watering is one line under the film, and later runs sit on the right.
- * Click a run to show it. Click it again to return to whatever is watering.
- * Editing stays on the Schedules page. A closed bar renders nothing.
+ * Click a run to show it and to tell the yard. Click it again to return
+ * to whatever is watering. Editing stays on the Schedules page. A closed
+ * bar renders nothing.
  *
  * An empty list says there are no schedules only after a read has finished.
  * Before that, the open bar stays quiet.
  *
  * @param props - The rows, the site clock, and whether the bar is open.
+ * @param props.picked - The run chosen in the summary. Omit it to keep that choice here.
+ * @param props.onPick - Called with the next choice when a run is clicked.
  * @returns The summary, or null.
  */
 export function ScheduleBar(props: {
@@ -25,8 +28,20 @@ export function ScheduleBar(props: {
   loaded?: boolean;
   /** Fixed clock for tests. The bar uses the browser clock when this is omitted. */
   now?: Date;
+  /** Run chosen in the summary. Omit it to keep that choice in this bar. */
+  picked?: string | null;
+  /** Called with the next choice when a run is clicked. */
+  onPick?: (id: string | null) => void;
 }) {
-  const [picked, setPicked] = useState<string | null>(null);
+  const [localPicked, setLocalPicked] = useState<string | null>(null);
+  const picked = props.picked !== undefined ? props.picked : localPicked;
+  const choose = (id: string) => {
+    const next = toggleRun(picked, id);
+    if (props.picked === undefined) {
+      setLocalPicked(next);
+    }
+    props.onPick?.(next);
+  };
   const liveNow = useNow();
   const now = props.now ?? liveNow;
   if (!props.open) {
@@ -61,7 +76,7 @@ export function ScheduleBar(props: {
                   background: scheduleColourHex(bar.colour),
                   ["--run" as string]: scheduleColourHex(bar.colour),
                 }}
-                onClick={() => setPicked((current) => toggleRun(current, bar.id))}
+                onClick={() => choose(bar.id)}
               />
             ))}
             <span className="needle" data-time={film.nowLabel} />
@@ -79,14 +94,14 @@ export function ScheduleBar(props: {
             <div className="shown">
               {film.shown.length === 0 ? <p className="idle">Nothing is watering</p> : null}
               {film.shown.map((chip) => (
-                <Chip key={chip.id} chip={chip} onPick={() => setPicked((current) => toggleRun(current, chip.id))} />
+                <Chip key={chip.id} chip={chip} onPick={() => choose(chip.id)} />
               ))}
             </div>
             {film.later.length === 0 ? null : (
               <div className="later-col">
                 <p className="eyebrow">Later</p>
                 {film.later.map((chip) => (
-                  <Chip key={chip.id} chip={chip} mini onPick={() => setPicked((current) => toggleRun(current, chip.id))} />
+                  <Chip key={chip.id} chip={chip} mini onPick={() => choose(chip.id)} />
                 ))}
               </div>
             )}

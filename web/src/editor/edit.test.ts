@@ -4,6 +4,7 @@ import {
   channelsFor,
   chooseShape,
   dragPosition,
+  dropSourceTank,
   resizeAxis,
   setPosition,
   rotateQuarter,
@@ -67,6 +68,26 @@ describe("setPosition", () => {
     expect(setPosition(zone, "z", 4.5).position.z).toBe(4);
     expect(setPosition(zone, "y", Number.NaN)).toBe(zone);
   });
+
+  it("keeps the source tanks when a pump moves", () => {
+    const pump: SceneObject = { ...zone, id: "pump-1", type: "pump", source_tank_ids: ["tank-a", "tank-b"] };
+    expect(setPosition(pump, "x", 3).source_tank_ids).toEqual(["tank-a", "tank-b"]);
+  });
+});
+
+describe("dropSourceTank", () => {
+  it("removes one tank from every pump and omits an empty list", () => {
+    const pump: SceneObject = { ...zone, id: "pump-1", type: "pump", source_tank_ids: ["tank-a", "tank-b"] };
+    const tank: SceneObject = { ...zone, id: "tank-a", type: "tank", name: "A" };
+    const decor: SceneObject = { ...zone, id: "path", type: "decor" };
+    const once = dropSourceTank([pump, tank, decor], "tank-a");
+    expect(once[0]?.source_tank_ids).toEqual(["tank-b"]);
+    expect(once[1]).toBe(tank);
+    expect(once[2]).toBe(decor);
+    const none = dropSourceTank(once, "tank-b");
+    expect(none[0]).not.toHaveProperty("source_tank_ids");
+    expect(dropSourceTank([pump], "missing")[0]).toBe(pump);
+  });
 });
 
 describe("changeObjectType", () => {
@@ -125,11 +146,19 @@ describe("changeObjectType", () => {
     expect(next.type).toBe("decor");
   });
 
-  it("drops a pump shape when the block stops being a pump", () => {
-    const pump: SceneObject = { ...zone, id: "pump-1", type: "pump", name: "House", shape: "pump" };
+  it("drops a pump shape and its source tanks when the block stops being a pump", () => {
+    const pump: SceneObject = {
+      ...zone,
+      id: "pump-1",
+      type: "pump",
+      name: "House",
+      shape: "pump",
+      source_tank_ids: ["tank-a"],
+    };
     const zoneAgain = changeObjectType(pump, "zone");
     expect(zoneAgain.type).toBe("zone");
     expect(zoneAgain).not.toHaveProperty("shape");
+    expect(zoneAgain).not.toHaveProperty("source_tank_ids");
     const stillRound = changeObjectType({ ...pump, shape: "cylinder" }, "zone");
     expect(stillRound.shape).toBe("cylinder");
     expect(changeObjectType(pump, "pump")).toBe(pump);

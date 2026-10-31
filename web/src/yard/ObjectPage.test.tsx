@@ -343,9 +343,12 @@ describe("ObjectPage", () => {
       onCommand: () => undefined,
       onSave: () => undefined,
     });
+    expect(pumpEdit).toContain('aria-label="Close edit"');
     expect(pumpEdit).toContain('aria-label="Name"');
-    expect(pumpEdit).toContain('aria-label="Reset"');
-    expect(pumpEdit).not.toContain(">Save<");
+    expect(pumpEdit).toContain("Source tanks");
+    expect(pumpEdit).toContain(">Save<");
+    expect(pumpEdit).toContain(">Cancel<");
+    expect(pumpEdit).not.toContain('aria-label="Reset"');
     expect(pumpEdit).not.toContain('aria-label="Capacity"');
 
     const board: SceneObject = { ...zone, id: "controller-board", type: "controller", name: "Board", colour: "slate" };
@@ -377,6 +380,56 @@ describe("ObjectPage", () => {
     expect(boardEdit).not.toContain("Not linked.");
     expect(boardEdit).toContain("watering");
     expect(boardEdit).not.toContain("24 hours");
+  });
+
+  it("ticks the pump's source tanks and hides that form until login", () => {
+    const pump: SceneObject = {
+      ...zone,
+      id: "pump-house",
+      type: "pump",
+      name: "House pump",
+      colour: "amber",
+      source_tank_ids: ["tank-main"],
+    };
+    const tanks: SceneObject[] = [
+      { ...zone, id: "tank-spare", type: "tank", name: "Spare tank", colour: "blue" },
+      { ...zone, id: "tank-main", type: "tank", name: "Main tank", colour: "blue" },
+    ];
+    const signedOut = markup({
+      type: "pump",
+      object: pump,
+      binding: undefined,
+      reported: [],
+      objects: tanks,
+    });
+    expect(signedOut).not.toContain("Source tanks");
+    expect(signedOut).not.toContain(">Save<");
+
+    const editing = markup({
+      type: "pump",
+      object: pump,
+      binding: undefined,
+      reported: [],
+      objects: [pump, ...tanks],
+      authenticated: true,
+      startEditing: true,
+      onSave: () => undefined,
+    });
+    expect(editing.indexOf("Main tank")).toBeLessThan(editing.indexOf("Spare tank"));
+    expect(editing.slice(editing.indexOf("Main tank") - 60, editing.indexOf("Main tank"))).toContain("checked");
+    expect(editing.slice(editing.indexOf("Spare tank") - 60, editing.indexOf("Spare tank"))).not.toContain("checked");
+
+    const empty = markup({
+      type: "pump",
+      object: { ...pump, source_tank_ids: undefined },
+      binding: undefined,
+      reported: [],
+      objects: [],
+      authenticated: true,
+      startEditing: true,
+      onSave: () => undefined,
+    });
+    expect(empty).toContain("No tanks in the yard.");
   });
 
   it("lists the four bays and the prefix history on a linked controller", () => {

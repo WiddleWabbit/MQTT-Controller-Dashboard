@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { scheduleListVisible, scheduleSummaryVisible, scheduleToggleVisible, widePage } from "./sheets";
+import {
+  scheduleListVisible,
+  scheduleSummaryVisible,
+  scheduleToggleVisible,
+  widePage,
+  yardScheduleFocus,
+} from "./sheets";
 
 describe("widePage", () => {
   it("gives Hardware and Schedules the full width beside the rail", () => {
@@ -58,5 +64,30 @@ describe("scheduleSummaryVisible", () => {
     expect(scheduleSummaryVisible("controller", true)).toBe(false);
     expect(scheduleSummaryVisible("hardware", true)).toBe(false);
     expect(scheduleSummaryVisible("schedules", true)).toBe(false);
+  });
+});
+
+describe("yardScheduleFocus", () => {
+  it("uses the summary choice while the summary is open", () => {
+    expect(yardScheduleFocus("yard", null, true, "soak")).toBe("soak");
+    expect(yardScheduleFocus("tank", "morning", true, "soak")).toBe("soak");
+    expect(yardScheduleFocus("zone", null, true, "soak")).toBe("soak");
+    expect(yardScheduleFocus("pump", null, true, "soak")).toBe("soak");
+    expect(yardScheduleFocus("settings", null, true, "soak")).toBe("soak");
+  });
+
+  it("draws no chosen schedule when the summary is shut", () => {
+    expect(yardScheduleFocus("yard", null, false, "soak")).toBeNull();
+    expect(yardScheduleFocus("settings", "morning", false, "soak")).toBeNull();
+  });
+
+  it("ignores the summary on pages that hide it", () => {
+    expect(yardScheduleFocus("controller", null, true, "soak")).toBeNull();
+    expect(yardScheduleFocus("hardware", null, true, "soak")).toBeNull();
+  });
+
+  it("uses the Schedules page choice and ignores the summary", () => {
+    expect(yardScheduleFocus("schedules", "morning", true, "soak")).toBe("morning");
+    expect(yardScheduleFocus("schedules", null, true, "soak")).toBeNull();
   });
 });

@@ -58,6 +58,16 @@ describe("ScheduleBar", () => {
     expect(html).toBe("");
   });
 
+  it("marks the run chosen in the summary", () => {
+    const html = renderToStaticMarkup(
+      <ScheduleBar open picked="lawn" schedules={runs} timeZone="Australia/Perth" now={sundayMorning} />,
+    );
+    expect(html).toContain('aria-label="Front lawn" aria-pressed="true"');
+    expect(html).toContain('aria-label="Side garden" aria-pressed="false"');
+    expect(html).toContain("Front lawn");
+    expect(html).not.toContain("17 min left");
+  });
+
   it("shows the watering line, the minutes left, and later", () => {
     const html = renderToStaticMarkup(
       <ScheduleBar open schedules={runs} timeZone="Australia/Perth" now={sundayMorning} />,

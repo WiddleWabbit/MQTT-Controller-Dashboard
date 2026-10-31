@@ -26,6 +26,16 @@ const bindings: BindingItem[] = [
 ];
 
 /**
+ * Put source tanks on the house pump.
+ *
+ * @param ids - Tank ids stored on that pump.
+ * @returns The yard blocks.
+ */
+function sourced(ids: readonly string[]) {
+  return blocks.map((block) => (block.id === "house" ? { ...block, sourceTankIds: ids } : block));
+}
+
+/**
  * One pump report. The channel is ignored for a pump.
  *
  * @param payload - Reported payload.
@@ -34,6 +44,17 @@ const bindings: BindingItem[] = [
  */
 function report(payload: string, slot = 1): ReportedChannel {
   return { prefix: "bed-1", slot, kind: "pump", channel: 7, payload, received_at: 1, stale: false };
+}
+
+/**
+ * One solenoid report.
+ *
+ * @param channel - Solenoid channel. Lawn is 1 and the bed is 2.
+ * @param payload - Reported payload.
+ * @returns The channel row.
+ */
+function solenoid(channel: number, payload: string): ReportedChannel {
+  return { prefix: "bed-1", slot: 0, kind: "solenoid", channel, payload, received_at: 1, stale: false };
 }
 
 /**
@@ -48,15 +69,27 @@ function want(on: boolean, slot = 1): DesiredBit {
 }
 
 /**
+ * One desired solenoid bit.
+ *
+ * @param on - Whether the dashboard wants that zone on.
+ * @param channel - Solenoid channel.
+ * @returns The desired row.
+ */
+function wantZone(on: boolean, channel: number): DesiredBit {
+  return { prefix: "bed-1", slot: 0, kind: "solenoid", channel, on, manual_hold: false };
+}
+
+/**
  * One schedule row in the wire shape.
  *
  * @param phase - Schedule phase.
  * @param zones - Zone ids.
  * @param pump - Pump id.
+ * @param id - Schedule id. Omitted when the row is not selectable.
  * @returns The schedule.
  */
-function run(phase: string, zones: string[] = ["lawn"], pump = "house"): LinkSchedule {
-  return { zone_ids: zones, pump_id: pump, phase };
+function run(phase: string, zones: string[] = ["lawn"], pump = "house", id?: string): LinkSchedule {
+  return { id, zone_ids: zones, pump_id: pump, phase };
 }
 
 /**
@@ -75,65 +108,129 @@ function pair(links: YardLink[], left: string, right: string): YardLink | undefi
 }
 
 describe("yardLinks", () => {
-  it("draws a flat blue line while a run is not confirmed", () => {
+  it("colours each zone from its solenoid and each source tank from the pump", () => {
     const links = yardLinks({
-      blocks,
-      schedules: [run("starting")],
+      blocks: sourced(["tank", "spare"]),
+      schedules: [run("running", ["lawn", "bed"])],
       bindings,
-      reported: [report("off")],
-      desired: [want(true)],
+      reported: [report("off"), solenoid(1, "on"), solenoid(2, "off")],
+      desired: [want(true), wantZone(true, 1), wantZone(true, 2)],
       focusId: null,
     });
-    expect(links).toEqual([{ fromId: "lawn", toId: "house", tone: "blue", pulse: false }]);
+    expect(pair(links, "lawn", "house")).toEqual({ fromId: "lawn", toId: "house", tone: "blue", pulse: true });
+    expect(pair(links, "bed", "house")).toEqual({ fromId: "bed", toId: "house", tone: "yellow", pulse: false });
+    expect(pair(links, "tank", "house")).toEqual({ fromId: "tank", toId: "house", tone: "yellow", pulse: false });
+    expect(pair(links, "spare", "house")).toEqual({ fromId: "spare", toId: "house", tone: "yellow", pulse: false });
+    expect(pair(links, "lawn", "ctrl")).toEqual({ fromId: "lawn", toId: "ctrl", tone: "grey", pulse: false });
+    expect(pair(links, "bed", "ctrl")?.tone).toBe("grey");
+    expect(pair(links, "house", "ctrl")?.tone).toBe("grey");
+    expect(pair(links, "tank", "ctrl")?.tone).toBe("grey");
+    expect(pair(links, "spare", "ctrl")).toBeUndefined();
+    expect(links).toHaveLength(8);
   });
 
-  it("pulses blue when the pump is on and should be on", () => {
+  it("pulses a stuck device yellow and leaves a wanted device that is on in blue", () => {
+    const links = yardLinks({
+      blocks: sourced(["tank"]),
+      schedules: [run("stopping", ["lawn", "bed"])],
+      bindings,
+      reported: [report("on"), solenoid(1, "on"), solenoid(2, "on")],
+      desired: [want(false), wantZone(true, 1), wantZone(false, 2)],
+      focusId: null,
+    });
+    expect(pair(links, "lawn", "house")).toEqual({ fromId: "lawn", toId: "house", tone: "blue", pulse: true });
+    expect(pair(links, "bed", "house")).toEqual({ fromId: "bed", toId: "house", tone: "yellow", pulse: true });
+    expect(pair(links, "tank", "house")).toEqual({ fromId: "tank", toId: "house", tone: "yellow", pulse: true });
+  });
+
+  it("keeps a stale on report as on", () => {
+    const links = yardLinks({
+      blocks: sourced(["tank"]),
+      schedules: [run("running")],
+      bindings,
+      reported: [report("on"), { ...solenoid(1, "on"), stale: true }],
+      desired: [want(true), wantZone(true, 1)],
+      focusId: null,
+    });
+    expect(pair(links, "lawn", "house")?.pulse).toBe(true);
+    expect(pair(links, "lawn", "house")?.tone).toBe("blue");
+    expect(pair(links, "tank", "house")?.tone).toBe("blue");
+  });
+
+  it("draws a grey line when an active device is off and not wanted", () => {
+    const links = yardLinks({
+      blocks: sourced(["tank"]),
+      schedules: [run("running", ["lawn"])],
+      bindings,
+      reported: [report("off"), solenoid(1, "off")],
+      desired: [want(false), wantZone(false, 1)],
+      focusId: null,
+    });
+    expect(pair(links, "lawn", "house")).toEqual({ fromId: "lawn", toId: "house", tone: "grey", pulse: false });
+    expect(pair(links, "tank", "house")).toEqual({ fromId: "tank", toId: "house", tone: "grey", pulse: false });
+  });
+
+  it("does not paint the pump colour on a zone line", () => {
     const links = yardLinks({
       blocks,
       schedules: [run("running")],
       bindings,
-      reported: [{ ...report("on"), stale: true }],
-      desired: [want(true)],
+      reported: [report("on"), solenoid(1, "off")],
+      desired: [want(true), wantZone(true, 1)],
       focusId: null,
     });
-    expect(links).toEqual([{ fromId: "lawn", toId: "house", tone: "blue", pulse: true }]);
+    expect(pair(links, "lawn", "house")).toEqual({ fromId: "lawn", toId: "house", tone: "yellow", pulse: false });
+    expect(pair(links, "tank", "house")).toBeUndefined();
   });
 
-  it("pulses yellow when the pump is on and should be off", () => {
-    const links = yardLinks({
-      blocks,
-      schedules: [run("stopping")],
-      bindings,
-      reported: [report("on")],
-      desired: [want(false)],
-      focusId: null,
-    });
-    expect(links).toEqual([{ fromId: "lawn", toId: "house", tone: "yellow", pulse: true }]);
-  });
-
-  it("stays a flat blue line once a stopping pump has reported off", () => {
-    const links = yardLinks({
-      blocks,
-      schedules: [run("running")],
-      bindings,
-      reported: [report("off")],
-      desired: [want(false)],
-      focusId: null,
-    });
-    expect(links).toEqual([{ fromId: "lawn", toId: "house", tone: "blue", pulse: false }]);
-  });
-
-  it("draws nothing for an idle or unknown schedule", () => {
+  it("draws nothing for an idle schedule that is not open", () => {
     expect(
       yardLinks({
-        blocks,
-        schedules: [run("idle"), run("later")],
+        blocks: sourced(["tank"]),
+        schedules: [run("idle", ["lawn"], "house", "soak"), run("later")],
         bindings,
-        reported: [report("on")],
-        desired: [want(true)],
+        reported: [report("on"), solenoid(1, "on")],
+        desired: [want(true), wantZone(true, 1)],
         focusId: null,
+        focusScheduleId: "other",
       }),
     ).toEqual([]);
+  });
+
+  it("draws a selected idle schedule in grey", () => {
+    const links = yardLinks({
+      blocks: sourced(["tank"]),
+      schedules: [run("idle", ["lawn", "bed"], "house", "soak")],
+      bindings,
+      reported: [report("on"), solenoid(1, "on")],
+      desired: [want(true), wantZone(true, 1)],
+      focusId: null,
+      focusScheduleId: "soak",
+    });
+    expect(pair(links, "lawn", "house")).toEqual({ fromId: "lawn", toId: "house", tone: "grey", pulse: false });
+    expect(pair(links, "bed", "house")?.tone).toBe("grey");
+    expect(pair(links, "tank", "house")?.tone).toBe("grey");
+    expect(pair(links, "house", "ctrl")?.tone).toBe("grey");
+    expect(pair(links, "lawn", "bore")).toBeUndefined();
+    expect(links).toHaveLength(7);
+  });
+
+  it("keeps the live colour when an idle schedule names the same pair", () => {
+    const links = yardLinks({
+      blocks: sourced(["tank"]),
+      schedules: [
+        run("idle", ["lawn", "bed"], "house", "soak"),
+        run("running", ["lawn"], "house", "morning"),
+      ],
+      bindings,
+      reported: [report("off"), solenoid(1, "off")],
+      desired: [want(true), wantZone(true, 1)],
+      focusId: null,
+      focusScheduleId: "soak",
+    });
+    expect(pair(links, "lawn", "house")).toEqual({ fromId: "lawn", toId: "house", tone: "yellow", pulse: false });
+    expect(pair(links, "tank", "house")).toEqual({ fromId: "tank", toId: "house", tone: "yellow", pulse: false });
+    expect(pair(links, "bed", "house")).toEqual({ fromId: "bed", toId: "house", tone: "grey", pulse: false });
   });
 
   it("does not invent a pump line from a zone that is merely on", () => {
@@ -141,28 +238,25 @@ describe("yardLinks", () => {
       blocks,
       schedules: [],
       bindings,
-      reported: [
-        report("off"),
-        { prefix: "bed-1", slot: 0, kind: "solenoid", channel: 1, payload: "on", received_at: 1, stale: false },
-      ],
-      desired: [want(false)],
+      reported: [report("off"), solenoid(1, "on")],
+      desired: [want(false), wantZone(true, 1)],
       focusId: null,
     });
     expect(links).toEqual([]);
   });
 
-  it("draws one line per zone and ignores a repeated zone id", () => {
+  it("draws one line per zone and ignores a repeated or missing zone", () => {
     const links = yardLinks({
       blocks,
       schedules: [run("running", ["lawn", "lawn", "bed", "missing", "house"])],
-      bindings,
+      bindings: [],
       reported: [],
       desired: [],
       focusId: null,
     });
     expect(links).toEqual([
-      { fromId: "lawn", toId: "house", tone: "blue", pulse: false },
-      { fromId: "bed", toId: "house", tone: "blue", pulse: false },
+      { fromId: "lawn", toId: "house", tone: "grey", pulse: false },
+      { fromId: "bed", toId: "house", tone: "grey", pulse: false },
     ]);
   });
 
@@ -179,72 +273,103 @@ describe("yardLinks", () => {
     ).toEqual([]);
   });
 
-  it("reads camelCase schedule fields", () => {
+  it("ignores a source id that is not a tank", () => {
     const links = yardLinks({
-      blocks,
-      schedules: [{ zoneIds: ["bed"], pumpId: "bore", phase: "starting" }],
-      bindings,
+      blocks: sourced(["lawn", "missing"]),
+      schedules: [run("running")],
+      bindings: [],
       reported: [],
       desired: [],
       focusId: null,
     });
-    expect(links).toEqual([{ fromId: "bed", toId: "bore", tone: "blue", pulse: false }]);
+    expect(links).toEqual([{ fromId: "lawn", toId: "house", tone: "grey", pulse: false }]);
+  });
+
+  it("reads camelCase schedule fields", () => {
+    const links = yardLinks({
+      blocks,
+      schedules: [{ zoneIds: ["bed"], pumpId: "bore", phase: "starting" }],
+      bindings: [],
+      reported: [],
+      desired: [],
+      focusId: null,
+    });
+    expect(links).toEqual([{ fromId: "bed", toId: "bore", tone: "grey", pulse: false }]);
   });
 
   it("draws a grey line from a tank to its controller", () => {
     const links = yardLinks({
       blocks,
-      schedules: [],
+      schedules: [run("idle")],
       bindings,
-      reported: [],
-      desired: [],
+      reported: [report("on")],
+      desired: [want(false)],
       focusId: "tank",
     });
     expect(links).toEqual([{ fromId: "tank", toId: "ctrl", tone: "grey", pulse: false }]);
   });
 
-  it("draws nothing for a tank that is not linked", () => {
+  it("draws nothing for a tank, zone, or pump that is not linked", () => {
     expect(
       yardLinks({
         blocks,
-        schedules: [],
+        schedules: [run("idle", ["lawn"], "house")],
         bindings,
         reported: [],
         desired: [],
         focusId: "spare",
       }),
     ).toEqual([]);
+    expect(
+      yardLinks({
+        blocks,
+        schedules: [],
+        bindings: bindings.filter((item) => item.object_id !== "house"),
+        reported: [],
+        desired: [],
+        focusId: "house",
+      }),
+    ).toEqual([]);
   });
 
-  it("draws grey lines from a zone to its pumps and its controller", () => {
+  it("draws only the controller line for a selected zone", () => {
     const links = yardLinks({
-      blocks,
+      blocks: sourced(["tank"]),
       schedules: [run("idle", ["lawn"], "house"), run("idle", ["lawn", "bed"], "bore")],
       bindings,
-      reported: [report("on"), report("on", 2)],
-      desired: [want(true), want(true, 2)],
+      reported: [report("on"), report("on", 2), solenoid(1, "on")],
+      desired: [want(false), want(false, 2), wantZone(true, 1)],
       focusId: "lawn",
     });
-    expect(pair(links, "lawn", "house")).toEqual({ fromId: "lawn", toId: "house", tone: "grey", pulse: false });
-    expect(pair(links, "lawn", "bore")).toEqual({ fromId: "lawn", toId: "bore", tone: "grey", pulse: false });
-    expect(pair(links, "lawn", "ctrl")).toEqual({ fromId: "lawn", toId: "ctrl", tone: "grey", pulse: false });
+    expect(links).toEqual([{ fromId: "lawn", toId: "ctrl", tone: "grey", pulse: false }]);
+  });
+
+  it("draws the controller and the source tanks for a selected pump", () => {
+    const links = yardLinks({
+      blocks: sourced(["tank", "spare"]),
+      schedules: [run("idle", ["lawn", "bed"], "house")],
+      bindings,
+      reported: [report("on")],
+      desired: [want(false)],
+      focusId: "house",
+    });
+    expect(pair(links, "tank", "house")).toEqual({ fromId: "tank", toId: "house", tone: "grey", pulse: false });
+    expect(pair(links, "spare", "house")).toEqual({ fromId: "spare", toId: "house", tone: "grey", pulse: false });
+    expect(pair(links, "house", "ctrl")).toEqual({ fromId: "house", toId: "ctrl", tone: "grey", pulse: false });
+    expect(pair(links, "lawn", "house")).toBeUndefined();
     expect(links).toHaveLength(3);
   });
 
-  it("draws grey lines from a pump to its zones and its controller", () => {
+  it("draws source tanks for an unbound pump and no controller line", () => {
     const links = yardLinks({
-      blocks,
-      schedules: [run("idle", ["lawn", "bed"], "house"), run("idle", ["bed"], "bore")],
-      bindings,
+      blocks: sourced(["tank"]),
+      schedules: [],
+      bindings: bindings.filter((item) => item.object_id !== "house"),
       reported: [],
       desired: [],
       focusId: "house",
     });
-    expect(pair(links, "lawn", "house")).toEqual({ fromId: "lawn", toId: "house", tone: "grey", pulse: false });
-    expect(pair(links, "bed", "house")).toEqual({ fromId: "bed", toId: "house", tone: "grey", pulse: false });
-    expect(pair(links, "house", "ctrl")).toEqual({ fromId: "house", toId: "ctrl", tone: "grey", pulse: false });
-    expect(pair(links, "bed", "bore")).toBeUndefined();
-    expect(links).toHaveLength(3);
+    expect(links).toEqual([{ fromId: "tank", toId: "house", tone: "grey", pulse: false }]);
   });
 
   it("draws grey lines from a controller to the blocks on its prefix", () => {
@@ -264,82 +389,61 @@ describe("yardLinks", () => {
     expect(pair(links, "decor", "ctrl")?.tone).toBe("grey");
     expect(pair(links, "plant", "ctrl")).toBeUndefined();
     expect(pair(links, "spare", "ctrl")).toBeUndefined();
+    expect(links).toHaveLength(6);
   });
 
   it("keeps a running line while a plant is selected", () => {
     const links = yardLinks({
-      blocks,
+      blocks: sourced(["tank"]),
       schedules: [run("running")],
       bindings,
-      reported: [report("on")],
-      desired: [want(true)],
+      reported: [report("on"), solenoid(1, "on")],
+      desired: [want(true), wantZone(true, 1)],
       focusId: "plant",
     });
-    expect(links).toEqual([{ fromId: "lawn", toId: "house", tone: "blue", pulse: true }]);
+    expect(pair(links, "tank", "house")).toEqual({ fromId: "tank", toId: "house", tone: "blue", pulse: true });
+    expect(pair(links, "lawn", "house")).toEqual({ fromId: "lawn", toId: "house", tone: "blue", pulse: true });
+    expect(pair(links, "lawn", "ctrl")?.tone).toBe("grey");
   });
 
-  it("keeps a confirmed run pulsing when that zone is selected", () => {
+  it("keeps the live colour when that zone is selected", () => {
     const links = yardLinks({
       blocks,
       schedules: [run("running")],
       bindings,
-      reported: [report("on")],
-      desired: [want(true)],
+      reported: [solenoid(1, "on")],
+      desired: [wantZone(true, 1)],
       focusId: "lawn",
     });
     expect(pair(links, "lawn", "house")).toEqual({ fromId: "lawn", toId: "house", tone: "blue", pulse: true });
     expect(pair(links, "lawn", "ctrl")?.tone).toBe("grey");
   });
 
-  it("draws a running line while a controller is selected", () => {
+  it("draws the schedule lines while a controller is selected", () => {
     const links = yardLinks({
-      blocks,
+      blocks: sourced(["tank"]),
       schedules: [run("running")],
       bindings,
-      reported: [report("on")],
-      desired: [want(true)],
+      reported: [report("on"), solenoid(1, "on")],
+      desired: [want(true), wantZone(true, 1)],
       focusId: "ctrl",
     });
-    expect(pair(links, "lawn", "house")).toEqual({ fromId: "lawn", toId: "house", tone: "blue", pulse: true });
-    expect(pair(links, "tank", "ctrl")?.tone).toBe("grey");
+    expect(pair(links, "lawn", "house")?.tone).toBe("blue");
+    expect(pair(links, "tank", "house")?.tone).toBe("blue");
+    expect(pair(links, "decor", "ctrl")?.tone).toBe("grey");
   });
 
-  it("keeps the running colour when that pair is also selected", () => {
+  it("lets a live tank line replace the grey line of a selected pump", () => {
     const links = yardLinks({
-      blocks,
-      schedules: [run("starting")],
-      bindings,
-      reported: [report("off")],
-      desired: [want(true)],
-      focusId: "lawn",
-    });
-    expect(pair(links, "lawn", "house")).toEqual({ fromId: "lawn", toId: "house", tone: "blue", pulse: false });
-    expect(pair(links, "lawn", "ctrl")?.tone).toBe("grey");
-  });
-
-  it("turns a selected pair yellow when its pump is on and should be off", () => {
-    const links = yardLinks({
-      blocks,
-      schedules: [run("idle")],
+      blocks: sourced(["tank"]),
+      schedules: [run("running")],
       bindings,
       reported: [report("on")],
       desired: [want(false)],
       focusId: "house",
     });
-    expect(pair(links, "lawn", "house")).toEqual({ fromId: "lawn", toId: "house", tone: "yellow", pulse: true });
+    expect(pair(links, "tank", "house")).toEqual({ fromId: "tank", toId: "house", tone: "yellow", pulse: true });
     expect(pair(links, "house", "ctrl")).toEqual({ fromId: "house", toId: "ctrl", tone: "grey", pulse: false });
-  });
-
-  it("lets yellow replace blue when the same pair is running and should be off", () => {
-    const links = yardLinks({
-      blocks,
-      schedules: [run("running"), run("idle")],
-      bindings,
-      reported: [report("on")],
-      desired: [want(false)],
-      focusId: "lawn",
-    });
-    expect(pair(links, "lawn", "house")).toEqual({ fromId: "lawn", toId: "house", tone: "yellow", pulse: true });
   });
 });
 
@@ -348,7 +452,7 @@ describe("drawYardLinks", () => {
     const input = {
       blocks,
       schedules: [run("running")],
-      bindings,
+      bindings: [],
       reported: [],
       desired: [],
       focusId: null,

@@ -60,3 +60,32 @@ export function scheduleListVisible(page: string, barOpen: boolean): boolean {
   }
   return scheduleSummaryVisible(page, barOpen);
 }
+
+/**
+ * The schedule the yard draws because someone chose it.
+ *
+ * The Schedules page owns that choice while it is open. Anywhere else,
+ * the bottom summary owns it, and only while that summary is on screen.
+ * A starting, running, or stopping schedule is drawn from its phase and
+ * does not need this id.
+ *
+ * @param page - The open page id.
+ * @param pageFocusId - Schedule open on the Schedules page.
+ * @param barOpen - The remembered summary toggle.
+ * @param summaryFocusId - Schedule chosen in the summary.
+ * @returns The chosen schedule id, or null when nothing is chosen.
+ */
+export function yardScheduleFocus(
+  page: string,
+  pageFocusId: string | null,
+  barOpen: boolean,
+  summaryFocusId: string | null,
+): string | null {
+  if (page === "schedules") {
+    return pageFocusId;
+  }
+  if (!scheduleSummaryVisible(page, barOpen)) {
+    return null;
+  }
+  return summaryFocusId;
+}

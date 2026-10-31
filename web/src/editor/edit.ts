@@ -156,8 +156,9 @@ export function rotateQuarterBack(object: SceneObject): SceneObject {
  * Name, colour, place, size, and facing stay. A block that is no longer
  * a tank loses its calibration fields, because the layout rejects those
  * keys on any other type. A pump shape is cleared when the block is no
- * longer a pump. A garden bed or a pot is cleared when the block is no
- * longer a zone. Choosing the type it already has returns the same block.
+ * longer a pump, and so is its source-tank list. A garden bed or a pot
+ * is cleared when the block is no longer a zone. Choosing the type it
+ * already has returns the same block.
  *
  * @param object - Block being edited.
  * @param type - Type chosen in the inspector.
@@ -173,8 +174,11 @@ export function changeObjectType(object: SceneObject, type: ObjectType): SceneOb
     delete next.raw_empty;
     delete next.raw_full;
   }
-  if (type !== "pump" && next.shape === "pump") {
-    delete next.shape;
+  if (type !== "pump") {
+    delete next.source_tank_ids;
+    if (next.shape === "pump") {
+      delete next.shape;
+    }
   }
   if (type !== "zone" && (next.shape === "garden-bed" || next.shape === "pot")) {
     delete next.shape;
@@ -284,6 +288,33 @@ export function hardwareChoices(reported: ReportedChannel[], prefixes: string[])
     });
   }
   return choices;
+}
+
+/**
+ * Remove one tank id from every pump that lists it.
+ *
+ * An empty list is omitted. A pump that does not list the id is returned
+ * as the same object.
+ *
+ * @param objects - Draft blocks.
+ * @param tankId - Tank that was deleted or retyped.
+ * @returns The blocks, with that id gone from every source list.
+ */
+export function dropSourceTank(objects: readonly SceneObject[], tankId: string): SceneObject[] {
+  return objects.map((object) => {
+    const ids = object.source_tank_ids;
+    if (ids === undefined || !ids.includes(tankId)) {
+      return object;
+    }
+    const nextIds = ids.filter((id) => id !== tankId);
+    const next: SceneObject = { ...object };
+    if (nextIds.length === 0) {
+      delete next.source_tank_ids;
+    } else {
+      next.source_tank_ids = nextIds;
+    }
+    return next;
+  });
 }
 
 /**

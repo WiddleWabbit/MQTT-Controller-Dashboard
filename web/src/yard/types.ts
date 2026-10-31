@@ -51,6 +51,8 @@ export interface SceneObject {
   capacity_litres?: number | null;
   raw_empty?: number | null;
   raw_full?: number | null;
+  /** Tank ids this pump draws from. Omitted when the pump lists none. */
+  source_tank_ids?: string[];
 }
 
 /** The yard document. */

@@ -230,6 +230,37 @@ def test_zone_bed_and_pot_are_only_legal_on_a_zone() -> None:
     assert pump.objects[0].shape == "rounded-cylinder"
 
 
+def test_pump_source_tanks_round_trip_and_reject_a_bad_list() -> None:
+    """A pump stores tank ids. A bad list, and the field on any other type, is rejected."""
+    tank = _zone(id="t1", type="tank", name="Main", colour="blue")
+    other = _zone(id="t2", type="tank", name="Spare", colour="blue")
+    pump = _zone(id="p1", type="pump", name="House", colour="amber", source_tank_ids=["t2", "t1"])
+    loaded = layout_from_document({"revision": 1, "objects": [tank, other, pump]})
+    assert loaded.objects[2].source_tank_ids == ("t2", "t1")
+    stored = layout_document(loaded)["objects"]
+    assert stored[2]["source_tank_ids"] == ["t2", "t1"]
+    assert "source_tank_ids" not in stored[0]
+    bare = _zone(id="p1", type="pump", name="House", colour="amber")
+    quiet = layout_from_document({"revision": 1, "objects": [tank, bare]})
+    assert quiet.objects[1].source_tank_ids == ()
+    assert "source_tank_ids" not in layout_document(quiet)["objects"][1]
+    cleared = layout_from_document(
+        {"revision": 0, "objects": [tank, {**bare, "source_tank_ids": []}]}
+    )
+    assert cleared.objects[1].source_tank_ids == ()
+    assert "source_tank_ids" not in layout_document(cleared)["objects"][1]
+    rejected = [
+        [tank, {**bare, "source_tank_ids": ["missing"]}],
+        [tank, {**bare, "source_tank_ids": ["t1", "t1"]}],
+        [tank, {**bare, "source_tank_ids": [""]}],
+        [tank, {**bare, "source_tank_ids": "t1"}],
+        [_zone(source_tank_ids=["t1"])],
+    ]
+    for objects in rejected:
+        with pytest.raises(ValueError):
+            layout_from_document({"revision": 0, "objects": objects})
+
+
 def test_layout_delete_conflicts_names_schedules_and_save_does_not() -> None:
     """Schedule references are reported beside save, which ignores them."""
     conflicts = layout_delete_conflicts(["z1", "p1"], {"z1": ["morning"]})

@@ -14,7 +14,7 @@ import type { DesiredBit, MqttLogLine, ReportedChannel, SlotView } from "../live
 import { controllerBoard } from "./controllerBoard";
 import type { BindingItem, SceneObject } from "./types";
 import { HistoryChart } from "../reports/HistoryChart";
-import { applyObjectDetails, type WalkType } from "./walk";
+import { applyObjectDetails, orderedOfType, type WalkType } from "./walk";
 import type { TankLevelView } from "./YardView";
 
 const TITLE: Record<WalkType, string> = {
@@ -50,14 +50,15 @@ const logClock = new Intl.DateTimeFormat("en-AU", {
  * The page opens on its readings. History and the MQTT log are header
  * icons; opening one replaces the other. A controller has history only:
  * every MQTT line for its prefix. Signed in, the name is
- * click-to-rename. A tank's pencil opens capacity and the two raw
- * points. Cancel returns to the readings. While that form is open, the
- * readings, commands, and panes stay hidden.
+ * click-to-rename on a zone or a controller. A tank's pencil opens
+ * capacity and the two raw points. A pump's pencil opens the name and
+ * the source tanks. Cancel returns to the readings. While that form is
+ * open, the readings, commands, and panes stay hidden.
  *
  * @param props - The object, its link, and the live rows that describe it.
- * @param props.startEditing - Open the tank form, or the name field on
- *   the other types, on the first paint. Stepping to another block
- *   returns to the readings.
+ * @param props.startEditing - Open the tank or pump form, or the name
+ *   field on a zone or a controller, on the first paint. Stepping to
+ *   another block returns to the readings.
  * @param props.openPane - Open history or the log on the first paint.
  * @returns The object card.
  */
@@ -85,8 +86,9 @@ export function ObjectPage(props: {
   onSave?: (object: SceneObject) => void;
 }) {
   const { object } = props;
-  const [editing, setEditing] = useState(props.startEditing === true && props.type === "tank");
-  const [renaming, setRenaming] = useState(props.startEditing === true && props.type !== "tank");
+  const formType = props.type === "tank" || props.type === "pump";
+  const [editing, setEditing] = useState(props.startEditing === true && formType);
+  const [renaming, setRenaming] = useState(props.startEditing === true && !formType);
   const [pane, setPane] = useState<ObjectPane | null>(openedPane(props.type, props.openPane));
   const [seenId, setSeenId] = useState(object?.id ?? "");
   const objectId = object?.id ?? "";
@@ -145,7 +147,7 @@ export function ObjectPage(props: {
                 aria-label={editing ? "Close edit" : EDIT_LABEL[props.type]}
                 aria-pressed={editing}
                 onClick={() => {
-                  if (props.type === "tank") {
+                  if (props.type === "tank" || props.type === "pump") {
                     setPane(null);
                     setRenaming(false);
                     setEditing((current) => !current);
@@ -217,10 +219,17 @@ function ObjectBody(props: {
   const wanted = wantedState(object, props.binding, props.desired);
   const manualHold = held(object, props.binding, props.desired);
   const onSave = props.onSave;
-  const showingForm = props.editing && object.type === "tank" && onSave !== undefined;
+  const showingForm =
+    props.editing && (object.type === "tank" || object.type === "pump") && onSave !== undefined;
   if (showingForm) {
     return (
-      <DetailForm object={object} onSave={onSave} onCancel={props.onCloseEdit} onDone={props.onCloseEdit} />
+      <DetailForm
+        object={object}
+        objects={props.objects}
+        onSave={onSave}
+        onCancel={props.onCloseEdit}
+        onDone={props.onCloseEdit}
+      />
     );
   }
   const staleChip = channel?.stale === true ? <span className="stale">Stale</span> : null;
@@ -670,28 +679,40 @@ function StatusHero(props: {
 
 function DetailForm(props: {
   object: SceneObject;
+  objects: SceneObject[];
   onSave: (object: SceneObject) => void;
   onCancel?: () => void;
   onDone?: () => void;
 }) {
   const { object } = props;
+  const tanks = orderedOfType(props.objects, "tank");
+  const sourceKey = (object.source_tank_ids ?? []).join("\0");
   const [name, setName] = useState(object.name);
   const [capacity, setCapacity] = useState(text(object.capacity_litres));
   const [rawEmpty, setRawEmpty] = useState(text(object.raw_empty));
   const [rawFull, setRawFull] = useState(text(object.raw_full));
+  const [sources, setSources] = useState<string[]>(object.source_tank_ids ?? []);
   const [error, setError] = useState("");
   useEffect(() => {
     setName(object.name);
     setCapacity(text(object.capacity_litres));
     setRawEmpty(text(object.raw_empty));
     setRawFull(text(object.raw_full));
+    setSources(object.source_tank_ids ?? []);
     setError("");
-  }, [object.id, object.name, object.capacity_litres, object.raw_empty, object.raw_full]);
+  }, [object.id, object.name, object.capacity_litres, object.raw_empty, object.raw_full, sourceKey]);
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        const result = applyObjectDetails(object, { name, capacity, rawEmpty, rawFull });
+        const sourceTankIds = tanks.map((tank) => tank.id).filter((id) => sources.includes(id));
+        const result = applyObjectDetails(object, {
+          name,
+          capacity,
+          rawEmpty,
+          rawFull,
+          sourceTankIds: object.type === "pump" ? sourceTankIds : undefined,
+        });
         if ("error" in result) {
           setError(result.error);
           return;
@@ -705,6 +726,25 @@ function DetailForm(props: {
         Name
         <input aria-label="Name" value={name} onChange={(event) => setName(event.target.value)} />
       </label>
+      {object.type === "pump" ? (
+        <fieldset className="sources">
+          <legend>Source tanks</legend>
+          {tanks.length === 0 ? <p className="meta">No tanks in the yard.</p> : null}
+          {tanks.map((tank) => (
+            <label key={tank.id} className="check">
+              <input
+                type="checkbox"
+                checked={sources.includes(tank.id)}
+                onChange={(event) => {
+                  const on = event.target.checked;
+                  setSources((current) => (on ? [...current, tank.id] : current.filter((id) => id !== tank.id)));
+                }}
+              />
+              {tank.name}
+            </label>
+          ))}
+        </fieldset>
+      ) : null}
       {object.type === "tank" ? (
         <>
           <label>

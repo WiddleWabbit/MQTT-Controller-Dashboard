@@ -113,4 +113,23 @@ describe("applyObjectDetails", () => {
       object: { ...zone, name: "Front" },
     });
   });
+
+  it("stores a pump's source tanks and omits an empty list", () => {
+    const pump = block("pump-house", "Pump", "pump");
+    const saved = applyObjectDetails(
+      { ...pump, source_tank_ids: ["tank-old"] },
+      { name: " House ", capacity: "", rawEmpty: "", rawFull: "", sourceTankIds: ["tank-a", "tank-b"] },
+    );
+    expect(saved).toEqual({
+      object: { ...pump, name: "House", source_tank_ids: ["tank-a", "tank-b"] },
+    });
+    const cleared = applyObjectDetails(pump, {
+      name: "Pump",
+      capacity: "",
+      rawEmpty: "",
+      rawFull: "",
+      sourceTankIds: [],
+    });
+    expect(cleared).toEqual({ object: pump });
+  });
 });

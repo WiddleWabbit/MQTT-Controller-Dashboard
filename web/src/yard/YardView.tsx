@@ -31,8 +31,11 @@ export interface TankLevelView {
  * @param props.layout - Yard document.
  * @param props.bindings - Links from objects to hardware.
  * @param props.reported - Channel rows from the live snapshot.
- * @param props.desired - Wanted pump and solenoid bits. Omitted draws no yellow line.
+ * @param props.desired - Wanted pump and solenoid bits. Omitted means nothing is wanted.
  * @param props.schedules - Schedule rows. Omitted draws no running line.
+ * @param props.focusScheduleId - Schedule chosen on the Schedules page or in
+ *   the bottom summary. Null draws lines only for a run that is starting,
+ *   running, or stopping.
  * @param props.levels - Tank fills already computed by the server.
  * @param props.editing - When true, a pointer drag moves the grabbed block on the ground.
  * @param props.focusId - Block the camera flies to. The close-up keeps the home
@@ -49,10 +52,12 @@ export function YardView(props: {
   layout: YardLayout;
   bindings: BindingItem[];
   reported: ReportedChannel[];
-  /** Wanted bits. Omitted means none, so a running line stays blue. */
+  /** Wanted pump and solenoid bits. Omitted means nothing is wanted. */
   desired?: readonly DesiredBit[];
   /** Schedules, including idle ones. Omitted means none. */
   schedules?: readonly LinkSchedule[];
+  /** Schedule chosen on the Schedules page or in the summary. Omitted draws only active runs. */
+  focusScheduleId?: string | null;
   levels: TankLevelView[];
   editing?: boolean;
   /** Elevation and azimuth. Null keeps the daytime rig. */
@@ -136,12 +141,19 @@ export function YardView(props: {
           north: current.layout.north ?? 0,
           links: drawYardLinks(
             {
-              blocks,
+              blocks: blocks.map((block) => {
+                const source = current.layout.objects.find((object) => object.id === block.id);
+                const sourceTankIds = source?.source_tank_ids;
+                return sourceTankIds !== undefined && sourceTankIds.length > 0
+                  ? { ...block, sourceTankIds }
+                  : block;
+              }),
               schedules: current.schedules ?? [],
               bindings: current.bindings,
               reported: current.reported,
               desired: current.desired ?? [],
               focusId: focus,
+              focusScheduleId: current.editing === true ? null : current.focusScheduleId ?? null,
             },
             footprintsOf(blocks),
           ),
@@ -494,6 +506,7 @@ export function YardView(props: {
     props.sun,
     props.style,
     props.focusId,
+    props.focusScheduleId,
     selected,
   ]);
 

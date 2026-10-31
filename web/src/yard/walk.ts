@@ -15,6 +15,8 @@ export interface DetailFields {
   capacity: string;
   rawEmpty: string;
   rawFull: string;
+  /** Tanks a pump draws from. Omitted on a rename that does not edit them. */
+  sourceTankIds?: readonly string[];
 }
 
 /**
@@ -90,8 +92,10 @@ export function flightProgress(elapsedMs: number): number {
  * Apply the object page's name and, for a tank, its calibration.
  *
  * A blank calibration field is stored as null. A non-tank keeps no
- * calibration fields. The name is trimmed and must be 1 to 80 characters.
- * Capacity must be a positive finite number. Raw points must be integers.
+ * calibration fields. A pump stores `sourceTankIds` when that list is
+ * passed, and omits the field when the list is empty. The name is
+ * trimmed and must be 1 to 80 characters. Capacity must be a positive
+ * finite number. Raw points must be integers.
  *
  * @param object - Block being edited.
  * @param fields - Current form text.
@@ -104,6 +108,17 @@ export function applyObjectDetails(
   const name = fields.name.trim();
   if (name.length < 1 || name.length > 80) {
     return { error: "The name needs 1 to 80 characters." };
+  }
+  if (object.type === "pump") {
+    const next: SceneObject = { ...object, name };
+    if (fields.sourceTankIds !== undefined) {
+      if (fields.sourceTankIds.length === 0) {
+        delete next.source_tank_ids;
+      } else {
+        next.source_tank_ids = [...fields.sourceTankIds];
+      }
+    }
+    return { object: next };
   }
   if (object.type !== "tank") {
     return { object: { ...object, name } };

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Editor, EditorFrame } from "./editor/Editor";
-import { createObject, hardwareChoices, nextPlacement } from "./editor/edit";
+import { createObject, dropSourceTank, hardwareChoices, nextPlacement } from "./editor/edit";
 import { applySnapshot } from "./live/applySnapshot";
 import { deleteBlockedNotice, deleteControllerOutcome, linkedNames } from "./live/controllers";
 import { browserStore, loadScheduleBar, loadYardStyle, saveScheduleBar, saveYardStyle } from "./preferences";
@@ -14,7 +14,7 @@ import { SettingsPage } from "./settings/SettingsPage";
 import type { SiteRequest } from "./settings/site";
 import { MenuRail } from "./shell/MenuRail";
 import { ScheduleBar } from "./shell/ScheduleBar";
-import { scheduleSummaryVisible, widePage } from "./shell/sheets";
+import { scheduleSummaryVisible, widePage, yardScheduleFocus } from "./shell/sheets";
 import { YardTools } from "./shell/YardTools";
 import { fieldBackground, type YardStyle } from "./yard/appearance";
 import { LIVE_WEATHER } from "./yard/daylight";
@@ -37,6 +37,8 @@ import type { BindingItem, BindingSet, GridPoint, ObjectType, SceneObject, YardL
 export function App() {
   const [page, setPage] = useState<"yard" | "hardware" | "schedules" | "settings" | WalkType>("yard");
   const [focusId, setFocusId] = useState<string | null>(null);
+  const [scheduleFocusId, setScheduleFocusId] = useState<string | null>(null);
+  const [summaryFocusId, setSummaryFocusId] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<WatchSnapshot | null>(null);
   const [layout, setLayout] = useState<YardLayout | null>(null);
   const [bindings, setBindings] = useState<BindingSet | null>(null);
@@ -337,10 +339,12 @@ export function App() {
       if (current === null) {
         return current;
       }
-      return {
-        ...current,
-        objects: current.objects.map((object) => (object.id === next.id ? next : object)),
-      };
+      const previous = current.objects.find((object) => object.id === next.id);
+      let objects = current.objects.map((object) => (object.id === next.id ? next : object));
+      if (previous !== undefined && previous.type === "tank" && next.type !== "tank") {
+        objects = dropSourceTank(objects, next.id);
+      }
+      return { ...current, objects };
     });
   };
 
@@ -368,7 +372,13 @@ export function App() {
       if (current === null) {
         return current;
       }
-      return { ...current, objects: current.objects.filter((object) => object.id !== id) };
+      return {
+        ...current,
+        objects: dropSourceTank(
+          current.objects.filter((object) => object.id !== id),
+          id,
+        ),
+      };
     });
     setSelectedId((current) => (current === id ? null : current));
   };
@@ -559,6 +569,7 @@ export function App() {
           schedules={schedules}
           levels={snapshot.levels ?? []}
           editing={canEdit && editing}
+          focusScheduleId={yardScheduleFocus(page, scheduleFocusId, schedulesOpen, summaryFocusId)}
           sun={sun}
           style={style}
           onField={setPosedField}
@@ -772,6 +783,7 @@ export function App() {
             onSave={saveSchedule}
             onDelete={deleteSchedule}
             onSite={saveTimezone}
+            onFocus={setScheduleFocusId}
           />
         </div>
       ) : null}
@@ -787,7 +799,14 @@ export function App() {
           />
         </div>
       ) : null}
-      <ScheduleBar open={summaryOpen} schedules={schedules} loaded={schedulesLoaded} timeZone={site.timezone} />
+      <ScheduleBar
+        open={summaryOpen}
+        schedules={schedules}
+        loaded={schedulesLoaded}
+        timeZone={site.timezone}
+        picked={summaryFocusId}
+        onPick={setSummaryFocusId}
+      />
       <EditorFrame widthPx={width} authenticated={authenticated}>
         {editing && draft !== null && !widePage(page) ? (
           <Editor

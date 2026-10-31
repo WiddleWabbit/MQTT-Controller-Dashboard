@@ -14,6 +14,8 @@ Shape is `box`, `cylinder`, `rounded-cylinder`, `pump`, `garden-bed`, or `pot`. 
 
 A tank may store `capacity_litres`, `raw_empty`, and `raw_full`. Those stay with the tank when it is rebound. Other object types cannot carry them.
 
+A pump may store `source_tank_ids`, the tanks it draws from, in list order. The field is omitted when empty. Each id must be a tank in the same document, with no duplicates. Another type that carries the field is rejected, as is an unknown id. Deleting or retyping a tank in the editor removes that id from every pump before save. Retyping a pump drops the list. The pump page edits it. `server/tests/test_yard.py` `test_pump_source_tanks_round_trip_and_reject_a_bad_list` stores two ids and rejects a bad list.
+
 ## Bindings
 
 `validate_bindings` checks the whole set:
