@@ -47,6 +47,10 @@ describe("home camera compass", () => {
   it("leans the default north 60 degrees clockwise of screen up", () => {
     expect(compassNeedleDegrees(0)).toBeCloseTo(60);
   });
+
+  it("follows a camera that has yawed a quarter turn", () => {
+    expect(compassNeedleDegrees(0, [1, 1, -1])).toBeCloseTo(120);
+  });
 });
 
 describe("sun on the home view", () => {

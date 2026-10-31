@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { rotateQuarter } from "../editor/edit";
-import { buildGizmo, handleName } from "../editor/gizmo";
+import { buildGizmo, handleName, placeMoveHandle } from "../editor/gizmo";
 import { axisPlaneNormal, dragAlongAxis, rayPlanePoint, resizeFromAxisDrag } from "../editor/handles";
 import { dragPosition } from "../editor/edit";
 import type { DesiredBit, ReportedChannel } from "../live/types";
@@ -9,7 +9,15 @@ import { activeObjectIds } from "./activity";
 import { fieldBackground, type YardStyle } from "./appearance";
 import { LIVE_WEATHER } from "./daylight";
 import { drawYardLinks, type LinkSchedule } from "./links";
-import { applyNudge, emptyNudge, framedBlock, navigationAllowed, orbitByPixels, panByPixels } from "./navigate";
+import {
+  emptyNavigation,
+  framedBlock,
+  navigationAllowed,
+  orbitNavigation,
+  panNavigation,
+  settleNavigation,
+  type CameraNavigation,
+} from "./navigate";
 import { blocksFromLayout, focusPose, highlightedObjectIds, homePose, lerpPose, shiftAside } from "./poses";
 import { footprintsOf } from "./route";
 import { applyPose, buildYard, pulseLinks, pulsePumps } from "./scene";
@@ -38,14 +46,15 @@ export interface TankLevelView {
  *   running, or stopping.
  * @param props.levels - Tank fills already computed by the server.
  * @param props.editing - When true, a pointer drag moves the grabbed block on the ground.
+ *   Middle-drag pans and right-drag orbits. Leaving edit flies back to the home pose.
  * @param props.focusId - Block the page is showing. It stays solid, and a tank
  *   is drawn open with its water. The other blocks fade. Its lines are drawn.
  *   Null is a solid closed yard. The close-up flies the camera to this block
  *   on the home diagonal, framed with a margin of ground, then shifted into
  *   the open part of the page.
  * @param props.closeUp - False keeps the camera on the home pose while the
- *   focused block is still drawn. Omitted frames the block. On that overview,
- *   the middle button pans and the right button orbits.
+ *   focused block is still drawn. Omitted frames the block. On the overview
+ *   and while editing, the middle button pans and the right button orbits.
  * @param props.selectedId - Selection owned by the page. Omit it to keep selection local.
  * @param props.onSelect - Called when a block or the ground is clicked.
  * @param props.onMoveObject - Called with the snapped minimum corner while the move handle is dragged.
@@ -70,6 +79,8 @@ export function YardView(props: {
   style?: YardStyle;
   /** Called with the sky CSS when the sun's place on screen changes. */
   onField?: (field: string) => void;
+  /** Called with the direction from the look-at point to the camera. */
+  onView?: (back: readonly [number, number, number]) => void;
   focusId?: string | null;
   /** False leaves the camera on the yard overview. Omitted frames `focusId`. */
   closeUp?: boolean;
@@ -85,7 +96,6 @@ export function YardView(props: {
   const model = useRef({ ...props, selected });
   model.current = { ...props, selected };
   const view = useRef<{ rebuild: () => void } | null>(null);
-  const lockedPose = useRef<CameraPose | null>(null);
 
   useLayoutEffect(() => {
     const host = hostRef.current;
@@ -177,37 +187,42 @@ export function YardView(props: {
       let flight: { from: CameraPose; to: CameraPose; start: number } | null = null;
       let shown: CameraPose | null = null;
       let sized = "";
-      let nudge = emptyNudge();
+      let navigation: CameraNavigation = emptyNavigation();
       let cameraDrag: "pan" | "orbit" | null = null;
       let lastPointer = { x: 0, y: 0 };
       const destination = (width: number, height: number): CameraPose => {
         const current = model.current;
         const boxes = blocksFromLayout(current.layout);
-        if (current.editing === true) {
-          nudge = emptyNudge();
-          if (cameraDrag !== null) {
-            cameraDrag = null;
-            canvas.style.cursor = "";
-          }
-          if (lockedPose.current === null) {
-            lockedPose.current = homePose(boxes);
-          }
-          return lockedPose.current;
-        }
-        lockedPose.current = null;
+        const editing = current.editing === true;
         const focus = framedBlock(current.focusId ?? null, current.closeUp !== false);
-        if (focus !== null) {
-          nudge = emptyNudge();
-          if (cameraDrag !== null) {
-            cameraDrag = null;
-            canvas.style.cursor = "";
-          }
+        let framed: CameraPose | null = null;
+        if (!editing && focus !== null) {
           const block = boxes.find((item) => item.id === focus);
           if (block !== undefined) {
-            return shiftAside(focusPose(block), width, height);
+            framed = shiftAside(focusPose(block), width, height);
           }
         }
-        return applyNudge(homePose(boxes), nudge);
+        if (!navigationAllowed(editing, focus) && cameraDrag !== null) {
+          cameraDrag = null;
+          canvas.style.cursor = "";
+        }
+        const settled = settleNavigation(navigation, editing, homePose(boxes), framed);
+        navigation = settled.navigation;
+        return settled.pose;
+      };
+      const aimHandles = () => {
+        if (shown === null) {
+          return;
+        }
+        const gizmo = scene.getObjectByName("gizmo");
+        if (gizmo === undefined) {
+          return;
+        }
+        placeMoveHandle(gizmo, [
+          shown.position[0] - shown.target[0],
+          shown.position[1] - shown.target[1],
+          shown.position[2] - shown.target[2],
+        ]);
       };
       const frameCamera = () => {
         const width = host.clientWidth || canvas.clientWidth || 1;
@@ -223,6 +238,7 @@ export function YardView(props: {
           flight = null;
           shown = dest;
           applyPose(camera, dest, width, height);
+          aimHandles();
           return;
         }
         if (flight === null) {
@@ -236,6 +252,7 @@ export function YardView(props: {
         if (flight === null) {
           shown = dest;
           applyPose(camera, dest, width, height);
+          aimHandles();
           return;
         }
         const progress = flightProgress((now - flight.start) * 1000);
@@ -246,28 +263,35 @@ export function YardView(props: {
           flight = null;
           shown = dest;
         }
+        aimHandles();
       };
       // The canvas does not repaint when only a custom property changes, so
       // the field is written on the elements. The warm end follows this camera.
       let paintedField = "";
+      let reportedBack = "";
       const paintField = () => {
         const pose = shown;
         if (pose === null) {
           return;
         }
         const current = model.current;
-        const field = fieldBackground(current.style ?? "infographic", current.sun ?? null, current.layout.north ?? 0, [
+        const back: [number, number, number] = [
           pose.position[0] - pose.target[0],
           pose.position[1] - pose.target[1],
           pose.position[2] - pose.target[2],
-        ]);
-        if (field === paintedField) {
-          return;
+        ];
+        const field = fieldBackground(current.style ?? "infographic", current.sun ?? null, current.layout.north ?? 0, back);
+        if (field !== paintedField) {
+          paintedField = field;
+          host.style.background = field;
+          canvas.style.background = field;
+          current.onField?.(field);
         }
-        paintedField = field;
-        host.style.background = field;
-        canvas.style.background = field;
-        current.onField?.(field);
+        const backKey = `${back[0].toFixed(3)},${back[1].toFixed(3)},${back[2].toFixed(3)}`;
+        if (backKey !== reportedBack) {
+          reportedBack = backKey;
+          current.onView?.(back);
+        }
       };
       view.current = { rebuild };
       rebuild();
@@ -415,13 +439,22 @@ export function YardView(props: {
           if (dx === 0 && dy === 0) {
             return;
           }
-          const base = homePose(blocksFromLayout(model.current.layout));
+          const editing = model.current.editing === true;
+          const home = homePose(blocksFromLayout(model.current.layout));
+          const currentPose = shown ?? home;
           if (cameraDrag === "pan") {
             const height = canvas.clientHeight || host.clientHeight || 1;
-            const currentPose = shown ?? applyNudge(base, nudge);
-            nudge = panByPixels(nudge, currentPose, dx, dy, camera.top - camera.bottom, height);
+            navigation = panNavigation(
+              navigation,
+              editing,
+              currentPose,
+              dx,
+              dy,
+              camera.top - camera.bottom,
+              height,
+            );
           } else {
-            nudge = orbitByPixels(nudge, base, dx, dy);
+            navigation = orbitNavigation(navigation, editing, home, dx, dy);
           }
           return;
         }

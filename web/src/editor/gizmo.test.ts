@@ -88,6 +88,19 @@ describe("buildGizmo", () => {
       expect(move.z).toBeGreaterThan(0.4);
     }
   });
+
+  it("keeps the move handle on the camera side after the view turns around", () => {
+    const turned = buildGizmo(block, [-1, 1, -1]);
+    turned.updateMatrixWorld(true);
+    const move = offsetFromCenter(turned, "move");
+    expect(move.x).toBeLessThan(-0.4);
+    expect(move.z).toBeLessThan(-0.4);
+    expect(move.y).toBeGreaterThan(block.size[1] / 2);
+
+    const overhead = offsetFromCenter(buildGizmo(block, [0, 1, 0]), "move");
+    expect(overhead.x).toBeGreaterThan(0.4);
+    expect(overhead.z).toBeGreaterThan(0.4);
+  });
 });
 
 function offsetFromCenter(gizmo: THREE.Object3D, name: string): THREE.Vector3 {

@@ -49,17 +49,141 @@ export function framedBlock(focusId: string | null, closeUp: boolean): string | 
 }
 
 /**
- * Whether the overview can be panned and orbited.
+ * Whether the camera can be panned and orbited.
  *
- * A close-up and edit mode keep the camera they already have. A zoomed-out
- * object page passes a null framed block, so the overview controls stay on.
+ * Edit yard uses the same gestures as the overview. A close-up keeps the
+ * camera it already has. A zoomed-out object page passes a null framed
+ * block, so the overview controls stay on.
  *
  * @param editing - True while Edit yard is open.
  * @param focusId - Block the camera is flying to. Null is the overview.
- * @returns True on the yard overview.
+ * @returns True on the overview and while editing.
  */
 export function navigationAllowed(editing: boolean, focusId: string | null): boolean {
-  return !editing && focusId === null;
+  return editing || focusId === null;
+}
+
+/** Overview nudge, plus a separate nudge used only while editing. */
+export interface CameraNavigation {
+  /** Pan, yaw, and pitch on the live home pose. */
+  overview: ViewNudge;
+  /** Pan, yaw, and pitch on the pose frozen when editing started. */
+  edit: ViewNudge;
+  /** Pose frozen when editing started. Null while the overview is showing. */
+  locked: CameraPose | null;
+}
+
+/**
+ * Navigation that has not been dragged.
+ *
+ * @returns An empty overview nudge, an empty edit nudge, and no frozen pose.
+ */
+export function emptyNavigation(): CameraNavigation {
+  return { overview: emptyNudge(), edit: emptyNudge(), locked: null };
+}
+
+/**
+ * Choose the pose for this frame.
+ *
+ * The first edit frame freezes the current overview pose and starts a new
+ * edit nudge. Later edit frames apply that nudge and ignore a changed home
+ * pose, so moving a block does not reframe the camera. Leaving edit drops
+ * both nudges and the frozen pose, and the yard overview is the framed home
+ * pose again. A framed block clears the overview nudge.
+ *
+ * @param navigation - Nudges and the frozen edit pose.
+ * @param editing - True while Edit yard is open.
+ * @param home - Framed home pose for the current layout.
+ * @param framed - Close-up pose, or null on the overview.
+ * @returns The navigation to keep and the pose to show.
+ */
+export function settleNavigation(
+  navigation: CameraNavigation,
+  editing: boolean,
+  home: CameraPose,
+  framed: CameraPose | null,
+): { navigation: CameraNavigation; pose: CameraPose } {
+  if (editing) {
+    if (navigation.locked === null) {
+      const locked = applyNudge(home, navigation.overview);
+      return {
+        navigation: { overview: navigation.overview, edit: emptyNudge(), locked },
+        pose: locked,
+      };
+    }
+    return { navigation, pose: applyNudge(navigation.locked, navigation.edit) };
+  }
+  if (framed !== null) {
+    return { navigation: emptyNavigation(), pose: framed };
+  }
+  if (navigation.locked !== null) {
+    return { navigation: emptyNavigation(), pose: home };
+  }
+  return { navigation, pose: applyNudge(home, navigation.overview) };
+}
+
+/**
+ * Pan the nudge that belongs to the mode now showing.
+ *
+ * Editing changes only the edit nudge. The overview changes only its own.
+ *
+ * @param navigation - Nudges so far.
+ * @param editing - True while Edit yard is open.
+ * @param pose - Pose whose screen axes the drag uses.
+ * @param dxPx - Pointer movement right, in pixels.
+ * @param dyPx - Pointer movement down, in pixels.
+ * @param frustumHeight - World height of the orthographic view.
+ * @param viewHeightPx - Canvas height in pixels.
+ * @returns The navigation with that mode's pan added.
+ */
+export function panNavigation(
+  navigation: CameraNavigation,
+  editing: boolean,
+  pose: CameraPose,
+  dxPx: number,
+  dyPx: number,
+  frustumHeight: number,
+  viewHeightPx: number,
+): CameraNavigation {
+  const pan = panByPixels(editing ? navigation.edit : navigation.overview, pose, dxPx, dyPx, frustumHeight, viewHeightPx);
+  if (editing) {
+    return { overview: navigation.overview, edit: pan, locked: navigation.locked };
+  }
+  return { overview: pan, edit: navigation.edit, locked: navigation.locked };
+}
+
+/**
+ * Orbit the nudge that belongs to the mode now showing.
+ *
+ * Pitch while editing is measured from the frozen pose. On the overview it
+ * is measured from the home pose.
+ *
+ * @param navigation - Nudges so far.
+ * @param editing - True while Edit yard is open.
+ * @param base - Home pose. Ignored while a frozen edit pose is held.
+ * @param dxPx - Pointer movement right, in pixels.
+ * @param dyPx - Pointer movement down, in pixels.
+ * @returns The navigation with that mode's yaw and pitch added.
+ */
+export function orbitNavigation(
+  navigation: CameraNavigation,
+  editing: boolean,
+  base: CameraPose,
+  dxPx: number,
+  dyPx: number,
+): CameraNavigation {
+  if (editing && navigation.locked !== null) {
+    return {
+      overview: navigation.overview,
+      edit: orbitByPixels(navigation.edit, navigation.locked, dxPx, dyPx),
+      locked: navigation.locked,
+    };
+  }
+  return {
+    overview: orbitByPixels(navigation.overview, base, dxPx, dyPx),
+    edit: navigation.edit,
+    locked: navigation.locked,
+  };
 }
 
 /**

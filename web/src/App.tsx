@@ -65,6 +65,7 @@ export function App() {
   const [schedulesOpen, setSchedulesOpen] = useState(() => loadScheduleBar(browserStore()));
   const [pageZoom, setPageZoom] = useState(() => loadPageZoom(browserStore()));
   const [posedField, setPosedField] = useState<string | null>(null);
+  const [viewBack, setViewBack] = useState<readonly [number, number, number]>(HOME_VIEW_BACK);
   const [openLog, setOpenLog] = useState<{ prefix: string; slot: number } | null>(null);
   const slotLog = useMqttLog(openLog === null ? null : slotLogPath(openLog.prefix, openLog.slot));
   const sun = useSolarPosition(site.latitude, site.longitude);
@@ -594,6 +595,7 @@ export function App() {
           sun={sun}
           style={style}
           onField={setPosedField}
+          onView={setViewBack}
           focusId={canEdit && editing ? null : focusId}
           closeUp={cameraCloseUp(page, zoomedIn)}
           selectedId={selectedId}
@@ -682,6 +684,7 @@ export function App() {
         schedulesOpen={schedulesOpen}
         zoomedIn={zoomedIn}
         north={shownLayout?.north ?? layout?.north ?? 0}
+        back={viewBack}
         notice={
           editing || page === "hardware" || page === "schedules" || page === "settings" ? "" : notice
         }

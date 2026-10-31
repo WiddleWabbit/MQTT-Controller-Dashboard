@@ -13,6 +13,8 @@ import { scheduleToggleVisible, zoomToggleVisible } from "./sheets";
  * @param props - Page, heading, whether editing is available, and whether the bar is open.
  * @param props.notice - Sentence under the buttons. Empty hides it.
  * @param props.zoomedIn - True when this object page frames its block.
+ * @param props.back - Direction from the look-at point to the camera.
+ *   Omitted, the compass uses the home diagonal.
  * @returns The tool buttons.
  */
 export function YardTools(props: {
@@ -22,6 +24,7 @@ export function YardTools(props: {
   schedulesOpen: boolean;
   zoomedIn: boolean;
   north: number;
+  back?: readonly [number, number, number];
   notice?: string;
   onEdit: () => void;
   onToggleZoom: () => void;
@@ -30,7 +33,7 @@ export function YardTools(props: {
 }) {
   return (
     <div className="yard-tools">
-      {props.editing ? <Compass north={props.north} onRotate={props.onRotateNorth} /> : null}
+      {props.editing ? <Compass north={props.north} back={props.back} onRotate={props.onRotateNorth} /> : null}
       {zoomToggleVisible(props.page) ? (
         <button type="button" aria-label="Close-up" aria-pressed={props.zoomedIn} onClick={props.onToggleZoom}>
           <FrameIcon />

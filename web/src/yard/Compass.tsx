@@ -4,15 +4,21 @@ import { compassNeedleDegrees } from "./frame";
  * North button for the top-right tools.
  *
  * A click turns the stored north 45 degrees clockwise. The needle points
- * at world north as the home camera sees it.
+ * at world north as the camera sees it.
  *
- * @param props - Heading and the click handler.
+ * @param props - Heading, the camera direction, and the click handler.
  * @param props.north - Degrees clockwise from -Z.
+ * @param props.back - Direction from the look-at point to the camera.
+ *   Omitted uses the home diagonal.
  * @param props.onRotate - Called when the control is clicked.
  * @returns The compass button.
  */
-export function Compass(props: { north: number; onRotate: () => void }) {
-  const angle = (Math.round(compassNeedleDegrees(props.north) * 10) / 10).toFixed(1);
+export function Compass(props: {
+  north: number;
+  back?: readonly [number, number, number];
+  onRotate: () => void;
+}) {
+  const angle = (Math.round(compassNeedleDegrees(props.north, props.back) * 10) / 10).toFixed(1);
   return (
     <button type="button" className="compass" aria-label="North" onClick={props.onRotate}>
       <svg viewBox="0 0 32 32" aria-hidden="true" style={{ transform: `rotate(${angle}deg)` }}>

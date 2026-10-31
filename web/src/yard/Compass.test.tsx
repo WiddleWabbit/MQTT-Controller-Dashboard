@@ -14,6 +14,8 @@ describe("Compass", () => {
     expect(html).toContain("rotate(60.0deg)");
     const turned = renderToStaticMarkup(<Compass north={90} onRotate={() => undefined} />);
     expect(turned).not.toContain("rotate(60.0deg)");
+    const yawed = renderToStaticMarkup(<Compass north={0} back={[1, 1, -1]} onRotate={() => undefined} />);
+    expect(yawed).toContain("rotate(120.0deg)");
   });
 });
 

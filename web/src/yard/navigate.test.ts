@@ -5,11 +5,15 @@ import {
   MAX_CAMERA_ELEVATION,
   MIN_CAMERA_ELEVATION,
   applyNudge,
+  emptyNavigation,
   emptyNudge,
   framedBlock,
   navigationAllowed,
   orbitByPixels,
+  orbitNavigation,
   panByPixels,
+  panNavigation,
+  settleNavigation,
 } from "./navigate";
 import { homePose } from "./poses";
 import type { CameraPose } from "./types";
@@ -117,10 +121,97 @@ describe("framedBlock", () => {
 });
 
 describe("navigationAllowed", () => {
-  it("is on for the overview and off while editing or visiting a block", () => {
+  it("is on for the overview and while editing, and off on a framed block", () => {
     expect(navigationAllowed(false, null)).toBe(true);
-    expect(navigationAllowed(true, null)).toBe(false);
+    expect(navigationAllowed(true, null)).toBe(true);
+    expect(navigationAllowed(true, "tank-1")).toBe(true);
     expect(navigationAllowed(false, "tank-1")).toBe(false);
+  });
+});
+
+describe("edit navigation", () => {
+  const home = homePose([]);
+  const yawed = { yaw: Math.PI / 2, pitch: 0, pan: [0, 0, 0] as [number, number, number] };
+
+  it("starts an edit on the current overview pose", () => {
+    const overview = { ...emptyNavigation(), overview: yawed };
+    const entered = settleNavigation(overview, true, home, null);
+    const expected = applyNudge(home, yawed);
+    expect(entered.navigation.edit).toEqual(emptyNudge());
+    expect(entered.navigation.locked).not.toBeNull();
+    expect(entered.pose.position[0]).toBeCloseTo(expected.position[0]);
+    expect(entered.pose.position[1]).toBeCloseTo(expected.position[1]);
+    expect(entered.pose.position[2]).toBeCloseTo(expected.position[2]);
+
+    const again = settleNavigation(entered.navigation, true, home, null);
+    expect(again.navigation.locked).toBe(entered.navigation.locked);
+    expect(again.pose.position[2]).toBeCloseTo(entered.pose.position[2]);
+  });
+
+  it("pans and orbits during edit without changing the overview nudge", () => {
+    const entered = settleNavigation(
+      { ...emptyNavigation(), overview: yawed },
+      true,
+      home,
+      null,
+    );
+    const panned = panNavigation(entered.navigation, true, entered.pose, 10, 0, 100, 100);
+    expect(panned.overview).toEqual(yawed);
+    expect(panned.edit.pan).not.toEqual([0, 0, 0]);
+    const shifted = settleNavigation(panned, true, home, null);
+    expect(shifted.pose.target[0]).not.toBeCloseTo(entered.pose.target[0]);
+
+    const orbited = orbitNavigation(entered.navigation, true, home, 30, -40);
+    expect(orbited.overview).toEqual(yawed);
+    expect(orbited.edit.yaw).not.toBe(0);
+    expect(orbited.edit.pitch).not.toBe(0);
+    const raised = settleNavigation(orbited, true, home, null);
+    expect(raised.pose.position[1]).toBeGreaterThan(entered.pose.position[1]);
+
+    const high = settleNavigation(orbitNavigation(entered.navigation, true, home, 0, -1e6), true, home, null);
+    const low = settleNavigation(orbitNavigation(entered.navigation, true, home, 0, 1e6), true, home, null);
+    expect(elevation(subtract(high.pose.position, high.pose.target))).toBeCloseTo(MAX_CAMERA_ELEVATION);
+    expect(elevation(subtract(low.pose.position, low.pose.target))).toBeCloseTo(MIN_CAMERA_ELEVATION);
+  });
+
+  it("returns to the default home pose and then pans from there", () => {
+    const entered = settleNavigation(
+      { ...emptyNavigation(), overview: yawed },
+      true,
+      home,
+      null,
+    );
+    const moved = settleNavigation(
+      orbitNavigation(panNavigation(entered.navigation, true, entered.pose, 20, 0, 100, 100), true, home, 40, 0),
+      true,
+      home,
+      null,
+    );
+    const wider = { ...home, zoom: home.zoom / 2, frame: [home.frame[0] * 2, home.frame[1] * 2] as [number, number] };
+    const held = settleNavigation(moved.navigation, true, wider, null);
+    expect(held.navigation.locked).toBe(moved.navigation.locked);
+    expect(held.pose.zoom).toBeCloseTo(moved.pose.zoom);
+
+    const left = settleNavigation(moved.navigation, false, wider, null);
+    expect(left.navigation.locked).toBeNull();
+    expect(left.navigation.overview).toEqual(emptyNudge());
+    expect(left.navigation.edit).toEqual(emptyNudge());
+    expect(left.pose).toBe(wider);
+
+    const panned = panNavigation(left.navigation, false, left.pose, 10, 0, 100, 100);
+    expect(panned.edit).toEqual(emptyNudge());
+    const shown = settleNavigation(panned, false, wider, null);
+    expect(shown.pose.target[0]).not.toBeCloseTo(wider.target[0]);
+    expect(shown.pose.zoom).toBeCloseTo(wider.zoom);
+  });
+
+  it("clears the overview nudge when a block is framed", () => {
+    const panned = panNavigation(emptyNavigation(), false, home, 10, 0, 100, 100);
+    const framed = { ...home, position: [4, 2, 0] as [number, number, number] };
+    const closed = settleNavigation(panned, false, home, framed);
+    expect(closed.pose).toBe(framed);
+    expect(closed.navigation.overview).toEqual(emptyNudge());
+    expect(closed.navigation.locked).toBeNull();
   });
 });
 

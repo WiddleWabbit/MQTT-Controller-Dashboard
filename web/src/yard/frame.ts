@@ -115,14 +115,18 @@ export function homeScreenAxes(): { right: Vec3; up: Vec3 } {
 /**
  * Clockwise degrees to rotate an up-pointing needle so it matches world north.
  *
- * The home camera is fixed while editing, so the angle depends only on
- * the stored heading.
+ * `back` points from the look-at point to the camera. Omitted, it is the
+ * home diagonal, which is where the needle sits before the view is moved.
  *
  * @param north - Degrees clockwise from -Z.
+ * @param back - Direction from the target to the camera.
  * @returns Degrees clockwise from screen up. 0 is up the screen.
  */
-export function compassNeedleDegrees(north: number): number {
-  const axes = homeScreenAxes();
+export function compassNeedleDegrees(
+  north: number,
+  back: readonly [number, number, number] = HOME_VIEW_BACK,
+): number {
+  const axes = screenAxes(back);
   const heading = northVector(north);
   const right = dot(heading, axes.right);
   const up = dot(heading, axes.up);
