@@ -47,11 +47,12 @@ export function scheduleSummaryVisible(page: string, barOpen: boolean): boolean 
  * The Schedules page always draws it. The bottom summary draws it on the
  * yard, the tank, zone, and pump pages, and Settings, and only while that
  * summary is open. The controller page, Hardware, and a closed summary
- * leave the list alone.
+ * leave the list alone. The yard still loads the list, so a running
+ * schedule can draw its lines while this is false.
  *
  * @param page - The open page id.
  * @param barOpen - The remembered summary toggle.
- * @returns True when the list should be read and refreshed.
+ * @returns True when the summary or the Schedules page is showing the list.
  */
 export function scheduleListVisible(page: string, barOpen: boolean): boolean {
   if (page === "schedules") {

@@ -1,7 +1,19 @@
 import * as THREE from "three";
 import { blockColour, groundColour, type YardStyle } from "./appearance";
 import { buildBody, isFinishedShape, openVessel } from "./body";
-import { COLOURS, FILL_COLOUR, HIGHLIGHT_COLOUR, mixHex } from "./colours";
+import {
+  COLOURS,
+  FILL_COLOUR,
+  HIGHLIGHT_COLOUR,
+  LINK_BLUE,
+  LINK_BLUE_DEEP,
+  LINK_GREY,
+  LINK_YELLOW,
+  LINK_YELLOW_DEEP,
+  mixHex,
+} from "./colours";
+import type { DrawnLink } from "./links";
+import { LINK_WIDTH, LINK_Y, ribbonPositions } from "./route";
 import { applyWeather, daylight, type WeatherName } from "./daylight";
 import { SUN_DISTANCE, sunDirection } from "./frame";
 import { isSheet } from "./profile";
@@ -45,6 +57,11 @@ export interface YardModel {
   style?: YardStyle;
   /** Degrees clockwise from -Z. Omitted means 0. */
   north?: number;
+  /**
+   * Lines on the ground. Omitted draws none.
+   * A pulsing line keeps its own material, so a faded block does not fade it.
+   */
+  links?: readonly DrawnLink[];
 }
 
 /**
@@ -215,6 +232,7 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
     }
     scene.add(group);
   }
+  addLinks(scene, model.links ?? []);
 }
 
 /** UI royal the running pump shifts toward. Both colour stops move, so the corners stay shaded. */
@@ -248,6 +266,35 @@ export function pulsePumps(scene: THREE.Scene, seconds: number): void {
     const next = mixHex(base, PUMP_PULSE, (0.34 + 0.66 * wave) * 0.82);
     material.color.set(next);
     material.emissive.set(next);
+  });
+}
+
+/**
+ * Pulse every link whose pump is confirmed.
+ *
+ * The wave is the pump sine. A flat line is left alone. Colour is mixed
+ * from the stored rest toward the stored peak, so a running line stays
+ * deeper than the open-zone blue and a line that should be off stays yellow.
+ *
+ * @param scene - Scene built by `buildYard`.
+ * @param seconds - Frame clock in seconds.
+ */
+export function pulseLinks(scene: THREE.Scene, seconds: number): void {
+  const wave = 0.5 + 0.5 * Math.sin(seconds * 4);
+  scene.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) {
+      return;
+    }
+    const material = object.material;
+    if (!(material instanceof THREE.MeshBasicMaterial) || material.name !== "link-pulse") {
+      return;
+    }
+    const rest = material.userData.rest;
+    const peak = material.userData.peak;
+    if (typeof rest !== "string" || typeof peak !== "string") {
+      return;
+    }
+    material.color.set(mixHex(rest, peak, wave));
   });
 }
 
@@ -380,6 +427,74 @@ function blockMaterial(
   faded.opacity = selected ? 0.5 : 0.28;
   faded.depthWrite = keepDepth || !selected;
   return faded;
+}
+
+/**
+ * Add one solid ribbon per link.
+ *
+ * The ribbon does not cast or receive a shadow. It is drawn after the
+ * ground and stays opaque while a focused page fades the other blocks.
+ *
+ * @param scene - Scene being built.
+ * @param links - Lines that already have a path.
+ */
+function addLinks(scene: THREE.Scene, links: readonly DrawnLink[]): void {
+  for (const link of links) {
+    const ribbon = ribbonPositions(link.samples, LINK_WIDTH, LINK_Y);
+    if (ribbon.positions.length === 0 || ribbon.indices.length === 0) {
+      continue;
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(ribbon.positions, 3));
+    geometry.setIndex(new THREE.BufferAttribute(ribbon.indices, 1));
+    const mesh = new THREE.Mesh(geometry, linkMaterial(link));
+    mesh.name = "link";
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.renderOrder = 2;
+    scene.add(mesh);
+  }
+}
+
+/**
+ * Choose the material for one line.
+ *
+ * A pulsing line stores its two stops. A flat line stores neither.
+ *
+ * @param link - Line colour and whether it pulses.
+ * @returns A double-sided material with no lighting.
+ */
+function linkMaterial(link: DrawnLink): THREE.MeshBasicMaterial {
+  if (link.pulse && link.tone === "yellow") {
+    return pulseMaterial(LINK_YELLOW_DEEP, LINK_YELLOW);
+  }
+  if (link.pulse && link.tone === "blue") {
+    return pulseMaterial(LINK_BLUE_DEEP, LINK_BLUE);
+  }
+  let color = LINK_BLUE_DEEP;
+  if (link.tone === "grey") {
+    color = LINK_GREY;
+  } else if (link.tone === "yellow") {
+    color = LINK_YELLOW_DEEP;
+  }
+  const material = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
+  material.name = "link";
+  return material;
+}
+
+/**
+ * A line material that `pulseLinks` mixes each frame.
+ *
+ * @param rest - Colour at the bottom of the wave.
+ * @param peak - Colour at the top of the wave.
+ * @returns The material, starting at `rest`.
+ */
+function pulseMaterial(rest: string, peak: string): THREE.MeshBasicMaterial {
+  const material = new THREE.MeshBasicMaterial({ color: rest, side: THREE.DoubleSide });
+  material.name = "link-pulse";
+  material.userData.rest = rest;
+  material.userData.peak = peak;
+  return material;
 }
 
 function disposeContents(scene: THREE.Scene): void {

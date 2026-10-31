@@ -4,13 +4,15 @@ import { rotateQuarter } from "../editor/edit";
 import { buildGizmo, handleName } from "../editor/gizmo";
 import { axisPlaneNormal, dragAlongAxis, rayPlanePoint, resizeFromAxisDrag } from "../editor/handles";
 import { dragPosition } from "../editor/edit";
-import type { ReportedChannel } from "../live/types";
+import type { DesiredBit, ReportedChannel } from "../live/types";
 import { activeObjectIds } from "./activity";
 import { fieldBackground, type YardStyle } from "./appearance";
 import { LIVE_WEATHER } from "./daylight";
+import { drawYardLinks, type LinkSchedule } from "./links";
 import { applyNudge, emptyNudge, navigationAllowed, orbitByPixels, panByPixels } from "./navigate";
 import { blocksFromLayout, focusPose, highlightedObjectIds, homePose, lerpPose, shiftAside } from "./poses";
-import { applyPose, buildYard, pulsePumps } from "./scene";
+import { footprintsOf } from "./route";
+import { applyPose, buildYard, pulseLinks, pulsePumps } from "./scene";
 import type { BindingItem, CameraPose, GridPoint, SceneObject, YardLayout } from "./types";
 import { flightProgress } from "./walk";
 
@@ -29,6 +31,8 @@ export interface TankLevelView {
  * @param props.layout - Yard document.
  * @param props.bindings - Links from objects to hardware.
  * @param props.reported - Channel rows from the live snapshot.
+ * @param props.desired - Wanted pump and solenoid bits. Omitted draws no yellow line.
+ * @param props.schedules - Schedule rows. Omitted draws no running line.
  * @param props.levels - Tank fills already computed by the server.
  * @param props.editing - When true, a pointer drag moves the grabbed block on the ground.
  * @param props.focusId - Block the camera flies to. The close-up keeps the home
@@ -45,6 +49,10 @@ export function YardView(props: {
   layout: YardLayout;
   bindings: BindingItem[];
   reported: ReportedChannel[];
+  /** Wanted bits. Omitted means none, so a running line stays blue. */
+  desired?: readonly DesiredBit[];
+  /** Schedules, including idle ones. Omitted means none. */
+  schedules?: readonly LinkSchedule[];
   levels: TankLevelView[];
   editing?: boolean;
   /** Elevation and azimuth. Null keeps the daytime rig. */
@@ -126,6 +134,17 @@ export function YardView(props: {
           weather: LIVE_WEATHER,
           style,
           north: current.layout.north ?? 0,
+          links: drawYardLinks(
+            {
+              blocks,
+              schedules: current.schedules ?? [],
+              bindings: current.bindings,
+              reported: current.reported,
+              desired: current.desired ?? [],
+              focusId: focus,
+            },
+            footprintsOf(blocks),
+          ),
         });
         if (model.current.editing === true && model.current.selected !== null) {
           const selectedBlock = blocks.find((item) => item.id === model.current.selected);
@@ -241,7 +260,9 @@ export function YardView(props: {
           return;
         }
         frame = window.requestAnimationFrame(loop);
-        pulsePumps(scene, clock.getElapsedTime());
+        const seconds = clock.getElapsedTime();
+        pulsePumps(scene, seconds);
+        pulseLinks(scene, seconds);
         frameCamera();
         paintField();
         drawing.render(scene, camera);
@@ -462,7 +483,19 @@ export function YardView(props: {
 
   useLayoutEffect(() => {
     view.current?.rebuild();
-  }, [props.layout, props.bindings, props.reported, props.levels, props.editing, props.sun, props.style, selected]);
+  }, [
+    props.layout,
+    props.bindings,
+    props.reported,
+    props.desired,
+    props.schedules,
+    props.levels,
+    props.editing,
+    props.sun,
+    props.style,
+    props.focusId,
+    selected,
+  ]);
 
   return (
     <section className="yard">

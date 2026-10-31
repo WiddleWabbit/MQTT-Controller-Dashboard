@@ -5,7 +5,7 @@ import { COLOURS } from "./colours";
 import { daylight } from "./daylight";
 import { SUN_DISTANCE, sunDirection } from "./frame";
 import { blocksFromLayout } from "./poses";
-import { buildYard, pulsePumps } from "./scene";
+import { buildYard, pulseLinks, pulsePumps } from "./scene";
 import type { BoxDescriptor, YardLayout } from "./types";
 
 const layout: YardLayout = {
@@ -597,6 +597,70 @@ describe("buildYard", () => {
     expect(body instanceof THREE.Mesh && body.geometry instanceof THREE.CylinderGeometry && body.geometry.parameters.openEnded).toBe(true);
     expect(fill instanceof THREE.Mesh && fill.geometry instanceof THREE.CylinderGeometry).toBe(true);
     expect(fill instanceof THREE.Mesh && fill.geometry instanceof THREE.CylinderGeometry && fill.geometry.parameters.openEnded).toBe(false);
+  });
+
+  it("draws a pulsing line and leaves a grey line still", () => {
+    const scene = new THREE.Scene();
+    buildYard(scene, {
+      blocks: blocks(),
+      fillById: new Map(),
+      activeIds: new Set(),
+      highlightedIds: new Set(),
+      selectedId: null,
+      focusId: "zone-garden",
+      links: [
+        {
+          samples: [
+            { x: 0, z: 0 },
+            { x: 3, z: 0 },
+          ],
+          tone: "blue",
+          pulse: true,
+        },
+        {
+          samples: [
+            { x: 0, z: 2 },
+            { x: 3, z: 2 },
+          ],
+          tone: "yellow",
+          pulse: true,
+        },
+        {
+          samples: [
+            { x: 0, z: 4 },
+            { x: 3, z: 4 },
+          ],
+          tone: "grey",
+          pulse: false,
+        },
+      ],
+    });
+    const meshes = scene.children.filter((child) => child.name === "link");
+    expect(meshes).toHaveLength(3);
+    const materials = meshes.map((mesh) => {
+      if (!(mesh instanceof THREE.Mesh) || !(mesh.material instanceof THREE.MeshBasicMaterial)) {
+        throw new Error("link");
+      }
+      expect(mesh.material.opacity).toBe(1);
+      expect(mesh.castShadow).toBe(false);
+      return mesh.material;
+    });
+    const blue = materials.find((material) => material.userData.peak === "#2f5bff");
+    const yellow = materials.find((material) => material.userData.peak === "#e6b325");
+    const grey = materials.find((material) => material.name === "link");
+    if (blue === undefined || yellow === undefined || grey === undefined) {
+      throw new Error("tones");
+    }
+    expect(blue.color.getHexString()).toBe("1c3fad");
+    expect(yellow.color.getHexString()).toBe("8a5a08");
+    expect(grey.color.getHexString()).toBe("8b93a1");
+    const tank = scene.getObjectByName("block:tank-main")?.children.find((child) => child.name === "body");
+    const tankMaterial = tank instanceof THREE.Mesh ? tank.material : null;
+    expect(tankMaterial instanceof THREE.MeshLambertMaterial && tankMaterial.opacity).toBeCloseTo(0.28);
+    pulseLinks(scene, Math.PI / 8);
+    expect(blue.color.getHexString()).toBe("2f5bff");
+    expect(yellow.color.getHexString()).toBe("e6b325");
+    expect(grey.color.getHexString()).toBe("8b93a1");
   });
 });
 

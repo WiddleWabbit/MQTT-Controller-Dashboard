@@ -14,7 +14,7 @@ import { SettingsPage } from "./settings/SettingsPage";
 import type { SiteRequest } from "./settings/site";
 import { MenuRail } from "./shell/MenuRail";
 import { ScheduleBar } from "./shell/ScheduleBar";
-import { scheduleListVisible, scheduleSummaryVisible, widePage } from "./shell/sheets";
+import { scheduleSummaryVisible, widePage } from "./shell/sheets";
 import { YardTools } from "./shell/YardTools";
 import { fieldBackground, type YardStyle } from "./yard/appearance";
 import { LIVE_WEATHER } from "./yard/daylight";
@@ -141,7 +141,9 @@ export function App() {
   }, [ready]);
 
   useEffect(() => {
-    if (!scheduleListVisible(page, schedulesOpen)) {
+    // The yard draws a running schedule while the summary is closed, and
+    // while Hardware or Schedules covers the map, so this follows the snapshot.
+    if (snapshot === null) {
       return;
     }
     let cancelled = false;
@@ -161,7 +163,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [page, schedulesOpen, snapshot]);
+  }, [snapshot]);
 
   const onCommand: CommandSender = (path, body) => {
     void fetch(path, {
@@ -553,6 +555,8 @@ export function App() {
           layout={shownLayout}
           bindings={bindings.items}
           reported={snapshot.reported}
+          desired={snapshot.desired}
+          schedules={schedules}
           levels={snapshot.levels ?? []}
           editing={canEdit && editing}
           sun={sun}

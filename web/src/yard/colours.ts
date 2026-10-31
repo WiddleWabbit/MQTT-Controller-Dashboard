@@ -25,6 +25,21 @@ export const HIGHLIGHT_COLOUR = "#ff8d8d";
 /** Ground plane. A cool light gray under the blocks. */
 export const GROUND_COLOUR = "#eef1f4";
 
+/** Selection line. Flat, and it does not pulse. */
+export const LINK_GREY = "#8b93a1";
+
+/** Deep end of a running line. An unconfirmed run stays here. */
+export const LINK_BLUE_DEEP = "#1c3fad";
+
+/** Bright end of a running line whose pump has reported on. */
+export const LINK_BLUE = "#2f5bff";
+
+/** Deep end of a line whose pump is on and should be off. */
+export const LINK_YELLOW_DEEP = "#8a5a08";
+
+/** Bright end of a line whose pump is on and should be off. */
+export const LINK_YELLOW = "#e6b325";
+
 /**
  * Blend two hex colours.
  *
