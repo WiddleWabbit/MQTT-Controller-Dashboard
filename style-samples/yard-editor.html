@@ -1,0 +1,1212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Yard editor — four menus</title>
+  <style>
+    :root {
+      color: #1b1d22;
+      font-family: "Segoe UI", sans-serif;
+      line-height: 1.4;
+      --ink: #1b1d22;
+      --muted: #8b909a;
+      --line: #e6e8ee;
+      --field: #f4f6f8;
+      --blue: #2f5bff;
+      --shadow: 0 16px 40px rgba(22, 24, 40, 0.08);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #121418;
+    }
+
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    h2, p { margin: 0; }
+
+    .picker {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+      min-height: 52px;
+      padding: 8px 16px;
+      color: #eceff4;
+      background: #121418;
+    }
+
+    .picker p { font-size: 13px; }
+    .picker p b { font-weight: 650; }
+    .picker span, .picker a { color: #9aa3b2; }
+    .picker a:hover { color: #eceff4; }
+
+    .picker nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .picker nav + nav {
+      padding-left: 10px;
+      border-left: 1px solid #2c313a;
+    }
+
+    .picker button {
+      height: 28px;
+      padding: 0 10px;
+      border: 1px solid #3a3f48;
+      border-radius: 999px;
+      background: transparent;
+      color: #c5cad3;
+      font-size: 12px;
+    }
+
+    .picker button[aria-pressed="true"] {
+      border-color: #fff;
+      background: #fff;
+      color: #1b1d22;
+    }
+
+    .stage {
+      position: relative;
+      height: calc(100% - 52px);
+      min-height: 640px;
+      overflow: hidden;
+      background:
+        radial-gradient(900px 420px at 62% 42%, rgba(255, 255, 255, 0.55), transparent 70%),
+        linear-gradient(180deg, #cfe3f1 0%, #e7eef3 48%, #d5e0e8 100%);
+      perspective: 1100px;
+    }
+
+    body.shot .picker { display: none; }
+    body.shot .stage { height: 100%; }
+
+    .rail {
+      position: absolute;
+      z-index: 5;
+      top: 16px;
+      left: 16px;
+      bottom: 16px;
+      width: 68px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 12px 0;
+      background: #fff;
+      border-radius: 22px;
+      box-shadow: var(--shadow);
+    }
+
+    .rail .mark {
+      width: 36px;
+      height: 36px;
+      margin-bottom: 8px;
+      border-radius: 12px;
+      background: var(--blue);
+      color: #fff;
+      display: grid;
+      place-items: center;
+    }
+
+    .rail button {
+      width: 40px;
+      height: 40px;
+      border: 0;
+      border-radius: 12px;
+      background: transparent;
+      color: #8b93a1;
+      display: grid;
+      place-items: center;
+    }
+
+    .rail button[aria-current="page"] { background: var(--ink); color: #fff; }
+    .rail .spacer { flex: 1; }
+
+    .rail .dot {
+      width: 8px;
+      height: 8px;
+      margin: 8px 0 4px;
+      border-radius: 50%;
+      background: #1f9d55;
+    }
+
+    .plot {
+      position: absolute;
+      z-index: 1;
+      left: 46%;
+      top: 48%;
+      width: 560px;
+      height: 380px;
+      transform: translate(-50%, -54%) rotateX(58deg) rotateZ(-42deg);
+      transform-style: preserve-3d;
+    }
+
+    .slab {
+      position: absolute;
+      border-radius: 12px;
+    }
+
+    .slab.house {
+      left: 36px;
+      top: 28px;
+      width: 170px;
+      height: 130px;
+      background: #f3efe8;
+      box-shadow: 0 18px 0 #e3ddd4;
+    }
+
+    .slab.tank {
+      left: 40px;
+      top: 200px;
+      width: 78px;
+      height: 78px;
+      border-radius: 40px;
+      background: #8eb7e4;
+      box-shadow: 0 16px 0 #6aa0d4;
+    }
+
+    .slab.lawn {
+      left: 230px;
+      top: 70px;
+      width: 230px;
+      height: 150px;
+      background: #8ed09a;
+      box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--blue), 0 12px 0 #6fbf7a;
+    }
+
+    .slab.bed {
+      left: 250px;
+      top: 250px;
+      width: 150px;
+      height: 78px;
+      background: #d7b48a;
+      box-shadow: 0 10px 0 #c6a278;
+    }
+
+    .slab.path {
+      left: 200px;
+      top: 188px;
+      width: 300px;
+      height: 28px;
+      background: #e4e7ee;
+      box-shadow: 0 6px 0 #d5dae3;
+    }
+
+    .float-chip {
+      position: absolute;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      padding: 0 10px 0 3px;
+      background: rgba(255, 255, 255, 0.92);
+      border-radius: 999px;
+      box-shadow: 0 8px 20px rgba(22, 24, 40, 0.08);
+      font-size: 13px;
+      font-weight: 650;
+    }
+
+    .float-chip b {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: #9aa3b2;
+      color: #fff;
+      font-size: 10px;
+    }
+
+    .float-chip.on b { background: #6fbf7a; }
+    .float-chip.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--blue); }
+
+    .tools {
+      position: absolute;
+      z-index: 6;
+      top: 16px;
+      right: 16px;
+      display: flex;
+      gap: 8px;
+    }
+
+    .tool, .add-btn {
+      display: grid;
+      place-items: center;
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      border: 0;
+      border-radius: 12px;
+      background: #fff;
+      color: var(--ink);
+      box-shadow: 0 8px 20px rgba(22, 24, 40, 0.08);
+    }
+
+    .add-btn {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      box-shadow: none;
+    }
+
+    .tool svg, .add-btn svg, .cmd svg, .tabs svg { width: 18px; height: 18px; display: block; }
+
+    .tool[aria-pressed="true"] {
+      background: var(--blue);
+      color: #fff;
+    }
+
+    .summary {
+      position: absolute;
+      z-index: 4;
+      left: 100px;
+      right: 16px;
+      bottom: 16px;
+      padding: 10px 14px 12px;
+      background: rgba(255, 255, 255, 0.86);
+      border-radius: 22px;
+      box-shadow: var(--shadow);
+    }
+
+    .film { position: relative; height: 16px; margin: 18px 0 8px; }
+
+    .lane {
+      position: absolute;
+      inset: 0;
+      border-radius: 8px;
+      background: rgba(27, 29, 34, 0.05);
+    }
+
+    .run {
+      position: absolute;
+      top: 0;
+      height: 16px;
+      border-radius: 5px;
+    }
+
+    .needle {
+      position: absolute;
+      left: 58%;
+      top: -8px;
+      bottom: -6px;
+      width: 2px;
+      background: #d64545;
+    }
+
+    .needle::before {
+      content: attr(data-time);
+      position: absolute;
+      left: 50%;
+      bottom: calc(100% + 2px);
+      color: #d64545;
+      font-size: 12px;
+      font-weight: 650;
+      font-style: normal;
+      transform: translateX(-50%);
+    }
+
+    .plate {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      padding: 6px 12px;
+      border-radius: 12px;
+      background: color-mix(in srgb, var(--run) 12%, white);
+      box-shadow: inset 3px 0 0 var(--run);
+      font-size: 13px;
+    }
+
+    .plate strong { color: var(--run); font-size: 14px; letter-spacing: -0.02em; }
+    .plate .meta { color: var(--muted); }
+
+    .left {
+      margin-left: auto;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--run);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 650;
+    }
+
+    .panel {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-height: 0;
+    }
+
+    .eyebrow {
+      margin: 0 0 6px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 650;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .meta { color: var(--muted); font-size: 13px; }
+
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .status-word {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #f2f4f7;
+      color: #5d6573;
+      font-size: 12px;
+      font-weight: 650;
+      letter-spacing: 0.06em;
+      line-height: 18px;
+      text-transform: uppercase;
+    }
+
+    .status-word.is-on { background: #e8eeff; color: var(--blue); }
+
+    .cmd {
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border: 1.6px solid currentColor;
+      border-radius: 50%;
+      background: transparent;
+    }
+
+    .cmd.cal { color: var(--blue); }
+    .cmd.stop { color: #d64545; }
+    .cmd svg { width: 15px; height: 15px; }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      padding: 4px;
+      background: var(--field);
+      border-radius: 14px;
+    }
+
+    .tabs button {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      padding: 8px 2px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.1;
+    }
+
+    .tabs button[aria-selected="true"] {
+      background: #fff;
+      color: var(--ink);
+      box-shadow: 0 1px 3px rgba(22, 24, 40, 0.08);
+    }
+
+    .actions { display: flex; gap: 8px; }
+    .actions button, .add-wide {
+      height: 36px;
+      padding: 0 14px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fff;
+    }
+
+    .actions .save, .add-wide {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: #fff;
+    }
+
+    .grow { flex: 1; min-height: 0; overflow: auto; }
+
+    label.field, .trio label, .pair label {
+      display: grid;
+      gap: 4px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    input, select {
+      height: 36px;
+      padding: 0 10px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fff;
+    }
+
+    .name {
+      width: 100%;
+      height: auto;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+    }
+
+    .trio, .pair { display: grid; gap: 8px; }
+    .trio { grid-template-columns: repeat(3, 1fr); }
+    .pair { grid-template-columns: 1fr 1fr; }
+
+    .swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+
+    .swatches button {
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+    }
+
+    .swatches button[aria-pressed="true"] {
+      outline: 2px solid var(--ink);
+      outline-offset: 2px;
+    }
+
+    .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+
+    .tile {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      min-height: 72px;
+      padding: 10px 4px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: #fff;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .tile svg { width: 28px; height: 22px; }
+    .tile[aria-pressed="true"] {
+      border-color: var(--ink);
+      color: var(--ink);
+      box-shadow: inset 0 0 0 1px var(--ink);
+    }
+
+    .pills { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .pills button, .types button {
+      height: 28px;
+      padding: 0 10px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: #fff;
+      font-size: 12px;
+    }
+
+    .pills button[aria-pressed="true"] {
+      background: var(--blue);
+      border-color: var(--blue);
+      color: #fff;
+    }
+
+    .types { display: flex; flex-direction: column; gap: 4px; }
+
+    .types button {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      height: 40px;
+      padding: 0 10px;
+      border-radius: 12px;
+      text-align: left;
+      font-size: 14px;
+    }
+
+    .types button svg { width: 18px; height: 18px; color: var(--muted); }
+    .types button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+    .types button[aria-pressed="true"] svg { color: #fff; }
+
+    .stepper { display: flex; align-items: center; gap: 8px; }
+    .stepper span { width: 64px; color: var(--muted); font-size: 13px; }
+    .stepper b { min-width: 36px; text-align: center; font-variant-numeric: tabular-nums; }
+
+    .nudge {
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+    }
+
+    .card, .stack, .pop, .editor-bar {
+      background: rgba(255, 255, 255, 0.9);
+      border-radius: 22px;
+      box-shadow: var(--shadow);
+    }
+
+    .card {
+      position: absolute;
+      z-index: 4;
+      top: 16px;
+      right: 16px;
+      bottom: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      width: 360px;
+      padding: 16px;
+    }
+
+    .id { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .rings { display: flex; gap: 8px; }
+
+    body[data-design="card"] .summary,
+    body[data-design="board"] .summary { right: 392px; }
+    body[data-design="card"] .tools,
+    body[data-design="board"] .tools { right: 392px; }
+
+    .dock {
+      position: absolute;
+      z-index: 6;
+      top: 16px;
+      right: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+      width: min(420px, calc(100% - 120px));
+    }
+
+    .dock .tools { position: static; }
+
+    .pop {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      width: 320px;
+      max-height: calc(100vh - 210px);
+      padding: 14px;
+    }
+
+    .pop-head, .bar-who, .board-id {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pop-head strong, .bar-who strong, .board-id strong {
+      font-size: 16px;
+      letter-spacing: -0.02em;
+    }
+
+    .editor-bar {
+      position: absolute;
+      z-index: 5;
+      left: 100px;
+      right: 16px;
+      bottom: 112px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 14px;
+    }
+
+    .bar-tabs { display: flex; gap: 4px; padding: 3px; background: var(--field); border-radius: 999px; }
+    .bar-tabs button {
+      height: 28px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .bar-tabs button[aria-selected="true"] {
+      background: #fff;
+      color: var(--ink);
+      box-shadow: 0 1px 3px rgba(22, 24, 40, 0.08);
+    }
+
+    .strip {
+      display: flex;
+      flex: 1;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .strip .stepper span { width: auto; }
+    .strip input { width: 72px; height: 32px; }
+    .strip .field { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+
+    .rule { width: 1px; align-self: stretch; background: var(--line); }
+
+    .stack {
+      position: absolute;
+      z-index: 4;
+      top: 16px;
+      right: 16px;
+      bottom: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      width: 360px;
+      padding: 16px;
+      overflow: auto;
+    }
+
+    .stack-head { display: flex; align-items: center; justify-content: space-between; }
+    .stack-head h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.03em; }
+
+    .board {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+    }
+
+    .board-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 16px 12px;
+      background: color-mix(in srgb, var(--accent) 9%, #fff);
+      border-bottom: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line));
+      border-radius: 17px 17px 0 0;
+    }
+
+    .badge {
+      width: 40px;
+      height: 40px;
+      flex: none;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 700;
+    }
+
+    .prefix { margin: 1px 0 0; color: var(--muted); font-size: 13px; }
+
+    .text-tabs {
+      display: flex;
+      gap: 2px;
+      padding: 0 10px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .text-tabs button {
+      padding: 10px 8px;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      background: none;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .text-tabs button[aria-selected="true"] {
+      border-bottom-color: var(--ink);
+      color: var(--ink);
+      font-weight: 650;
+    }
+
+    .board-body { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+
+    .slot {
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: #fff;
+    }
+
+    .board .actions, .pop .actions { padding: 0 12px 12px; }
+    .pop .actions { padding: 0; }
+
+    body:not([data-design="card"]) .card,
+    body:not([data-design="dock"]) .dock,
+    body:not([data-design="bar"]) .editor-bar,
+    body:not([data-design="board"]) .stack { display: none; }
+
+    body[data-design="dock"] .tools.solo { display: none; }
+  </style>
+</head>
+<body data-design="card" data-tab="appearance">
+  <header class="picker">
+    <p><b>Yard editor.</b> <span id="blurb"></span></p>
+    <nav aria-label="Design">
+      <button type="button" data-design="card">Card</button>
+      <button type="button" data-design="dock">Dock</button>
+      <button type="button" data-design="bar">Bar</button>
+      <button type="button" data-design="board">Board</button>
+    </nav>
+    <nav aria-label="Section">
+      <button type="button" data-tab="yard">Yard</button>
+      <button type="button" data-tab="place">Place</button>
+      <button type="button" data-tab="appearance">Appearance</button>
+      <button type="button" data-tab="link">Link</button>
+    </nav>
+    <a href="index.html">Styles</a>
+    <a href="object-pages.html">Object pages</a>
+    <a href="hardware-page.html">Hardware</a>
+  </header>
+  <div class="stage">
+    <div class="plot" aria-hidden="true">
+      <div class="slab path"></div>
+      <div class="slab house"></div>
+      <div class="slab tank"></div>
+      <div class="slab lawn"></div>
+      <div class="slab bed"></div>
+    </div>
+    <div class="float-chip" style="left: 28%; top: 30%"><b>01</b> House tank</div>
+    <div class="float-chip on" style="left: 46%; top: 42%"><b>02</b> Front lawn</div>
+    <div class="float-chip" style="left: 56%; top: 62%"><b>03</b> Veggie beds</div>
+
+    <aside class="rail" aria-label="Pages">
+      <div class="mark" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M9 2 16 6.2V14L9 16 2 14V6.2L9 2Z" stroke="currentColor" stroke-width="1.6"/></svg>
+      </div>
+      <button type="button" aria-label="Yard" aria-current="page"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M3 14.5 9 4l6 10.5H3Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></button>
+      <button type="button" aria-label="Tanks"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="4" y="3" width="10" height="12" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M4 10h10" stroke="currentColor" stroke-width="1.6"/></svg></button>
+      <button type="button" aria-label="Zones"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="3" y="3" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="10" y="3" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="10" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="10" y="10" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/></svg></button>
+      <button type="button" aria-label="Pumps"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><circle cx="7" cy="10" r="3.2" stroke="currentColor" stroke-width="1.6"/><path d="M10 8.2 14 5.5V8M10 10h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <button type="button" aria-label="Controllers"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="3" y="4" width="12" height="10" rx="1.5" stroke="currentColor" stroke-width="1.6"/><path d="M6 8h2M10 8h2M6 11h2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <button type="button" aria-label="Hardware"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="3" y="3" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M7 3v3M11 12v3M3 7h3M12 11h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <button type="button" aria-label="Schedules"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.6"/><path d="M9 6v3.5L11.5 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <button type="button" aria-label="Settings"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><circle cx="9" cy="9" r="2" stroke="currentColor" stroke-width="1.6"/><path d="M9 2.5v2M9 13.5v2M2.5 9h2M13.5 9h2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <div class="spacer"></div>
+      <button type="button" aria-label="Account"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><circle cx="9" cy="7" r="2.4" stroke="currentColor" stroke-width="1.6"/><path d="M4.2 14.2c.8-2 2.5-3 4.8-3s4 .9 4.8 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <div class="dot"></div>
+    </aside>
+
+    <div class="tools solo" aria-label="Yard tools">
+      <button type="button" class="tool" aria-label="North"><span class="svg" data-icon="compass"></span></button>
+      <button type="button" class="tool" aria-label="Schedules" aria-pressed="true"><span class="svg" data-icon="clock"></span></button>
+    </div>
+
+    <aside class="card" aria-label="Card editor"></aside>
+    <div class="dock" aria-label="Dock editor"></div>
+    <div class="editor-bar" aria-label="Bar editor"></div>
+    <aside class="stack" aria-label="Board editor"></aside>
+
+    <div class="summary" aria-label="Schedule summary">
+      <div class="film">
+        <div class="lane"></div>
+        <i class="run" style="left: 22%; width: 16%; background: #6fbf7a"></i>
+        <i class="run" style="left: 48%; width: 9%; background: #4f7cff"></i>
+        <i class="needle" data-time="16:40"></i>
+      </div>
+      <div class="plate" style="--run: #6fbf7a">
+        <strong>Front lawn</strong>
+        <span class="meta">16:10 · 20 min</span>
+        <span class="left">12 min left</span>
+      </div>
+    </div>
+  </div>
+  <script>
+    const COLOURS = [
+      ["slate", "#9aa3b2"],
+      ["royal", "#4f7cff"],
+      ["green", "#6fbf7a"],
+      ["blue", "#6aaee6"],
+      ["amber", "#f5b06a"],
+      ["soil", "#d7b48a"],
+    ];
+
+    const SHAPES = [
+      ["box", "Rectangle"],
+      ["cylinder", "Cylinder"],
+      ["rounded-cylinder", "Rounded"],
+      ["garden-bed", "Garden bed"],
+      ["pot", "Pot"],
+    ];
+
+    const TYPES = [
+      ["tank", "Tank"],
+      ["zone", "Zone"],
+      ["pump", "Pump"],
+      ["controller", "Controller"],
+      ["plant", "Plant"],
+      ["decor", "Decor"],
+      ["building", "Building"],
+    ];
+
+    const TABS = [
+      ["yard", "Yard", "plus"],
+      ["place", "Place", "move"],
+      ["appearance", "Appearance", "swatch"],
+      ["link", "Link", "link"],
+    ];
+
+    const BLURB = {
+      card: "The zone page, used as the editor. Name, chips, and rings, then the section.",
+      dock: "The top-right tool buttons open a short card. The yard stays clear.",
+      bar: "One band above the schedule summary. The section sits in the row.",
+      board: "A Controllers board for the selected block. Accent, badge, and slot cards.",
+    };
+
+    const state = {
+      design: "card",
+      tab: "appearance",
+      name: "Front lawn",
+      addType: "zone",
+      colour: "green",
+      shape: "box",
+      surface: "grooves",
+      form: "trapezoid",
+      flute: "trapezoid",
+      pos: { x: 12, y: 0, z: 8 },
+      size: { x: 6, y: 0.4, z: 4 },
+      depth: 0.06,
+      width: 0.12,
+      spacing: 0.4,
+    };
+
+    const ICONS = {
+      plus: '<path d="M9 3.5v11M3.5 9h11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+      move: '<path d="M9 2.5v13M2.5 9h13M9 2.5 7 4.5M9 2.5 11 4.5M9 15.5 7 13.5M9 15.5 11 13.5M2.5 9 4.5 7M2.5 9 4.5 11M15.5 9 13.5 7M15.5 9 13.5 11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
+      swatch: '<circle cx="9" cy="9" r="5.2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="9" r="2" fill="currentColor"/>',
+      link: '<path d="M7.2 10.8 5.6 12.4a2.4 2.4 0 0 1-3.4-3.4L4.6 6.6a2.4 2.4 0 0 1 3.4 0M10.8 7.2l1.6-1.6a2.4 2.4 0 0 1 3.4 3.4L13.4 11.4a2.4 2.4 0 0 1-3.4 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+      compass: '<circle cx="9" cy="9" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9 3.4 10.3 9 9 14.6 7.7 9Z" fill="currentColor"/>',
+      clock: '<circle cx="9" cy="9" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9 6v3.5L11.5 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+      rotate: '<path d="M14.2 8.2A5.2 5.2 0 1 1 12.6 4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M14.5 3.2v3.6h-3.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+      trash: '<path d="M4.2 5.5h9.6M7.2 5.5V4h3.6v1.5M6.2 5.5l.6 8.2h4.4l.6-8.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+      tank: '<rect x="4" y="3" width="10" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4 10h10" stroke="currentColor" stroke-width="1.5"/>',
+      zone: '<rect x="3" y="3" width="5" height="5" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="10" y="3" width="5" height="5" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="10" width="5" height="5" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="10" y="10" width="5" height="5" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/>',
+      pump: '<circle cx="7" cy="10" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 8.4 14 6v2.2M10 10h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+      controller: '<rect x="3" y="4" width="12" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 8h2M10 8h2M6 11h2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+      plant: '<path d="M9 15V8M9 10c-3-1-4-3.5-3.2-5.2C8 5.6 9 8 9 8M9 8c3-1.2 4.4-3.4 3.6-5.2C10.2 3.6 9 6.2 9 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+      decor: '<path d="M4 13.5 9 4l5 9.5H4Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
+      building: '<path d="M3 15V7l6-3.5L15 7v8H3Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M7.5 15v-4h3v4" fill="none" stroke="currentColor" stroke-width="1.5"/>',
+      box: '<rect x="2" y="5" width="24" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+      cylinder: '<ellipse cx="14" cy="6" rx="10" ry="3.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4 6v10c0 1.8 4.5 3.2 10 3.2s10-1.4 10-3.2V6" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+      "rounded-cylinder": '<rect x="3" y="4" width="22" height="14" rx="7" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+      "garden-bed": '<path d="M3 8h22l-2 10H5L3 8Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M6 13h16" stroke="currentColor" stroke-width="1.6"/>',
+      pot: '<path d="M7 5h14l-2 14H9L7 5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M6 5h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+    };
+
+    /**
+     * Draw one icon.
+     *
+     * @param {string} name - Icon key.
+     * @returns {string} An SVG string.
+     */
+    function svg(name) {
+      const wide = ["box", "cylinder", "rounded-cylinder", "garden-bed", "pot"].includes(name);
+      const box = wide ? "0 0 28 22" : "0 0 18 18";
+      return `<svg viewBox="${box}" aria-hidden="true">${ICONS[name]}</svg>`;
+    }
+
+    /**
+     * Format a measurement for a field.
+     *
+     * @param {number} value - Stored number.
+     * @returns {string} One decimal place at most.
+     */
+    function num(value) {
+      return String(Math.round(value * 10) / 10);
+    }
+
+    /**
+     * The four section buttons.
+     *
+     * @param {"icons" | "text" | "pills"} kind - How the tab is drawn.
+     * @returns {string} Button markup.
+     */
+    function tabs(kind) {
+      return TABS.map(([id, label, icon]) => {
+        const on = state.tab === id;
+        if (kind === "text") {
+          return `<button type="button" data-tab="${id}" role="tab" aria-selected="${on}">${label}</button>`;
+        }
+        if (kind === "pills") {
+          return `<button type="button" data-tab="${id}" role="tab" aria-selected="${on}">${label}</button>`;
+        }
+        return `<button type="button" data-tab="${id}" role="tab" aria-selected="${on}">${svg(icon)}<span>${label}</span></button>`;
+      }).join("");
+    }
+
+    /**
+     * Colour dots.
+     *
+     * @returns {string} The swatch group.
+     */
+    function swatches() {
+      const dots = COLOURS.map(([token, hex]) =>
+        `<button type="button" data-colour="${token}" aria-label="${token}" aria-pressed="${state.colour === token}" style="background:${hex}"></button>`
+      ).join("");
+      return `<div class="swatches" role="group" aria-label="Colour">${dots}</div>`;
+    }
+
+    /**
+     * Shape choices, as tiles or as pills.
+     *
+     * @param {"tiles" | "pills"} kind - Layout.
+     * @returns {string} The shape group.
+     */
+    function shapes(kind) {
+      const items = SHAPES.map(([id, label]) => {
+        const on = state.shape === id;
+        if (kind === "pills") {
+          return `<button type="button" data-shape="${id}" aria-pressed="${on}">${label}</button>`;
+        }
+        return `<button type="button" class="tile" data-shape="${id}" aria-pressed="${on}">${svg(id)}<span>${label}</span></button>`;
+      }).join("");
+      const cls = kind === "pills" ? "pills" : "tiles";
+      return `<div class="${cls}" role="group" aria-label="Shape">${items}</div>`;
+    }
+
+    /**
+     * Surface, flute, and groove fields for a plain solid.
+     *
+     * @param {boolean} inline - Use short labels for the bar.
+     * @returns {string} Markup, or an empty string when the shape has its own surface.
+     */
+    function surface(inline) {
+      if (state.shape === "garden-bed" || state.shape === "pot") {
+        return `<p class="meta">This shape has its own surface.</p>`;
+      }
+      const kinds = [
+        ["flat", "Flat"],
+        ["fence", "Fence"],
+        ["grooves", "Grooves"],
+        ["cross", "Cross"],
+      ];
+      const row = kinds.map(([id, label]) =>
+        `<button type="button" data-surface="${id}" aria-pressed="${state.surface === id}">${label}</button>`
+      ).join("");
+      let extra = "";
+      if (state.surface === "fence") {
+        extra = `<div class="pills" role="group" aria-label="Flute">${["trapezoid", "square", "sawtooth"].map((id) =>
+          `<button type="button" data-flute="${id}" aria-pressed="${state.flute === id}">${id[0].toUpperCase()}${id.slice(1)}</button>`
+        ).join("")}</div>`;
+      }
+      if (state.surface === "grooves" || state.surface === "cross") {
+        const forms = ["rectangle", "trapezoid"].map((id) =>
+          `<button type="button" data-form="${id}" aria-pressed="${state.form === id}">${id[0].toUpperCase()}${id.slice(1)}</button>`
+        ).join("");
+        const fields = [
+          ["depth", "Depth"],
+          ["width", "Width"],
+          ["spacing", "Spacing"],
+        ].map(([key, label]) =>
+          `<label class="field">${label}<input data-cut="${key}" type="number" step="0.01" value="${state[key]}"></label>`
+        ).join("");
+        extra = `<div class="pills" role="group" aria-label="Groove form">${forms}</div>` +
+          (inline ? `<div class="strip">${fields}</div>` : `<div class="trio">${fields}</div>`);
+      }
+      return `<div class="pills" role="group" aria-label="Surface">${row}</div>${extra}`;
+    }
+
+    /**
+     * Position and size.
+     *
+     * @param {"grid" | "step" | "strip"} layout - Field arrangement.
+     * @returns {string} The place panel body.
+     */
+    function place(layout) {
+      const axes = [
+        ["x", "X"],
+        ["y", "Y"],
+        ["z", "Z"],
+      ];
+      if (layout === "grid") {
+        const trio = (group, title) => {
+          const cells = axes.map(([axis, label]) =>
+            `<label>${label}<input data-field="${group}.${axis}" type="number" value="${num(state[group][axis])}"></label>`
+          ).join("");
+          return `<div><p class="eyebrow">${title}</p><div class="trio">${cells}</div></div>`;
+        };
+        return `${trio("pos", "Position")}${trio("size", "Size")}` +
+          `<div><p class="eyebrow">Block type</p><select>${TYPES.map(([id, label]) =>
+            `<option${id === "zone" ? " selected" : ""}>${label}</option>`
+          ).join("")}</select></div>`;
+      }
+      const line = (group, axis, label) =>
+        `<div class="stepper"><span>${label}</span><button type="button" class="nudge" data-nudge="${group}.${axis}.-1" aria-label="Decrease ${label}">−</button><b>${num(state[group][axis])}</b><button type="button" class="nudge" data-nudge="${group}.${axis}.1" aria-label="Increase ${label}">+</button></div>`;
+      if (layout === "strip") {
+        return axes.map(([axis, label]) => line("pos", axis, label)).join("") +
+          `<i class="rule"></i>` +
+          [["x", "Width"], ["y", "Height"], ["z", "Depth"]].map(([axis, label]) => line("size", axis, label)).join("") +
+          `<button type="button" class="cmd cal" aria-label="Rotate 90 degrees">${svg("rotate")}</button>` +
+          `<button type="button" class="cmd stop" aria-label="Delete">${svg("trash")}</button>`;
+      }
+      return `<div><p class="eyebrow">Position</p>${axes.map(([axis, label]) => line("pos", axis, label)).join("")}</div>` +
+        `<div><p class="eyebrow">Size</p>${[["x", "Width"], ["y", "Height"], ["z", "Depth"]].map(([axis, label]) => line("size", axis, label)).join("")}</div>` +
+        `<div class="rings"><button type="button" class="cmd cal" aria-label="Rotate 90 degrees">${svg("rotate")}</button><button type="button" class="cmd stop" aria-label="Delete">${svg("trash")}</button></div>`;
+    }
+
+    /**
+     * The add-block list.
+     *
+     * @param {"list" | "pills"} kind - Row list or a single select.
+     * @returns {string} The yard panel body.
+     */
+    function yard(kind) {
+      if (kind === "pills") {
+        return `<label class="field">Type<select data-add>${TYPES.map(([id, label]) =>
+          `<option value="${id}"${state.addType === id ? " selected" : ""}>${label}</option>`
+        ).join("")}</select></label><button type="button" class="add-wide">Add block</button>`;
+      }
+      const rows = TYPES.map(([id, label]) =>
+        `<button type="button" data-type="${id}" aria-pressed="${state.addType === id}">${svg(id)}<span>${label}</span></button>`
+      ).join("");
+      return `<div><p class="eyebrow">Add a block</p><div class="types" role="listbox" aria-label="Type">${rows}</div></div>` +
+        `<button type="button" class="add-wide">Add block</button>` +
+        `<p class="meta">This chooses the next block. The selection stays.</p>`;
+    }
+
+    /**
+     * The hardware link.
+     *
+     * @returns {string} One dropdown and a note.
+     */
+    function link() {
+      return `<label class="field">Link<select><option>Not linked</option><option>shed-1 solenoid 1 · Veggie beds</option><option selected>shed-1 solenoid 2 · Front lawn</option><option>shed-1 sensor 1</option></select></label>` +
+        `<p class="meta">Save a new block before it can be linked.</p>`;
+    }
+
+    /**
+     * Appearance fields for one layout.
+     *
+     * @param {"stack" | "strip"} layout - Vertical sections or one wrapping row.
+     * @returns {string} Colour, shape, and surface.
+     */
+    function appearance(layout) {
+      if (layout === "strip") {
+        return `${swatches()}${shapes("pills")}<i class="rule"></i>${surface(true)}`;
+      }
+      return `<div><p class="eyebrow">Colour</p>${swatches()}</div>` +
+        `<div><p class="eyebrow">Shape</p>${shapes("tiles")}</div>` +
+        `<div><p class="eyebrow">Surface</p>${surface(false)}</div>`;
+    }
+
+    /**
+     * Section body shared by the four menus.
+     *
+     * @param {"card" | "dock" | "bar" | "board"} design - Which menu is open.
+     * @returns {string} The active section.
+     */
+    function section(design) {
+      if (state.tab === "yard") return yard(design === "bar" ? "pills" : "list");
+      if (state.tab === "place") return place(design === "card" || design === "board" ? "grid" : design === "bar" ? "strip" : "step");
+      if (state.tab === "appearance") return appearance(design === "bar" ? "strip" : "stack");
+      return link();
+    }
+
+    /**
+     * Fill the open menu.
+     */
+    function render() {
+      document.body.dataset.design = state.design;
+      document.body.dataset.tab = state.tab;
+      document.getElementById("blurb").textContent = BLURB[state.design];
+      document.querySelectorAll(".picker [data-design]").forEach((button) => {
+        button.setAttribute("aria-pressed", button.dataset.design === state.design ? "true" : "false");
+      });
+      document.querySelectorAll(".picker [data-tab]").forEach((button) => {
+        button.setAttribute("aria-pressed", button.dataset.tab === state.tab ? "true" : "false");
+      });
+      document.querySelectorAll("[data-icon]").forEach((node) => {
+        node.innerHTML = svg(node.dataset.icon);
+      });
+
+      const shapeLabel = SHAPES.find(([id]) => id === state.shape)[1];
+      document.querySelector(".card").innerHTML =
+        `<header class="id"><div><p class="eyebrow">Zone</p><input class="name" aria-label="Name" value="${state.name}"></div>` +
+        `<div class="rings"><button type="button" class="cmd cal" aria-label="Rotate 90 degrees">${svg("rotate")}</button><button type="button" class="cmd stop" aria-label="Delete">${svg("trash")}</button></div></header>` +
+        `<div class="chips"><span class="status-word is-on">Linked</span><span class="status-word">${shapeLabel}</span></div>` +
+        `<div class="tabs" role="tablist">${tabs("icons")}</div>` +
+        `<div class="panel grow">${section("card")}</div>` +
+        `<div class="actions"><button type="button" class="save">Save</button><button type="button">Cancel</button></div>`;
+
+      document.querySelector(".dock").innerHTML =
+        `<div class="tools" aria-label="Editor sections">` +
+        `<button type="button" class="tool" aria-label="North">${svg("compass")}</button>` +
+        TABS.map(([id, label, icon]) =>
+          `<button type="button" class="tool" data-tab="${id}" aria-label="${label}" aria-pressed="${state.tab === id}">${svg(icon)}</button>`
+        ).join("") +
+        `<button type="button" class="tool" aria-label="Schedules" aria-pressed="true">${svg("clock")}</button></div>` +
+        `<div class="pop"><header class="pop-head"><strong>${state.name}</strong><span class="status-word">Zone</span></header>` +
+        `<div class="panel grow">${section("dock")}</div>` +
+        `<div class="actions"><button type="button" class="save">Save</button><button type="button">Cancel</button></div></div>`;
+
+      document.querySelector(".editor-bar").innerHTML =
+        `<div class="bar-who"><strong>${state.name}</strong><span class="status-word">Zone</span></div>` +
+        `<div class="bar-tabs" role="tablist">${tabs("pills")}</div>` +
+        `<i class="rule"></i><div class="strip">${section("bar")}</div>` +
+        `<div class="actions"><button type="button" class="save">Save</button><button type="button">Cancel</button></div>`;
+
+      const raw = section("board");
+      const body = state.tab === "place" || state.tab === "appearance"
+        ? raw.replaceAll('<div><p class="eyebrow">', '<div class="slot"><p class="eyebrow">')
+        : `<div class="slot">${raw}</div>`;
+      document.querySelector(".stack").innerHTML =
+        `<header class="stack-head"><h2>Edit yard</h2><button type="button" class="add-btn" aria-label="Add block">${svg("plus")}</button></header>` +
+        `<article class="board" style="--accent:#6fbf7a">` +
+        `<header class="board-head"><span class="badge">02</span><div class="board-id"><div><strong>${state.name}</strong><p class="prefix">Zone · shed-1 solenoid 2</p></div></div></header>` +
+        `<div class="text-tabs" role="tablist">${tabs("text")}</div>` +
+        `<div class="board-body">${body}</div>` +
+        `<div class="actions"><button type="button" class="save">Save</button><button type="button">Cancel</button></div></article>`;
+    }
+
+    document.addEventListener("click", (event) => {
+      const design = event.target.closest("[data-design]");
+      const tab = event.target.closest("[data-tab]");
+      const colour = event.target.closest("[data-colour]");
+      const shape = event.target.closest("[data-shape]");
+      const surfaceName = event.target.closest("[data-surface]");
+      const form = event.target.closest("[data-form]");
+      const flute = event.target.closest("[data-flute]");
+      const type = event.target.closest("[data-type]");
+      const nudge = event.target.closest("[data-nudge]");
+      if (design) state.design = design.dataset.design;
+      if (tab) state.tab = tab.dataset.tab;
+      if (colour) state.colour = colour.dataset.colour;
+      if (shape) state.shape = shape.dataset.shape;
+      if (surfaceName) state.surface = surfaceName.dataset.surface;
+      if (form) state.form = form.dataset.form;
+      if (flute) state.flute = flute.dataset.flute;
+      if (type) state.addType = type.dataset.type;
+      if (nudge) {
+        const [group, axis, dir] = nudge.dataset.nudge.split(".");
+        const step = group === "size" && axis === "y" ? 0.1 : 1;
+        state[group][axis] = Math.round((state[group][axis] + step * Number(dir)) * 10) / 10;
+      }
+      if (design || tab || colour || shape || surfaceName || form || flute || type || nudge) render();
+    });
+
+    document.addEventListener("change", (event) => {
+      const field = event.target.closest("[data-field]");
+      const cut = event.target.closest("[data-cut]");
+      const add = event.target.closest("[data-add]");
+      const name = event.target.closest(".name");
+      if (field) {
+        const [group, axis] = field.dataset.field.split(".");
+        state[group][axis] = Number(field.value);
+      }
+      if (cut) state[cut.dataset.cut] = Number(cut.value);
+      if (add) state.addType = add.value;
+      if (name) state.name = name.value;
+    });
+
+    const params = new URLSearchParams(location.search);
+    if (BLURB[params.get("design")]) state.design = params.get("design");
+    if (TABS.some(([id]) => id === params.get("tab"))) state.tab = params.get("tab");
+    if (params.get("shot") === "1") document.body.classList.add("shot");
+    render();
+  </script>
+</body>
+</html>

@@ -98,10 +98,11 @@ describe("buildBody", () => {
     expect((depth.max[2] ?? 0) - (depth.min[2] ?? 0)).toBeGreaterThan(0.5);
   });
 
-  it("draws a garden bed as a trough with the soil below the rim", () => {
+  it("draws a garden bed as a low tray on the ground", () => {
     for (const size of [
       [4, 2, 2],
       [1, 1, 1],
+      [6, 8, 4],
     ] as [number, number, number][]) {
       const mesh = buildBody("garden-bed", size, { kind: "flat" });
       expect(mesh.mode).toBe("custom");
@@ -110,16 +111,22 @@ describe("buildBody", () => {
       }
       const [sx, sy, sz] = size;
       const wall = 0.125 * Math.min(sx, sz);
-      const soilY = sy / 2 - 0.62 * sy;
+      const ground = -sy / 2;
+      const rimH = 0.5 * sy;
+      const rimY = ground + rimH;
+      const soilY = rimY - 0.5 * rimH;
+      expect(rimY).toBeLessThan(sy / 2);
+      expect(soilY).toBeGreaterThan(ground);
+      expect(soilY).toBeLessThan(rimY);
       expect(insideBox(mesh.positions, size)).toBe(true);
       const box = extent(mesh.positions);
       expect(box.max[0] ?? 0).toBeCloseTo(sx / 2, 3);
       expect(box.min[0] ?? 0).toBeCloseTo(-sx / 2, 3);
       expect(box.max[2] ?? 0).toBeCloseTo(sz / 2, 3);
       expect(box.min[2] ?? 0).toBeCloseTo(-sz / 2, 3);
-      expect(box.max[1] ?? 0).toBeCloseTo(sy / 2, 3);
-      expect(box.min[1] ?? 0).toBeCloseTo(-sy / 2, 3);
-      const rim = band(mesh.positions, (y) => y > sy / 2 - 0.02);
+      expect(box.max[1] ?? 0).toBeCloseTo(rimY, 3);
+      expect(box.min[1] ?? 0).toBeCloseTo(ground, 3);
+      const rim = band(mesh.positions, (y) => Math.abs(y - rimY) < 0.02);
       expect(rim.xSpan).toBeCloseTo(sx, 3);
       const soil = band(mesh.positions, (y) => Math.abs(y - soilY) < 0.02);
       expect(soil.xSpan).toBeCloseTo(sx - 2 * wall, 3);

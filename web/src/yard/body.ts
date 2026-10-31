@@ -562,11 +562,11 @@ function dot(a: Vec3, b: Vec3): number {
 }
 
 /**
- * Raised rectangular bed inside the size box.
+ * Low rectangular bed on the ground inside the size box.
  *
- * The walls fill the width and depth. The soil sits about three fifths of
- * the height below the rim, so a short zone still reads as a tray. The
- * wall is an eighth of the shorter horizontal edge.
+ * The walls fill the width and depth. The rim rises half the block
+ * height from the ground, and the soil sits halfway down that rim.
+ * The wall is an eighth of the shorter horizontal edge.
  *
  * @param sx - Width.
  * @param sy - Height.
@@ -576,8 +576,9 @@ function dot(a: Vec3, b: Vec3): number {
 function buildGardenBed(sx: number, sy: number, sz: number): BodyPlan {
   const builder = new Builder();
   const y0 = -sy / 2;
-  const y1 = sy / 2;
-  const soilY = y1 - 0.62 * sy;
+  const rimH = 0.5 * sy;
+  const yRim = y0 + rimH;
+  const soilY = yRim - 0.5 * rimH;
   const wall = 0.125 * Math.min(sx, sz);
   const x0 = -sx / 2;
   const x1 = sx / 2;
@@ -599,8 +600,8 @@ function buildGardenBed(sx: number, sy: number, sz: number): BodyPlan {
   builder.addQuad(
     [
       [x0, y0, z0],
-      [x0, y1, z0],
-      [x1, y1, z0],
+      [x0, yRim, z0],
+      [x1, yRim, z0],
       [x1, y0, z0],
     ],
     [0, 0, -1],
@@ -609,8 +610,8 @@ function buildGardenBed(sx: number, sy: number, sz: number): BodyPlan {
     [
       [x0, y0, z1],
       [x1, y0, z1],
-      [x1, y1, z1],
-      [x0, y1, z1],
+      [x1, yRim, z1],
+      [x0, yRim, z1],
     ],
     [0, 0, 1],
   );
@@ -618,8 +619,8 @@ function buildGardenBed(sx: number, sy: number, sz: number): BodyPlan {
     [
       [x0, y0, z0],
       [x0, y0, z1],
-      [x0, y1, z1],
-      [x0, y1, z0],
+      [x0, yRim, z1],
+      [x0, yRim, z0],
     ],
     [-1, 0, 0],
   );
@@ -627,44 +628,44 @@ function buildGardenBed(sx: number, sy: number, sz: number): BodyPlan {
     [
       [x1, y0, z1],
       [x1, y0, z0],
-      [x1, y1, z0],
-      [x1, y1, z1],
+      [x1, yRim, z0],
+      [x1, yRim, z1],
     ],
     [1, 0, 0],
   );
   builder.addQuad(
     [
-      [x0, y1, z0],
-      [x0, y1, iz0],
-      [x1, y1, iz0],
-      [x1, y1, z0],
+      [x0, yRim, z0],
+      [x0, yRim, iz0],
+      [x1, yRim, iz0],
+      [x1, yRim, z0],
     ],
     [0, 1, 0],
   );
   builder.addQuad(
     [
-      [x0, y1, iz1],
-      [x0, y1, z1],
-      [x1, y1, z1],
-      [x1, y1, iz1],
+      [x0, yRim, iz1],
+      [x0, yRim, z1],
+      [x1, yRim, z1],
+      [x1, yRim, iz1],
     ],
     [0, 1, 0],
   );
   builder.addQuad(
     [
-      [x0, y1, iz0],
-      [x0, y1, iz1],
-      [ix0, y1, iz1],
-      [ix0, y1, iz0],
+      [x0, yRim, iz0],
+      [x0, yRim, iz1],
+      [ix0, yRim, iz1],
+      [ix0, yRim, iz0],
     ],
     [0, 1, 0],
   );
   builder.addQuad(
     [
-      [ix1, y1, iz0],
-      [ix1, y1, iz1],
-      [x1, y1, iz1],
-      [x1, y1, iz0],
+      [ix1, yRim, iz0],
+      [ix1, yRim, iz1],
+      [x1, yRim, iz1],
+      [x1, yRim, iz0],
     ],
     [0, 1, 0],
   );
@@ -672,16 +673,16 @@ function buildGardenBed(sx: number, sy: number, sz: number): BodyPlan {
     [
       [ix0, soilY, iz0],
       [ix1, soilY, iz0],
-      [ix1, y1, iz0],
-      [ix0, y1, iz0],
+      [ix1, yRim, iz0],
+      [ix0, yRim, iz0],
     ],
     [0, 0, 1],
   );
   builder.addQuad(
     [
       [ix0, soilY, iz1],
-      [ix0, y1, iz1],
-      [ix1, y1, iz1],
+      [ix0, yRim, iz1],
+      [ix1, yRim, iz1],
       [ix1, soilY, iz1],
     ],
     [0, 0, -1],
@@ -690,8 +691,8 @@ function buildGardenBed(sx: number, sy: number, sz: number): BodyPlan {
     [
       [ix0, soilY, iz1],
       [ix0, soilY, iz0],
-      [ix0, y1, iz0],
-      [ix0, y1, iz1],
+      [ix0, yRim, iz0],
+      [ix0, yRim, iz1],
     ],
     [1, 0, 0],
   );
@@ -699,8 +700,8 @@ function buildGardenBed(sx: number, sy: number, sz: number): BodyPlan {
     [
       [ix1, soilY, iz0],
       [ix1, soilY, iz1],
-      [ix1, y1, iz1],
-      [ix1, y1, iz0],
+      [ix1, yRim, iz1],
+      [ix1, yRim, iz0],
     ],
     [-1, 0, 0],
   );
