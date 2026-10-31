@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { blockColour, groundColour, type YardStyle } from "./appearance";
 import {
+  buildingInput,
   contentRect,
   lawnRect,
   planBuilding,
@@ -275,21 +276,11 @@ export function updateBuildingViews(scene: THREE.Scene, model: YardModel): void 
     if (block.type !== "building" || block.roof === undefined) {
       continue;
     }
-    const planned = planBuilding(
-      {
-        id: block.id,
-        position: block.position,
-        size: block.size,
-        facing: block.facing,
-        roof: block.roof,
-        extendsYard: block.extendsYard === true,
-      },
-      lawn,
-      toward,
-      points,
-      held,
-      editing,
-    );
+    const input = buildingInput(block);
+    if (input === null) {
+      continue;
+    }
+    const planned = planBuilding(input, lawn, toward, points, held, editing);
     rememberHeights(planned, held);
     const source = new THREE.MeshLambertMaterial({ color: blockColour(style), side: THREE.DoubleSide });
     const solid = blockMaterial(

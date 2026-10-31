@@ -414,6 +414,10 @@ describe("Editor", () => {
     expect(look).toContain("Gable");
     expect(look).toContain("Roof rise");
     expect(look).toContain("Extend the yard");
+    expect(look).toContain("Cut Front left");
+    expect(look).toContain("Cut Back right");
+    expect(look).toContain("Open edge");
+    expect(look).not.toContain("Post");
     expect(look).not.toContain("Fence");
     const link = html.slice(html.indexOf('data-panel="link"'));
     expect(link).toContain("This block does not link to hardware.");

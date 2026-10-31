@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { COLOURS } from "../yard/colours";
 import { isFinishedShape } from "../yard/body";
+import { outlineCorners } from "../yard/building";
 import { grooveProfile } from "../yard/profile";
 import type {
   BindingItem,
@@ -20,14 +21,27 @@ import {
   channelsFor,
   chooseRoof,
   chooseShape,
+  clearCornerCut,
+  cutCorner,
   hardwareKey,
+  readCornerCuts,
   rotateQuarter,
+  setCornerCut,
+  setEdgeOpen,
   setExtendsYard,
   setPosition,
   setRoofRise,
 } from "./edit";
 import type { HardwareChoice } from "./edit";
 import { resizeFromAxisDrag } from "./handles";
+
+/** Inspector names for the four box corners and the two walls each bite cuts. */
+const CORNER_FIELDS = [
+  { label: "Front left", along: "Left", depth: "Front" },
+  { label: "Front right", along: "Front", depth: "Right" },
+  { label: "Back right", along: "Right", depth: "Back" },
+  { label: "Back left", along: "Back", depth: "Left" },
+] as const;
 
 const PALETTE: { type: ObjectType; label: string }[] = [
   { type: "tank", label: "Tank" },
@@ -350,15 +364,19 @@ function AppearanceFields(props: { object: SceneObject; onChange: (object: Scene
 }
 
 /**
- * Colour, roof, and whether a building joins the lawn.
+ * Colour, roof, corner bites, and whether a building joins the lawn.
  *
  * The low edge of a shed roof is the front. A gable ridge runs across the front.
+ * Each box corner has at most one bite, and the two cut walls can be resized.
  *
  * @param props - The building and the change handler.
  * @returns The appearance panel for a building.
  */
 function BuildingFields(props: { object: SceneObject; onChange: (object: SceneObject) => void }) {
   const roof = props.object.roof ?? { kind: "shed" as const, rise: 2 };
+  const corners = outlineCorners(props.object.size.x, props.object.size.z, props.object.outline);
+  const open = new Set(props.object.open ?? []);
+  const cuts = readCornerCuts(props.object.size.x, props.object.size.z, props.object.outline);
   return (
     <div className="inspector">
       <div className="swatches" role="group" aria-label="Colour">
@@ -399,6 +417,64 @@ function BuildingFields(props: { object: SceneObject; onChange: (object: SceneOb
       >
         Extend the yard
       </button>
+      {cuts === null ? null : (
+        <div className="choice-row" role="group" aria-label="Corners">
+          {CORNER_FIELDS.map((field, index) => {
+            const bite = cuts[index];
+            if (bite === undefined || bite === null) {
+              return (
+                <button key={field.label} type="button" onClick={() => props.onChange(cutCorner(props.object, index))}>
+                  Cut {field.label}
+                </button>
+              );
+            }
+            return (
+              <span key={field.label}>
+                <label>
+                  {field.along}
+                  <input
+                    aria-label={`${field.label} ${field.along}`}
+                    type="number"
+                    min={1}
+                    value={bite.along}
+                    onChange={(event) => props.onChange(setCornerCut(props.object, index, Number(event.target.value), bite.depth))}
+                  />
+                </label>
+                <label>
+                  {field.depth}
+                  <input
+                    aria-label={`${field.label} ${field.depth}`}
+                    type="number"
+                    min={1}
+                    value={bite.depth}
+                    onChange={(event) => props.onChange(setCornerCut(props.object, index, bite.along, Number(event.target.value)))}
+                  />
+                </label>
+                <button type="button" aria-label={`Restore ${field.label}`} onClick={() => props.onChange(clearCornerCut(props.object, index))}>
+                  Restore
+                </button>
+              </span>
+            );
+          })}
+        </div>
+      )}
+      <div className="choice-row" role="group" aria-label="Edges">
+        {corners.map((corner, index) => {
+          const next = corners[(index + 1) % corners.length] ?? corner;
+          const label = `${corner.x},${corner.z} to ${next.x},${next.z}`;
+          return (
+            <button
+              key={`${label}-${index}`}
+              type="button"
+              aria-label={`Open edge ${index + 1}`}
+              aria-pressed={open.has(index)}
+              onClick={() => props.onChange(setEdgeOpen(props.object, index, !open.has(index)))}
+            >
+              Open
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

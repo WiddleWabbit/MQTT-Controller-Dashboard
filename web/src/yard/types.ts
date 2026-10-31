@@ -38,6 +38,17 @@ export interface GridPoint {
   z: number;
 }
 
+/**
+ * One corner of a building plan, in the block's own ground frame.
+ *
+ * The origin is the unrotated minimum corner. X grows across the front
+ * and Z grows toward the back. Facing 0 leaves this frame on the world axes.
+ */
+export interface PlanCorner {
+  x: number;
+  z: number;
+}
+
 /** One box stored in the layout document. */
 export interface SceneObject {
   id: string;
@@ -63,6 +74,13 @@ export interface SceneObject {
    * at the lawn edge.
    */
   extends_yard?: boolean;
+  /**
+   * Local outline. Omitted means the rectangle of `size`. The box of the
+   * corners is that rectangle, so the move and size handles still fit.
+   */
+  outline?: PlanCorner[];
+  /** Edge indexes with no wall. Omitted means every edge is a wall. */
+  open?: number[];
 }
 
 /** The yard document. */
@@ -108,6 +126,10 @@ export interface BoxDescriptor {
   roof?: { kind: RoofKind; rise: number };
   /** True when a building joins the lawn. Omitted means it does not. */
   extendsYard?: boolean;
+  /** Local outline. Omitted means the rectangle of `size`. */
+  outline?: PlanCorner[];
+  /** Edge indexes with no wall. Omitted means every edge is a wall. */
+  open?: number[];
 }
 
 /**

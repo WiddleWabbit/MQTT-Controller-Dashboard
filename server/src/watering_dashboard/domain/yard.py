@@ -117,6 +117,11 @@ class SceneObject:
             the object is not a building.
         extends_yard: Whether a building joins the lawn. False omits the
             field. Other types are always false.
+        outline: Local corners of a building. Empty means the rectangle
+            of ``size``. Each corner is ``(x, z)`` relative to the
+            unrotated minimum corner.
+        open_edges: Edge indexes with no wall. Empty means every edge
+            is a wall. The count is the outline, or 4 for a rectangle.
     """
 
     id: str
@@ -135,6 +140,8 @@ class SceneObject:
     roof_kind: str = ""
     roof_rise: int = 0
     extends_yard: bool = False
+    outline: tuple[tuple[int, int], ...] = ()
+    open_edges: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -439,6 +446,7 @@ def _object(raw: Mapping[str, object]) -> SceneObject:
     if kind == "building" and (shape != "box" or profile.kind != "flat"):
         raise ValueError("bad shape")
     roof_kind, roof_rise = _roof(kind, raw)
+    outline, open_edges = _plan(kind, raw, size)
     return SceneObject(
         id=object_id,
         type=str(kind),
@@ -456,6 +464,8 @@ def _object(raw: Mapping[str, object]) -> SceneObject:
         roof_kind=roof_kind,
         roof_rise=roof_rise,
         extends_yard=_extends_yard(kind, raw),
+        outline=outline,
+        open_edges=open_edges,
     )
 
 
@@ -499,6 +509,10 @@ def _object_document(item: SceneObject) -> dict:
         document["roof"] = {"kind": item.roof_kind, "rise": item.roof_rise}
         if item.extends_yard:
             document["extends_yard"] = True
+        if item.outline:
+            document["outline"] = [{"x": x, "z": z} for x, z in item.outline]
+        if item.open_edges:
+            document["open"] = list(item.open_edges)
     return document
 
 
@@ -555,6 +569,199 @@ def _extends_yard(kind: object, raw: Mapping[str, object]) -> bool:
     if not isinstance(value, bool):
         raise ValueError("bad roof")
     return value
+
+
+def _plan(
+    kind: object, raw: Mapping[str, object], size: Vec3
+) -> tuple[tuple[tuple[int, int], ...], tuple[int, ...]]:
+    """Read a building outline and its openings.
+
+    Args:
+        kind: Object type. Only a building may carry these fields.
+        raw: Object mapping. A missing outline means the rectangle of
+            ``size``. A missing opening list means every edge is a wall.
+            A ``pillars`` field is rejected.
+        size: Snapped edge lengths. The outline's box must match the
+            ground edges.
+
+    Returns:
+        The corners and the open edge indexes. A rectangle is stored
+        as an empty corner list.
+
+    Raises:
+        ValueError: The plan crosses itself, leaves the size box, or
+            carries posts, or another type carries a field.
+    """
+    if "pillars" in raw:
+        raise ValueError("bad plan")
+    present = "outline" in raw or "open" in raw
+    if kind != "building":
+        if present:
+            raise ValueError("bad plan")
+        return (), ()
+    corners = _outline(raw, size)
+    return corners, _open_edges(raw, len(corners) if corners else 4)
+
+
+def _outline(raw: Mapping[str, object], size: Vec3) -> tuple[tuple[int, int], ...]:
+    """Read local corners, treating a missing field as the rectangle.
+
+    Args:
+        raw: Object mapping.
+        size: Snapped edge lengths.
+
+    Returns:
+        Snapped corners. Empty when the field is missing or it is the
+        rectangle of ``size``.
+
+    Raises:
+        ValueError: The outline is not a closed orthogonal plan of this size.
+    """
+    if "outline" not in raw:
+        return ()
+    value = raw.get("outline")
+    if not isinstance(value, list) or len(value) < 4:
+        raise ValueError("bad plan")
+    corners: list[tuple[int, int]] = []
+    for item in value:
+        if not isinstance(item, Mapping):
+            raise ValueError("bad plan")
+        corners.append((_snap(item.get("x")), _snap(item.get("z"))))
+    if not _orthogonal(corners, size.x, size.z):
+        raise ValueError("bad plan")
+    rectangle = ((0, 0), (size.x, 0), (size.x, size.z), (0, size.z))
+    if tuple(corners) == rectangle:
+        return ()
+    return tuple(corners)
+
+
+def _orthogonal(corners: Sequence[tuple[int, int]], width: int, depth: int) -> bool:
+    """Whether corners are a simple counter-clockwise plan of this size.
+
+    Args:
+        corners: Local corners, already snapped.
+        width: ``size.x``.
+        depth: ``size.z``.
+
+    Returns:
+        True when every edge changes one axis, the box is the size,
+        the area is positive, and non-adjacent edges do not meet.
+    """
+    if len(corners) < 4:
+        return False
+    min_x = min(x for x, _z in corners)
+    min_z = min(z for _x, z in corners)
+    max_x = max(x for x, _z in corners)
+    max_z = max(z for _x, z in corners)
+    if (min_x, min_z, max_x, max_z) != (0, 0, width, depth):
+        return False
+    area = 0
+    count = len(corners)
+    for index, (x, z) in enumerate(corners):
+        nx, nz = corners[(index + 1) % count]
+        if (x == nx) == (z == nz):
+            return False
+        area += x * nz - nx * z
+    if area <= 0:
+        return False
+    for left in range(count):
+        for right in range(left + 1, count):
+            if right == left + 1 or (left == 0 and right == count - 1):
+                continue
+            if _segments_meet(corners[left], corners[(left + 1) % count], corners[right], corners[(right + 1) % count]):
+                return False
+    return True
+
+
+def _segments_meet(
+    start: tuple[int, int],
+    end: tuple[int, int],
+    other: tuple[int, int],
+    other_end: tuple[int, int],
+) -> bool:
+    """Whether two non-adjacent edges touch, overlap, or cross.
+
+    Args:
+        start: First edge start.
+        end: First edge end.
+        other: Second edge start.
+        other_end: Second edge end.
+
+    Returns:
+        True when an endpoint lies on the other edge, or the edges cross.
+    """
+    if (
+        _on_segment(start, other, other_end)
+        or _on_segment(end, other, other_end)
+        or _on_segment(other, start, end)
+        or _on_segment(other_end, start, end)
+    ):
+        return True
+    return _cross(other, other_end, start) * _cross(other, other_end, end) < 0 and _cross(start, end, other) * _cross(
+        start, end, other_end
+    ) < 0
+
+
+def _on_segment(point: tuple[int, int], start: tuple[int, int], end: tuple[int, int]) -> bool:
+    """Whether a point lies on a segment, including the ends.
+
+    Args:
+        point: Point being tested.
+        start: Segment start.
+        end: Segment end.
+
+    Returns:
+        True when the point is on the segment.
+    """
+    px, pz = point
+    sx, sz = start
+    ex, ez = end
+    if (ex - sx) * (pz - sz) - (ez - sz) * (px - sx) != 0:
+        return False
+    dot = (px - sx) * (ex - sx) + (pz - sz) * (ez - sz)
+    if dot < 0:
+        return False
+    return dot <= (ex - sx) ** 2 + (ez - sz) ** 2
+
+
+def _cross(origin: tuple[int, int], end: tuple[int, int], point: tuple[int, int]) -> int:
+    """Twice the signed area of three points.
+
+    Args:
+        origin: First point.
+        end: Second point.
+        point: Third point.
+
+    Returns:
+        Positive when ``point`` is left of ``origin`` to ``end``.
+    """
+    return (end[0] - origin[0]) * (point[1] - origin[1]) - (end[1] - origin[1]) * (point[0] - origin[0])
+
+
+def _open_edges(raw: Mapping[str, object], count: int) -> tuple[int, ...]:
+    """Read the edges that have no wall.
+
+    Args:
+        raw: Object mapping. A missing field means every edge is a wall.
+        count: How many edges the plan has.
+
+    Returns:
+        The open indexes, in stored order.
+
+    Raises:
+        ValueError: An index is out of range, repeated, or not an integer.
+    """
+    if "open" not in raw:
+        return ()
+    value = raw.get("open")
+    if not isinstance(value, list):
+        raise ValueError("bad plan")
+    seen: list[int] = []
+    for item in value:
+        if isinstance(item, bool) or not isinstance(item, int) or item < 0 or item >= count or item in seen:
+            raise ValueError("bad plan")
+        seen.append(item)
+    return tuple(seen)
 
 
 def _shape(raw: Mapping[str, object], kind: str) -> str:

@@ -1,4 +1,4 @@
-import type { BoxDescriptor, Facing, RoofKind } from "./types";
+import type { BoxDescriptor, Facing, PlanCorner, RoofKind } from "./types";
 
 /** Wall thickness in yard units. Twice a fence sheet, still a shell. */
 export const WALL_THICKNESS = 0.4;
@@ -46,10 +46,16 @@ export interface WallSpan {
 /** One corner of a roof triangle, in world space. */
 export type RoofVertex = [number, number, number];
 
+/** The part of a shell that sits past the lawn. Walls stay at full height. */
+export interface BuildingGhost {
+  walls: WallSpan[];
+  roof: RoofVertex[][];
+}
+
 /** The shell the view draws for one building. */
 export interface PlannedBuilding {
   id: string;
-  /** Rectangle actually drawn. Null when the clip removes the building. */
+  /** Bounding box actually drawn. Null when the clip removes the building. */
   footprint: XZRect | null;
   /** Base of the walls. */
   baseY: number;
@@ -57,7 +63,7 @@ export interface PlannedBuilding {
   /** Empty when the roof would cover the yard. */
   roof: RoofVertex[][];
   /** The part past the lawn, drawn only while editing. Null otherwise. */
-  ghost: { walls: WallSpan[]; roof: RoofVertex[][] } | null;
+  ghost: BuildingGhost | null;
 }
 
 /** Fields the planner needs from one building block. */
@@ -68,6 +74,10 @@ export interface BuildingInput {
   facing: Facing;
   roof: RoofSpec;
   extendsYard: boolean;
+  /** Omitted means the rectangle of `size`. */
+  outline?: readonly PlanCorner[];
+  /** Edge indexes with no wall. Omitted means every edge is a wall. */
+  open?: readonly number[];
 }
 
 /** A mesh the scene can upload. Empty buffers draw nothing. */
@@ -254,17 +264,40 @@ export function roofHeight(building: BuildingInput, x: number, z: number): numbe
 }
 
 /**
+ * Read the planner fields off one layout box.
+ *
+ * @param block - A box from the layout. A block that is not a building,
+ *   or a building with no roof, is not a shell.
+ * @returns The planner input, or null when the box is not a building.
+ */
+export function buildingInput(block: BoxDescriptor): BuildingInput | null {
+  if (block.type !== "building" || block.roof === undefined) {
+    return null;
+  }
+  return {
+    id: block.id,
+    position: block.position,
+    size: block.size,
+    facing: block.facing,
+    roof: block.roof,
+    extendsYard: block.extendsYard === true,
+    ...(block.outline === undefined ? {} : { outline: block.outline }),
+    ...(block.open === undefined ? {} : { open: block.open }),
+  };
+}
+
+/**
  * Clip one building and decide which walls and whether the roof are drawn.
  *
- * Extend keeps the whole rectangle. Otherwise the shell stops at the lawn,
+ * Extend keeps the whole plan. Otherwise each real side stops at the lawn,
  * and the cut stays open. A wall drops to just under each view line that
- * meets it, and no lower than the sill, and every wall then shares that
- * lowest top. The roof is omitted when the plan
+ * meets it, and no lower than the sill, and every solid wall then shares
+ * that lowest top. The roof is omitted when the plan
  * stands between a protected point and the camera, even if the line clears
- * the ridge. `previous` holds the last drawn tops so a small rise does not
- * restore a wall.
+ * the ridge. A ray through a notch does not count. `previous` holds the last
+ * drawn tops so a small rise does not restore a wall.
  *
- * @param building - The stored rectangle.
+ * @param building - The stored plan.
  * @param lawn - Lawn the home pose frames. Ignored when the building extends the yard.
  * @param towardCamera - Direction from the look-at point toward the camera. It is normalised here.
  * @param protectedPoints - Points that stay visible.
@@ -285,21 +318,13 @@ export function planBuilding(
   const baseY = building.position[1];
   const fullHeight = building.size[1];
   const toward = normalise(towardCamera);
-  const blocksView = roofBlocks(toward, protectedPoints, full);
-  const walls =
-    footprint === null
-      ? []
-      : shorten(
-          building,
-          wallsOf(footprint, full, fullHeight),
-          baseY,
-          fullHeight,
-          toward,
-          protectedPoints,
-          previous,
-        );
-  const roof = footprint !== null && !blocksView ? roofTriangles(building, footprint) : [];
-  const ghost = ghostOf(building, full, footprint, fullHeight, editing, blocksView);
+  const polygon = worldOutline(building);
+  const blocksView = roofBlocks(toward, protectedPoints, polygon);
+  const region = building.extendsYard ? null : lawn;
+  const clipped = footprint === null ? [] : solidSpans(building, region, fullHeight);
+  const walls = shorten(building, clipped, baseY, fullHeight, toward, protectedPoints, previous);
+  const roof = footprint !== null && !blocksView ? roofOver(building, region) : [];
+  const ghost = ghostOf(building, full, footprint, lawn, fullHeight, editing, blocksView);
   return { id: building.id, footprint, baseY, walls, roof, ghost };
 }
 
@@ -334,7 +359,11 @@ export function rememberHeights(planned: PlannedBuilding, held: Map<string, numb
  * @param baseY - Bottom of the walls.
  * @returns Positions, normals, and indexes. All three are empty when nothing is drawn.
  */
-export function shellGeometry(walls: readonly WallSpan[], roof: readonly (readonly RoofVertex[])[], baseY: number): ShellMesh {
+export function shellGeometry(
+  walls: readonly WallSpan[],
+  roof: readonly (readonly RoofVertex[])[],
+  baseY: number,
+): ShellMesh {
   const positions: number[] = [];
   const normals: number[] = [];
   const indices: number[] = [];
@@ -356,7 +385,7 @@ export function shellGeometry(walls: readonly WallSpan[], roof: readonly (readon
  *
  * Each wall finds the lowest line that meets it, and no lower than the sill.
  * The shell then uses the lowest of those tops, so one tall side does not
- * stay up beside a short one. A wall the lines miss would stay full, and
+ * stay up beside a short one. A side the lines miss would stay full, and
  * still comes down with the others.
  *
  * @param building - Plan that owns the walls. Its id keys the hold map.
@@ -377,46 +406,41 @@ function shorten(
   points: readonly ViewPoint[],
   previous: ReadonlyMap<string, number>,
 ): WallSpan[] {
-  const sized = walls.map((wall) => {
-    let limit = fullHeight;
-    if (toward !== null) {
-      for (const point of points) {
-        const hit = rayWallY(point, toward, wall);
-        if (hit === null || hit > baseY + fullHeight + 1e-6 || hit < baseY - 1e-6) {
-          continue;
-        }
-        limit = Math.min(limit, Math.max(sillHeight(fullHeight), hit - baseY - VIEW_GAP));
-      }
-    }
-    const held = holdHeight(previous.get(`${building.id}:${wall.id}`), limit);
-    return { ...wall, height: held };
-  });
-  const lowest = sized.reduce((min, wall) => Math.min(min, wall.height), fullHeight);
-  return sized.map((wall) => ({ ...wall, height: lowest }));
+  const wallHeights = walls.map((wall) => holdHeight(previous.get(`${building.id}:${wall.id}`), spanLimit(wall, baseY, fullHeight, toward, points)));
+  const lowest = wallHeights.reduce((min, height) => Math.min(min, height), fullHeight);
+  return walls.map((wall) => ({ ...wall, height: lowest }));
 }
 
+/**
+ * The part of the real sides that sits past the lawn.
+ *
+ * An edge made by the cut is not a wall. Open edges are absent. The roof
+ * covers those same outside pieces, and a notch stays open.
+ *
+ * @param building - Stored plan.
+ * @param full - Bounding box of the plan.
+ * @param footprint - Part of that box on the lawn. Null when the box misses.
+ * @param lawn - Lawn rectangle.
+ * @param fullHeight - Stored wall height.
+ * @param editing - When false, nothing past the lawn is drawn.
+ * @param omitRoof - When true, the ghost has no roof.
+ * @returns The ghost, or null when there is nothing past the lawn.
+ */
 function ghostOf(
   building: BuildingInput,
   full: XZRect,
   footprint: XZRect | null,
+  lawn: XZRect,
   fullHeight: number,
   editing: boolean,
   omitRoof: boolean,
-): { walls: WallSpan[]; roof: RoofVertex[][] } | null {
+): BuildingGhost | null {
   if (!editing || (footprint !== null && sameRect(full, footprint))) {
     return null;
   }
-  const parts = outsideRects(full, footprint);
-  const walls: WallSpan[] = [];
-  const roof: RoofVertex[][] = [];
-  parts.forEach((part, index) => {
-    for (const wall of wallsOf(part, full, fullHeight)) {
-      walls.push({ ...wall, id: `ghost-${index}-${wall.id}` });
-    }
-    if (!omitRoof) {
-      roof.push(...roofTriangles(building, part));
-    }
-  });
+  const region = footprint === null ? null : lawn;
+  const walls = outsideSpans(building, region, fullHeight).map((wall, index) => ({ ...wall, id: `ghost-${index}-${wall.id}` }));
+  const roof = omitRoof ? [] : roofOutside(building, region);
   if (walls.length === 0 && roof.length === 0) {
     return null;
   }
@@ -424,49 +448,19 @@ function ghostOf(
 }
 
 /**
- * Real sides of the plan that this rectangle still contains.
- *
- * An edge created by the lawn cut is left open.
- *
- * @param rect - Rectangle being drawn.
- * @param full - The stored plan.
- * @param height - Wall height before the view shortens it.
- * @returns The sides, empty when the rectangle has no length.
- */
-function wallsOf(rect: XZRect, full: XZRect, height: number): WallSpan[] {
-  const edges: WallSpan[] = [];
-  if (Math.abs(rect.minX - full.minX) < 1e-4) {
-    edges.push(span("minX", rect.minX, rect.minZ, rect.minX, rect.maxZ, height));
-  }
-  if (Math.abs(rect.maxX - full.maxX) < 1e-4) {
-    edges.push(span("maxX", rect.maxX, rect.minZ, rect.maxX, rect.maxZ, height));
-  }
-  if (Math.abs(rect.minZ - full.minZ) < 1e-4) {
-    edges.push(span("minZ", rect.minX, rect.minZ, rect.maxX, rect.minZ, height));
-  }
-  if (Math.abs(rect.maxZ - full.maxZ) < 1e-4) {
-    edges.push(span("maxZ", rect.minX, rect.maxZ, rect.maxX, rect.maxZ, height));
-  }
-  return edges.filter((edge) => Math.hypot(edge.x1 - edge.x0, edge.z1 - edge.z0) > 1e-6);
-}
-
-function span(id: string, x0: number, z0: number, x1: number, z1: number, height: number): WallSpan {
-  return { id, x0, z0, x1, z1, height };
-}
-
-/**
  * Whether the plan stands between the yard and the camera.
  *
- * A protected point counts when its view line crosses the plan on the
- * ground. The line counts even when it clears the ridge. A near-vertical
- * view counts a point that already sits inside the plan.
+ * A protected point counts when its view line crosses the outline on the
+ * ground. The line counts even when it clears the ridge. A ray through a
+ * notch does not. A near-vertical view counts a point that already sits
+ * inside the outline.
  *
  * @param toward - Unit direction toward the camera, or null when it has no length.
  * @param points - Points that stay visible.
- * @param plan - The stored ground rectangle, before the lawn clip.
+ * @param plan - The stored outline in world space, before the lawn clip.
  * @returns True when the roof should be left off.
  */
-function roofBlocks(toward: Vec3 | null, points: readonly ViewPoint[], plan: XZRect): boolean {
+function roofBlocks(toward: Vec3 | null, points: readonly ViewPoint[], plan: readonly PlanCorner[]): boolean {
   if (toward === null) {
     return false;
   }
@@ -474,63 +468,33 @@ function roofBlocks(toward: Vec3 | null, points: readonly ViewPoint[], plan: XZR
 }
 
 /**
- * Whether one view line crosses a ground rectangle on the way to the camera.
+ * Whether one view line crosses an outline on the way to the camera.
  *
- * @param plan - Rectangle on the ground.
+ * @param plan - Outline on the ground.
  * @param toward - Unit direction toward the camera.
  * @param point - Start of the line.
- * @returns True when the ground track enters the rectangle ahead of the point.
+ * @returns True when the ground track meets the outline ahead of the point.
  */
-function viewCrossesPlan(plan: XZRect, toward: Vec3, point: ViewPoint): boolean {
+function viewCrossesPlan(plan: readonly PlanCorner[], toward: Vec3, point: ViewPoint): boolean {
   const vx = toward[0];
   const vz = toward[2];
   if (Math.hypot(vx, vz) < 1e-4) {
-    return contains(plan, point.x, point.z);
+    return pointInside(plan, point.x, point.z);
   }
-  return rayCrossesRect(point.x, point.z, vx, vz, plan);
-}
-
-/**
- * Whether a ground ray travels through a rectangle.
- *
- * A point already inside counts when the ray still has some way to go
- * before it leaves toward the camera.
- *
- * @param x - Ray origin X.
- * @param z - Ray origin Z.
- * @param vx - Ray direction X.
- * @param vz - Ray direction Z.
- * @param rect - Rectangle the ray may cross.
- * @returns True when some positive distance lies inside the rectangle.
- */
-function rayCrossesRect(x: number, z: number, vx: number, vz: number, rect: XZRect): boolean {
-  let tMin = Number.NEGATIVE_INFINITY;
-  let tMax = Number.POSITIVE_INFINITY;
-  const slabs: readonly (readonly [number, number, number, number])[] = [
-    [x, vx, rect.minX, rect.maxX],
-    [z, vz, rect.minZ, rect.maxZ],
-  ];
-  for (const [origin, direction, min, max] of slabs) {
-    if (Math.abs(direction) < 1e-9) {
-      if (origin < min - 1e-4 || origin > max + 1e-4) {
-        return false;
-      }
+  if (pointInside(plan, point.x, point.z)) {
+    return true;
+  }
+  for (let index = 0; index < plan.length; index += 1) {
+    const start = plan[index];
+    const end = plan[(index + 1) % plan.length];
+    if (start === undefined || end === undefined) {
       continue;
     }
-    let near = (min - origin) / direction;
-    let far = (max - origin) / direction;
-    if (near > far) {
-      const swap = near;
-      near = far;
-      far = swap;
-    }
-    tMin = Math.max(tMin, near);
-    tMax = Math.min(tMax, far);
-    if (tMin > tMax) {
-      return false;
+    if (rayHitsSegment(point.x, point.z, vx, vz, start, end)) {
+      return true;
     }
   }
-  return tMax > 1e-4;
+  return false;
 }
 
 function roofTriangles(building: BuildingInput, rect: XZRect): RoofVertex[][] {
@@ -695,15 +659,496 @@ function unionRect(left: XZRect, right: XZRect): XZRect {
   };
 }
 
+/** One axis-aligned piece of an outline edge, in world space. */
+interface Segment {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+}
+
+/** One stored side after the quarter turn. */
+interface PlanEdge {
+  id: string;
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  open: boolean;
+}
+
+/**
+ * Local corners of a building.
+ *
+ * An omitted outline is the rectangle `(0, 0)`, `(width, 0)`, `(width, depth)`,
+ * `(0, depth)`. Local Z grows toward the back, which is the high side of a shed.
+ *
+ * @param width - Local width, `size.x`.
+ * @param depth - Local depth, `size.z`.
+ * @param outline - Stored corners. Omitted means the rectangle.
+ * @returns A copy of the corners the planner and the editor share.
+ */
+export function outlineCorners(width: number, depth: number, outline: readonly PlanCorner[] | undefined): PlanCorner[] {
+  if (outline !== undefined && outline.length >= 4) {
+    return outline.map((corner) => ({ x: corner.x, z: corner.z }));
+  }
+  return [
+    { x: 0, z: 0 },
+    { x: width, z: 0 },
+    { x: width, z: depth },
+    { x: 0, z: depth },
+  ];
+}
+
+/**
+ * World ground position of one local plan point.
+ *
+ * The local origin is the unrotated minimum corner. The turn is about the
+ * centre, the same turn {@link worldFootprint} uses. Facing 0 leaves the
+ * point at position plus the local offset.
+ *
+ * @param position - Minimum corner before the turn.
+ * @param size - Edge lengths. Y is ignored.
+ * @param facing - Quarter turn about +Y.
+ * @param localX - Local X, across the front.
+ * @param localZ - Local Z, toward the back.
+ * @returns The world ground point.
+ */
+export function worldOfLocal(
+  position: readonly [number, number, number],
+  size: readonly [number, number, number],
+  facing: Facing,
+  localX: number,
+  localZ: number,
+): { x: number; z: number } {
+  const { cos, sin } = facingBasis(facing);
+  const lx = localX - size[0] / 2;
+  const lz = localZ - size[2] / 2;
+  return {
+    x: position[0] + size[0] / 2 + lx * cos + lz * sin,
+    z: position[2] + size[2] / 2 - lx * sin + lz * cos,
+  };
+}
+
+/**
+ * Whether corners are a closed orthogonal plan of this size.
+ *
+ * Each edge changes exactly one of X or Z. The box of the corners is
+ * `(0, 0)` to `(width, depth)`, the winding is counter-clockwise, and
+ * non-adjacent edges do not meet.
+ *
+ * @param corners - Local corners.
+ * @param width - `size.x`.
+ * @param depth - `size.z`.
+ * @returns True when the layout would store this outline.
+ */
+export function isOrthogonalPlan(corners: readonly PlanCorner[], width: number, depth: number): boolean {
+  if (corners.length < 4 || width < 1 || depth < 1) {
+    return false;
+  }
+  let minX = Number.POSITIVE_INFINITY;
+  let minZ = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxZ = Number.NEGATIVE_INFINITY;
+  let area = 0;
+  for (let index = 0; index < corners.length; index += 1) {
+    const start = corners[index];
+    const end = corners[(index + 1) % corners.length];
+    if (start === undefined || end === undefined) {
+      return false;
+    }
+    if (!Number.isInteger(start.x) || !Number.isInteger(start.z)) {
+      return false;
+    }
+    const dx = end.x - start.x;
+    const dz = end.z - start.z;
+    if ((dx === 0) === (dz === 0)) {
+      return false;
+    }
+    minX = Math.min(minX, start.x);
+    minZ = Math.min(minZ, start.z);
+    maxX = Math.max(maxX, start.x);
+    maxZ = Math.max(maxZ, start.z);
+    area += start.x * end.z - end.x * start.z;
+  }
+  if (minX !== 0 || minZ !== 0 || maxX !== width || maxZ !== depth || area <= 0) {
+    return false;
+  }
+  return !edgesConflict(corners);
+}
+
+/**
+ * Whether a local point lies on the outline, including the corners.
+ *
+ * @param point - Local ground point.
+ * @param corners - Local outline.
+ * @returns True when the point is on some edge.
+ */
+export function pointOnOutline(point: PlanCorner, corners: readonly PlanCorner[]): boolean {
+  for (let index = 0; index < corners.length; index += 1) {
+    const start = corners[index];
+    const end = corners[(index + 1) % corners.length];
+    if (start !== undefined && end !== undefined && onSegment(point.x, point.z, start, end)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Rectangles that fill an orthogonal plan.
+ *
+ * Bands run between the distinct world Z values. A notch is not one of
+ * the rectangles, so a schedule line can pass through it. A four-corner
+ * plan is one piece, the same box {@link worldFootprint} returns.
+ *
+ * @param building - Plan, position, size, and facing.
+ * @returns World rectangles, in band order.
+ */
+export function planPieces(building: BuildingInput): XZRect[] {
+  const corners = worldOutline(building);
+  const bands: number[] = [];
+  const ordered = [...corners].sort((left, right) => left.z - right.z);
+  for (const corner of ordered) {
+    const last = bands[bands.length - 1];
+    if (last === undefined || Math.abs(corner.z - last) > 1e-4) {
+      bands.push(corner.z);
+    }
+  }
+  const pieces: XZRect[] = [];
+  for (let index = 0; index < bands.length - 1; index += 1) {
+    const minZ = bands[index];
+    const maxZ = bands[index + 1];
+    if (minZ === undefined || maxZ === undefined || maxZ - minZ < 1e-6) {
+      continue;
+    }
+    const crossings = xCrossings(corners, (minZ + maxZ) / 2);
+    for (let pair = 0; pair + 1 < crossings.length; pair += 2) {
+      const minX = crossings[pair];
+      const maxX = crossings[pair + 1];
+      if (minX === undefined || maxX === undefined || maxX - minX < 1e-6) {
+        continue;
+      }
+      pieces.push({ minX, maxX, minZ, maxZ });
+    }
+  }
+  return pieces;
+}
+
+function worldOutline(building: BuildingInput): PlanCorner[] {
+  return outlineCorners(building.size[0], building.size[2], building.outline).map((corner) =>
+    worldOfLocal(building.position, building.size, building.facing, corner.x, corner.z),
+  );
+}
+
+function planEdges(building: BuildingInput): PlanEdge[] {
+  const local = outlineCorners(building.size[0], building.size[2], building.outline);
+  const full = worldFootprint(building.position, building.size, building.facing);
+  const open = new Set(building.open ?? []);
+  return local.map((corner, index) => {
+    const next = local[(index + 1) % local.length] ?? corner;
+    const start = worldOfLocal(building.position, building.size, building.facing, corner.x, corner.z);
+    const end = worldOfLocal(building.position, building.size, building.facing, next.x, next.z);
+    return {
+      id: sideId(start, end, full, index),
+      x0: start.x,
+      z0: start.z,
+      x1: end.x,
+      z1: end.z,
+      open: open.has(index),
+    };
+  });
+}
+
+function solidSpans(building: BuildingInput, region: XZRect | null, height: number): WallSpan[] {
+  const walls: WallSpan[] = [];
+  for (const edge of planEdges(building)) {
+    if (edge.open) {
+      continue;
+    }
+    const clipped = region === null ? { inside: edgeSegment(edge), outside: [] as Segment[] } : clipToRect(edgeSegment(edge), region);
+    walls.push(...spansFrom(edge.id, clipped.inside === null ? [] : [clipped.inside], height));
+  }
+  return walls;
+}
+
+function outsideSpans(building: BuildingInput, lawn: XZRect | null, height: number): WallSpan[] {
+  const walls: WallSpan[] = [];
+  for (const edge of planEdges(building)) {
+    if (edge.open) {
+      continue;
+    }
+    const parts = lawn === null ? [edgeSegment(edge)] : clipToRect(edgeSegment(edge), lawn).outside;
+    walls.push(...spansFrom(edge.id, parts, height));
+  }
+  return walls;
+}
+
+function roofOver(building: BuildingInput, region: XZRect | null): RoofVertex[][] {
+  const triangles: RoofVertex[][] = [];
+  for (const piece of planPieces(building)) {
+    const used = region === null ? piece : intersectRect(piece, region);
+    if (used === null) {
+      continue;
+    }
+    triangles.push(...roofTriangles(building, used));
+  }
+  return triangles;
+}
+
+function roofOutside(building: BuildingInput, lawn: XZRect | null): RoofVertex[][] {
+  const triangles: RoofVertex[][] = [];
+  for (const piece of planPieces(building)) {
+    const parts = lawn === null ? [piece] : outsideRects(piece, intersectRect(piece, lawn));
+    for (const part of parts) {
+      triangles.push(...roofTriangles(building, part));
+    }
+  }
+  return triangles;
+}
+
+function spanLimit(
+  wall: WallSpan,
+  baseY: number,
+  fullHeight: number,
+  toward: Vec3 | null,
+  points: readonly ViewPoint[],
+): number {
+  let limit = fullHeight;
+  if (toward === null) {
+    return limit;
+  }
+  for (const point of points) {
+    const hit = rayWallY(point, toward, wall);
+    if (hit === null || hit > baseY + fullHeight + 1e-6 || hit < baseY - 1e-6) {
+      continue;
+    }
+    limit = Math.min(limit, Math.max(sillHeight(fullHeight), hit - baseY - VIEW_GAP));
+  }
+  return limit;
+}
+
+function edgeSegment(edge: PlanEdge): Segment {
+  return { x0: edge.x0, z0: edge.z0, x1: edge.x1, z1: edge.z1 };
+}
+
+function spansFrom(id: string, segments: readonly Segment[], height: number): WallSpan[] {
+  return segments
+    .filter((segment) => Math.hypot(segment.x1 - segment.x0, segment.z1 - segment.z0) > 1e-6)
+    .map((segment, index) => ({
+      id: index === 0 ? id : `${id}:${index}`,
+      x0: segment.x0,
+      z0: segment.z0,
+      x1: segment.x1,
+      z1: segment.z1,
+      height,
+    }));
+}
+
+function sideId(start: PlanCorner, end: PlanCorner, full: XZRect, index: number): string {
+  const covers = (from: number, to: number, min: number, max: number) => {
+    const lo = Math.min(from, to);
+    const hi = Math.max(from, to);
+    return Math.abs(lo - min) < 1e-4 && Math.abs(hi - max) < 1e-4;
+  };
+  if (Math.abs(start.x - end.x) < 1e-4 && Math.abs(start.x - full.minX) < 1e-4 && covers(start.z, end.z, full.minZ, full.maxZ)) {
+    return "minX";
+  }
+  if (Math.abs(start.x - end.x) < 1e-4 && Math.abs(start.x - full.maxX) < 1e-4 && covers(start.z, end.z, full.minZ, full.maxZ)) {
+    return "maxX";
+  }
+  if (Math.abs(start.z - end.z) < 1e-4 && Math.abs(start.z - full.minZ) < 1e-4 && covers(start.x, end.x, full.minX, full.maxX)) {
+    return "minZ";
+  }
+  if (Math.abs(start.z - end.z) < 1e-4 && Math.abs(start.z - full.maxZ) < 1e-4 && covers(start.x, end.x, full.minX, full.maxX)) {
+    return "maxZ";
+  }
+  return `edge-${index}`;
+}
+
+function clipToRect(segment: Segment, rect: XZRect): { inside: Segment | null; outside: Segment[] } {
+  const vertical = Math.abs(segment.x0 - segment.x1) <= 1e-6;
+  const horizontal = Math.abs(segment.z0 - segment.z1) <= 1e-6;
+  if (vertical === horizontal) {
+    return { inside: null, outside: [segment] };
+  }
+  if (vertical) {
+    const x = segment.x0;
+    if (x < rect.minX - 1e-6 || x > rect.maxX + 1e-6) {
+      return { inside: null, outside: [segment] };
+    }
+    return splitSpan(segment.z0, segment.z1, rect.minZ, rect.maxZ, (z0, z1) => ({ x0: x, z0, x1: x, z1 }));
+  }
+  const z = segment.z0;
+  if (z < rect.minZ - 1e-6 || z > rect.maxZ + 1e-6) {
+    return { inside: null, outside: [segment] };
+  }
+  return splitSpan(segment.x0, segment.x1, rect.minX, rect.maxX, (x0, x1) => ({ x0, z0: z, x1, z1: z }));
+}
+
+function splitSpan(
+  from: number,
+  to: number,
+  min: number,
+  max: number,
+  make: (start: number, end: number) => Segment,
+): { inside: Segment | null; outside: Segment[] } {
+  const forward = from <= to;
+  const lo = Math.min(from, to);
+  const hi = Math.max(from, to);
+  const left = Math.max(lo, min);
+  const right = Math.min(hi, max);
+  const emit = (start: number, end: number, bucket: Segment[]) => {
+    if (end - start > 1e-6) {
+      bucket.push(forward ? make(start, end) : make(end, start));
+    }
+  };
+  if (right - left <= 1e-6) {
+    return { inside: null, outside: [make(from, to)] };
+  }
+  const inside: Segment[] = [];
+  const outside: Segment[] = [];
+  emit(left, right, inside);
+  if (lo < left - 1e-6) {
+    emit(lo, left, outside);
+  }
+  if (hi > right + 1e-6) {
+    emit(right, hi, outside);
+  }
+  return { inside: inside[0] ?? null, outside };
+}
+
+function xCrossings(corners: readonly PlanCorner[], mid: number): number[] {
+  const xs: number[] = [];
+  for (let index = 0; index < corners.length; index += 1) {
+    const start = corners[index];
+    const end = corners[(index + 1) % corners.length];
+    if (start === undefined || end === undefined) {
+      continue;
+    }
+    const zLo = Math.min(start.z, end.z);
+    const zHi = Math.max(start.z, end.z);
+    if (zHi - zLo < 1e-6 || zLo > mid + 1e-9 || mid >= zHi - 1e-9) {
+      continue;
+    }
+    const t = (mid - start.z) / (end.z - start.z);
+    xs.push(start.x + t * (end.x - start.x));
+  }
+  xs.sort((left, right) => left - right);
+  return xs;
+}
+
+function pointInside(corners: readonly PlanCorner[], x: number, z: number): boolean {
+  for (let index = 0; index < corners.length; index += 1) {
+    const start = corners[index];
+    const end = corners[(index + 1) % corners.length];
+    if (start !== undefined && end !== undefined && onSegment(x, z, start, end)) {
+      return true;
+    }
+  }
+  let inside = false;
+  for (let index = 0; index < corners.length; index += 1) {
+    const start = corners[index];
+    const end = corners[(index + 1) % corners.length];
+    if (start === undefined || end === undefined || start.z === end.z) {
+      continue;
+    }
+    if ((start.z > z) === (end.z > z)) {
+      continue;
+    }
+    const at = start.x + ((z - start.z) * (end.x - start.x)) / (end.z - start.z);
+    if (x < at) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function rayHitsSegment(x: number, z: number, vx: number, vz: number, start: PlanCorner, end: PlanCorner): boolean {
+  const sx = end.x - start.x;
+  const sz = end.z - start.z;
+  const denom = vx * sz - vz * sx;
+  if (Math.abs(denom) < 1e-9) {
+    return false;
+  }
+  const qx = start.x - x;
+  const qz = start.z - z;
+  const t = (qx * sz - qz * sx) / denom;
+  const s = (qx * vz - qz * vx) / denom;
+  return t > 1e-4 && s >= -1e-4 && s <= 1 + 1e-4;
+}
+
+function onSegment(x: number, z: number, start: PlanCorner, end: PlanCorner): boolean {
+  const dx = end.x - start.x;
+  const dz = end.z - start.z;
+  const cross = dx * (z - start.z) - dz * (x - start.x);
+  if (Math.abs(cross) > 1e-4) {
+    return false;
+  }
+  const dot = (x - start.x) * dx + (z - start.z) * dz;
+  if (dot < -1e-4) {
+    return false;
+  }
+  return dot <= dx * dx + dz * dz + 1e-4;
+}
+
+function edgesConflict(corners: readonly PlanCorner[]): boolean {
+  const count = corners.length;
+  for (let left = 0; left < count; left += 1) {
+    for (let right = left + 1; right < count; right += 1) {
+      if (right === left + 1 || (left === 0 && right === count - 1)) {
+        continue;
+      }
+      const a = corners[left];
+      const b = corners[(left + 1) % count];
+      const c = corners[right];
+      const d = corners[(right + 1) % count];
+      if (a === undefined || b === undefined || c === undefined || d === undefined) {
+        continue;
+      }
+      if (segmentsConflict(a, b, c, d)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function segmentsConflict(a: PlanCorner, b: PlanCorner, c: PlanCorner, d: PlanCorner): boolean {
+  if (onSegment(a.x, a.z, c, d) || onSegment(b.x, b.z, c, d) || onSegment(c.x, c.z, a, b) || onSegment(d.x, d.z, a, b)) {
+    return true;
+  }
+  const left = cornerCross(c, d, a) * cornerCross(c, d, b);
+  const right = cornerCross(a, b, c) * cornerCross(a, b, d);
+  return left < 0 && right < 0;
+}
+
+function cornerCross(origin: PlanCorner, end: PlanCorner, point: PlanCorner): number {
+  return (end.x - origin.x) * (point.z - origin.z) - (end.z - origin.z) * (point.x - origin.x);
+}
+
 function worldToLocal(facing: Facing, centerX: number, centerZ: number, x: number, z: number): { x: number; z: number } {
   return worldToLocalOffset(facing, x - centerX, z - centerZ);
 }
 
 function worldToLocalOffset(facing: Facing, dx: number, dz: number): { x: number; z: number } {
+  const { cos, sin } = facingBasis(facing);
+  return { x: dx * cos - dz * sin, z: dx * sin + dz * cos };
+}
+
+/**
+ * Quarter-turn basis shared by the footprint and the outline.
+ *
+ * Facing 0 is identity. Facing 90 sends local +X toward world −Z.
+ *
+ * @param facing - Quarter turn about +Y.
+ * @returns Cosine and sine of that turn.
+ */
+function facingBasis(facing: Facing): { cos: number; sin: number } {
   const turns = facing / 90;
   const cos = turns === 1 || turns === 3 ? 0 : turns === 2 ? -1 : 1;
   const sin = turns === 1 ? 1 : turns === 3 ? -1 : 0;
-  return { x: dx * cos - dz * sin, z: dx * sin + dz * cos };
+  return { cos, sin };
 }
 
 function normalise(value: readonly number[]): Vec3 | null {

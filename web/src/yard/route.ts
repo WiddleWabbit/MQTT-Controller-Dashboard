@@ -1,4 +1,4 @@
-import { intersectRect, lawnRect, worldFootprint } from "./building";
+import { buildingInput, intersectRect, lawnRect, planPieces } from "./building";
 import { groundSize } from "./poses";
 import type { BoxDescriptor } from "./types";
 
@@ -108,32 +108,35 @@ export function footprintsOf(
  * Footprints the schedule lines route around.
  *
  * A building that does not extend the yard contributes only the part on
- * the lawn. A building that misses the lawn is not an obstacle. Every
- * other block keeps the rectangle `footprintsOf` uses.
+ * the lawn. A building that misses the lawn is not an obstacle. An L is
+ * several rectangles, so the notch is not an obstacle. Every other block
+ * keeps the rectangle `footprintsOf` uses.
  *
  * @param blocks - Boxes in the layout, including buildings.
- * @returns One footprint per obstacle, buildings clipped.
+ * @returns One footprint per obstacle piece. An L may contribute several.
  */
 export function linkFootprints(blocks: readonly BoxDescriptor[]): Footprint[] {
   const lawn = lawnRect(groundSize(blocks));
   const footprints: Footprint[] = [];
   for (const block of blocks) {
-    if (block.type !== "building") {
+    const building = buildingInput(block);
+    if (building === null) {
       footprints.push(...footprintsOf([block]));
       continue;
     }
-    const full = worldFootprint(block.position, block.size, block.facing);
-    const used = block.extendsYard === true ? full : intersectRect(full, lawn);
-    if (used === null) {
-      continue;
+    for (const piece of planPieces(building)) {
+      const used = building.extendsYard ? piece : intersectRect(piece, lawn);
+      if (used === null) {
+        continue;
+      }
+      footprints.push({
+        id: block.id,
+        x: used.minX,
+        z: used.minZ,
+        w: used.maxX - used.minX,
+        d: used.maxZ - used.minZ,
+      });
     }
-    footprints.push({
-      id: block.id,
-      x: used.minX,
-      z: used.minZ,
-      w: used.maxX - used.minX,
-      d: used.maxZ - used.minZ,
-    });
   }
   return footprints;
 }

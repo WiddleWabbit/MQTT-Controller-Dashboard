@@ -8,7 +8,10 @@ import {
   roofHeight,
   shellGeometry,
   viewPoints,
+  worldFootprint,
+  worldOfLocal,
   type BuildingInput,
+  type RoofVertex,
   type XZRect,
 } from "./building";
 import type { BoxDescriptor } from "./types";
@@ -160,6 +163,82 @@ describe("viewPoints", () => {
     expect(points.some((point) => point.y === 1 && point.x === 0)).toBe(true);
     expect(points.some((point) => point.y === 5)).toBe(false);
     expect(viewPoints([{ ...bed, id: "house", type: "building" }], null)).toEqual([]);
+  });
+});
+
+const ELL = [
+  { x: 0, z: 0 },
+  { x: 8, z: 0 },
+  { x: 8, z: 4 },
+  { x: 5, z: 4 },
+  { x: 5, z: 6 },
+  { x: 0, z: 6 },
+];
+
+function covers(roof: readonly (readonly RoofVertex[])[], x: number, z: number): boolean {
+  return roof.some((triangle) => {
+    const [a, b, c] = triangle;
+    if (a === undefined || b === undefined || c === undefined) {
+      return false;
+    }
+    const side = (px: number, pz: number, qx: number, qz: number, rx: number, rz: number) => (px - rx) * (qz - rz) - (qx - rx) * (pz - rz);
+    const d1 = side(x, z, a[0], a[2], b[0], b[2]);
+    const d2 = side(x, z, b[0], b[2], c[0], c[2]);
+    const d3 = side(x, z, c[0], c[2], a[0], a[2]);
+    const hasNeg = d1 < -1e-4 || d2 < -1e-4 || d3 < -1e-4;
+    const hasPos = d1 > 1e-4 || d2 > 1e-4 || d3 > 1e-4;
+    return !(hasNeg && hasPos);
+  });
+}
+
+describe("planBuilding outline", () => {
+  const lawn: XZRect = { minX: -16, maxX: 16, minZ: -16, maxZ: 16 };
+
+  it("keeps a turned corner on the footprint and leaves the notch open", () => {
+    const foot = worldFootprint([0, 0, 0], [6, 4, 4], 90);
+    expect(worldOfLocal([0, 0, 0], [6, 4, 4], 90, 0, 0)).toEqual({ x: foot.minX, z: foot.maxZ });
+    expect(worldOfLocal([0, 0, 0], [6, 4, 4], 90, 6, 0)).toEqual({ x: foot.minX, z: foot.minZ });
+    expect(worldOfLocal([0, 0, 0], [6, 4, 4], 90, 6, 4)).toEqual({ x: foot.maxX, z: foot.minZ });
+    expect(worldOfLocal([0, 0, 0], [6, 4, 4], 90, 0, 4)).toEqual({ x: foot.maxX, z: foot.maxZ });
+
+    const ell = house({ position: [0, 0, 0], size: [8, 6, 6], outline: ELL, extendsYard: true });
+    const plan = planBuilding(ell, lawn, GARDEN, [], new Map(), false);
+    expect(plan.walls).toHaveLength(6);
+    expect(plan.walls.some((item) => standsOn(item, "x", 5))).toBe(true);
+    expect(plan.walls.some((item) => standsOn(item, "x", 8) && Math.max(item.z0, item.z1) > 4.01)).toBe(false);
+    expect(plan.walls.every((item) => item.x0 === item.x1 || item.z0 === item.z1)).toBe(true);
+    expect(covers(plan.roof, 2, 2)).toBe(true);
+    expect(covers(plan.roof, 6, 5)).toBe(false);
+  });
+
+  it("leaves an open edge out and lowers every wall together", () => {
+    const points = viewPoints([zone()], contentRect([zone()]));
+    const opened = planBuilding(house({ open: [2] }), lawn, GARDEN, points, new Map(), false);
+    expect(wall(opened, "maxZ")).toBeUndefined();
+    expect(opened.walls.every((item) => item.height === 6)).toBe(true);
+    expect(opened.roof.length).toBeGreaterThan(0);
+
+    const across = planBuilding(house({ open: [2] }), lawn, HOUSE_SIDE, points, new Map(), false);
+    expect(across.roof).toEqual([]);
+    expect(across.walls[0]?.height).toBeLessThan(6);
+    expect(across.walls.every((item) => item.height === across.walls[0]?.height)).toBe(true);
+  });
+
+  it("continues an overhanging side and keeps an open edge out of the ghost", () => {
+    const edge: XZRect = { minX: 0, maxX: 16, minZ: 0, maxZ: 16 };
+    const overhang = house({
+      position: [12, 0, 0],
+      size: [8, 4, 6],
+      outline: ELL,
+      extendsYard: false,
+    });
+    const editing = planBuilding(overhang, edge, GARDEN, [], new Map(), true);
+    expect(editing.walls.some((item) => standsOn(item, "x", 16))).toBe(false);
+    expect(editing.ghost?.walls.some((item) => standsOn(item, "x", 16))).toBe(false);
+    expect(editing.ghost?.walls.some((item) => item.x0 === 20 || item.x1 === 20)).toBe(true);
+
+    const opened = planBuilding(house({ position: [14, 0, 0], size: [6, 4, 4], open: [1] }), edge, GARDEN, [], new Map(), true);
+    expect(opened.ghost?.walls.some((item) => standsOn(item, "x", 20))).toBe(false);
   });
 });
 

@@ -229,6 +229,29 @@ describe("linkFootprints", () => {
     expect(clipped?.w).toBeLessThan(8);
     expect(clipped?.x).toBe(14);
   });
+
+  it("leaves the notch of an L out of the obstacle", () => {
+    const house: BoxDescriptor = {
+      ...block("house", "building", 0, 0, 8, 6),
+      extendsYard: true,
+      outline: [
+        { x: 0, z: 0 },
+        { x: 8, z: 0 },
+        { x: 8, z: 4 },
+        { x: 5, z: 4 },
+        { x: 5, z: 6 },
+        { x: 0, z: 6 },
+      ],
+    };
+    const pieces = linkFootprints([house]);
+    const covers = (x: number, z: number) => pieces.some((item) => x > item.x && x < item.x + item.w && z > item.z && z < item.z + item.d);
+    expect(covers(6, 5)).toBe(false);
+    expect(covers(2, 2)).toBe(true);
+    expect(covers(2, 5)).toBe(true);
+
+    const turned = { ...block("turn", "building", 0, 0, 6, 4), facing: 90 as const, extendsYard: true };
+    expect(linkFootprints([turned])).toEqual([{ id: "turn", x: 1, z: -1, w: 4, d: 6 }]);
+  });
 });
 
 describe("footprintsOf", () => {

@@ -64,6 +64,8 @@ export function blocksFromLayout(layout: YardLayout): BoxDescriptor[] {
     profile: object.profile ?? { kind: "flat" },
     ...(object.roof === undefined ? {} : { roof: object.roof }),
     ...(object.extends_yard === true ? { extendsYard: true } : {}),
+    ...(object.outline === undefined ? {} : { outline: object.outline }),
+    ...(object.open === undefined || object.open.length === 0 ? {} : { open: object.open }),
   }));
 }
 

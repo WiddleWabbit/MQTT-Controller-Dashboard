@@ -4,10 +4,15 @@ import {
   channelsFor,
   chooseRoof,
   chooseShape,
+  clearCornerCut,
   createObject,
+  cutCorner,
   dragPosition,
   dropSourceTank,
+  readCornerCuts,
   resizeAxis,
+  setCornerCut,
+  setEdgeOpen,
   setPosition,
   rotateQuarter,
   rotateQuarterBack,
@@ -198,6 +203,114 @@ describe("changeObjectType", () => {
     expect(fenced.roof).toEqual({ kind: "shed", rise: 2 });
     expect(fenced).not.toHaveProperty("profile");
     expect(changeObjectType(created, "building")).toBe(created);
+  });
+
+  it("cuts one corner, resizes that bite, and scales the outline", () => {
+    const created = createObject("building", "house", { x: 0, y: 0, z: 0 });
+    expect(readCornerCuts(created.size.x, created.size.z, created.outline)).toEqual([null, null, null, null]);
+    const first = cutCorner(created, 2);
+    expect(first.position).toEqual(created.position);
+    expect(first.size).toEqual(created.size);
+    expect(first.outline).toEqual([
+      { x: 0, z: 0 },
+      { x: 8, z: 0 },
+      { x: 8, z: 4 },
+      { x: 6, z: 4 },
+      { x: 6, z: 6 },
+      { x: 0, z: 6 },
+    ]);
+    expect(cutCorner(first, 2)).toBe(first);
+    const cut = setCornerCut(first, 2, 2, 3);
+    expect(cut.outline).toEqual([
+      { x: 0, z: 0 },
+      { x: 8, z: 0 },
+      { x: 8, z: 4 },
+      { x: 5, z: 4 },
+      { x: 5, z: 6 },
+      { x: 0, z: 6 },
+    ]);
+    expect(readCornerCuts(cut.size.x, cut.size.z, cut.outline)).toEqual([null, null, { along: 2, depth: 3 }, null]);
+    expect(setCornerCut(cut, 2, 3, 4).outline).toEqual([
+      { x: 0, z: 0 },
+      { x: 8, z: 0 },
+      { x: 8, z: 3 },
+      { x: 4, z: 3 },
+      { x: 4, z: 6 },
+      { x: 0, z: 6 },
+    ]);
+    const shorter = setCornerCut(cut, 2, 1, 1);
+    expect(shorter.outline).toHaveLength(6);
+    expect(shorter.outline).toEqual([
+      { x: 0, z: 0 },
+      { x: 8, z: 0 },
+      { x: 8, z: 5 },
+      { x: 7, z: 5 },
+      { x: 7, z: 6 },
+      { x: 0, z: 6 },
+    ]);
+    expect(setCornerCut(first, 2, 0, 4).outline).toEqual([
+      { x: 0, z: 0 },
+      { x: 8, z: 0 },
+      { x: 8, z: 5 },
+      { x: 4, z: 5 },
+      { x: 4, z: 6 },
+      { x: 0, z: 6 },
+    ]);
+    expect(setCornerCut(cut, 2, 0, 0)).not.toHaveProperty("outline");
+    expect(setCornerCut(first, 2, Number.NaN, 2)).toBe(first);
+    const both = cutCorner(first, 0);
+    expect(both.outline).toEqual([
+      { x: 0, z: 2 },
+      { x: 2, z: 2 },
+      { x: 2, z: 0 },
+      { x: 8, z: 0 },
+      { x: 8, z: 4 },
+      { x: 6, z: 4 },
+      { x: 6, z: 6 },
+      { x: 0, z: 6 },
+    ]);
+    const front = setCornerCut(cutCorner(created, 0), 0, 1, 6);
+    const clamped = setCornerCut(cutCorner(front, 1), 1, 6, 1);
+    expect(readCornerCuts(clamped.size.x, clamped.size.z, clamped.outline)?.[1]).toEqual({ along: 1, depth: 1 });
+    const narrow = cutCorner(resizeAxis(created, "x", 2), 0);
+    expect(cutCorner(narrow, 1)).toBe(narrow);
+    expect(clearCornerCut(cut, 2)).not.toHaveProperty("outline");
+    expect(clearCornerCut(created, 2)).toBe(created);
+    const opened = setEdgeOpen(cut, 0, true);
+    expect(opened.open).toEqual([0]);
+    expect(setEdgeOpen(opened, 0, false)).not.toHaveProperty("open");
+    expect(setCornerCut(opened, 2, 3, 4).open).toEqual([0]);
+    expect(setCornerCut(setEdgeOpen(first, 3, true), 2, 1, 1)).not.toHaveProperty("open");
+    const wider = resizeAxis(cut, "x", 10);
+    expect(wider.size.x).toBe(10);
+    expect(wider.outline).toEqual([
+      { x: 0, z: 0 },
+      { x: 10, z: 0 },
+      { x: 10, z: 4 },
+      { x: 6, z: 4 },
+      { x: 6, z: 6 },
+      { x: 0, z: 6 },
+    ]);
+    const odd: SceneObject = {
+      ...created,
+      outline: [
+        { x: 0, z: 0 },
+        { x: 3, z: 0 },
+        { x: 3, z: 2 },
+        { x: 5, z: 2 },
+        { x: 5, z: 0 },
+        { x: 8, z: 0 },
+        { x: 8, z: 6 },
+        { x: 0, z: 6 },
+      ],
+    };
+    expect(readCornerCuts(8, 6, odd.outline)).toBeNull();
+    expect(cutCorner(odd, 2)).toBe(odd);
+    expect(resizeAxis(odd, "x", 10)).not.toHaveProperty("outline");
+    const cleared = changeObjectType({ ...cut, open: [0] }, "zone");
+    expect(cleared).not.toHaveProperty("outline");
+    expect(cleared).not.toHaveProperty("open");
+    expect(cleared).not.toHaveProperty("roof");
   });
 });
 

@@ -314,6 +314,92 @@ def test_building_roof_round_trip_and_rejects_a_bad_roof() -> None:
             layout_from_document({"revision": 0, "objects": [item]})
 
 
+def test_building_plan_round_trip_and_rejects_a_bad_plan() -> None:
+    """An L and an opening round-trip. A crossed plan does not."""
+    house = _zone(
+        id="house",
+        type="building",
+        name="House",
+        colour="slate",
+        size={"x": 8, "y": 4, "z": 6},
+        roof={"kind": "gable", "rise": 2},
+        outline=[
+            {"x": 0, "z": 0},
+            {"x": 8, "z": 0},
+            {"x": 8, "z": 4},
+            {"x": 5, "z": 4},
+            {"x": 5, "z": 6},
+            {"x": 0, "z": 6},
+        ],
+        open=[2],
+    )
+    loaded = layout_from_document({"revision": 1, "objects": [house]})
+    stored = loaded.objects[0]
+    assert stored.outline == ((0, 0), (8, 0), (8, 4), (5, 4), (5, 6), (0, 6))
+    assert stored.open_edges == (2,)
+    document = layout_document(loaded)["objects"][0]
+    assert document["outline"] == house["outline"]
+    assert document["open"] == [2]
+    assert "pillars" not in document
+    rectangle = _zone(
+        id="house",
+        type="building",
+        name="House",
+        size={"x": 4, "y": 4, "z": 4},
+        roof={"kind": "shed", "rise": 1},
+        outline=[{"x": 0, "z": 0}, {"x": 4, "z": 0}, {"x": 4, "z": 4}, {"x": 0, "z": 4}],
+    )
+    quiet = layout_from_document({"revision": 0, "objects": [rectangle]})
+    assert quiet.objects[0].outline == ()
+    assert quiet.objects[0].open_edges == ()
+    bare = layout_document(quiet)["objects"][0]
+    assert "outline" not in bare
+    assert "open" not in bare
+    assert "pillars" not in bare
+    rejected = [
+        _zone(outline=[{"x": 0, "z": 0}, {"x": 1, "z": 0}, {"x": 1, "z": 1}, {"x": 0, "z": 1}]),
+        _zone(
+            id="house",
+            type="building",
+            name="House",
+            roof={"kind": "shed", "rise": 1},
+            size={"x": 4, "y": 4, "z": 3},
+            outline=[
+                {"x": 0, "z": 0},
+                {"x": 4, "z": 0},
+                {"x": 4, "z": 2},
+                {"x": 2, "z": 2},
+                {"x": 2, "z": 1},
+                {"x": 3, "z": 1},
+                {"x": 3, "z": 3},
+                {"x": 0, "z": 3},
+            ],
+        ),
+        _zone(
+            id="house",
+            type="building",
+            name="House",
+            size={"x": 4, "y": 4, "z": 4},
+            roof={"kind": "shed", "rise": 1},
+            outline=[{"x": 0, "z": 0}, {"x": 4, "z": 1}, {"x": 4, "z": 4}, {"x": 0, "z": 4}],
+        ),
+        _zone(
+            id="house",
+            type="building",
+            name="House",
+            size={"x": 4, "y": 4, "z": 4},
+            roof={"kind": "shed", "rise": 1},
+            pillars=[{"x": 1, "z": 1}],
+        ),
+        _zone(id="house", type="building", name="House", roof={"kind": "shed", "rise": 1}, open=[4]),
+        _zone(id="house", type="building", name="House", roof={"kind": "shed", "rise": 1}, open=[0, 0]),
+        _zone(id="house", type="building", name="House", roof={"kind": "shed", "rise": 1}, open=[True]),
+    ]
+    for item in rejected:
+        with pytest.raises(ValueError, match="bad plan"):
+            layout_from_document({"revision": 0, "objects": [item]})
+
+
 def test_layout_delete_conflicts_names_schedules_and_save_does_not() -> None:
     """Schedule references are reported beside save, which ignores them."""
     conflicts = layout_delete_conflicts(["z1", "p1"], {"z1": ["morning"]})

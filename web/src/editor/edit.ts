@@ -1,6 +1,7 @@
 import type { ReportedChannel } from "../live/types";
 import { isFinishedShape } from "../yard/body";
-import type { BlockShape, ColourToken, Facing, GridPoint, ObjectType, RoofKind, SceneObject } from "../yard/types";
+import { isOrthogonalPlan, outlineCorners, worldOfLocal } from "../yard/building";
+import type { BlockShape, ColourToken, Facing, GridPoint, ObjectType, PlanCorner, RoofKind, SceneObject } from "../yard/types";
 
 /** One discovered channel or controller prefix the editor can offer. */
 export interface HardwareChoice {
@@ -125,10 +126,27 @@ export function resizeAxis(object: SceneObject, axis: "x" | "y" | "z", length: n
     return object;
   }
   const snapped = Math.min(64, Math.max(1, snapComponent(length)));
-  return {
-    ...object,
-    size: { ...object.size, [axis]: snapped },
-  };
+  if (object.type !== "building" || axis === "y" || object.outline === undefined) {
+    return {
+      ...object,
+      size: { ...object.size, [axis]: snapped },
+    };
+  }
+  const outline = object.outline.map((corner) => scaleCorner(corner, axis, object.size[axis], snapped));
+  const width = axis === "x" ? snapped : object.size.x;
+  const depth = axis === "z" ? snapped : object.size.z;
+  const cuts = readCornerCuts(width, depth, outline);
+  if (cuts === null) {
+    const cleared: SceneObject = { ...object, size: { ...object.size, [axis]: snapped } };
+    delete cleared.outline;
+    delete cleared.open;
+    return cleared;
+  }
+  const next: SceneObject = { ...object, size: { ...object.size, [axis]: snapped }, outline };
+  if (cuts.every((bite) => bite === null)) {
+    delete next.outline;
+  }
+  return next;
 }
 
 /**
@@ -192,8 +210,484 @@ export function changeObjectType(object: SceneObject, type: ObjectType): SceneOb
   } else {
     delete next.roof;
     delete next.extends_yard;
+    delete next.outline;
+    delete next.open;
   }
   return next;
+}
+
+/** One box corner. 0 is the front left, then counter-clockwise. */
+export type BoxCorner = 0 | 1 | 2 | 3;
+
+/** Distances of one rectangular bite, in yard units. */
+export interface CornerBite {
+  /** Distance back from the box corner along the previous wall. */
+  along: number;
+  /** Distance from the box corner along the next wall. */
+  depth: number;
+}
+
+/** The four box corners, each bitten or square. */
+export type CornerCuts = readonly [CornerBite | null, CornerBite | null, CornerBite | null, CornerBite | null];
+
+/**
+ * Read at most one rectangular bite on each box corner.
+ *
+ * Corner 0 is the front left. `along` runs back along the previous wall
+ * and `depth` runs along the next wall. A missing outline is four square
+ * corners. A plan that is not the rectangle plus those bites returns null,
+ * so the editor leaves it alone.
+ *
+ * @param width - Local width, `size.x`.
+ * @param depth - Local depth, `size.z`.
+ * @param outline - Stored corners. Omitted means the rectangle.
+ * @returns The four bites, or null when the outline is another shape.
+ */
+export function readCornerCuts(width: number, depth: number, outline: readonly PlanCorner[] | undefined): CornerCuts | null {
+  if (outline === undefined || isStoredRectangle(outline, width, depth)) {
+    return [null, null, null, null];
+  }
+  if (!isOrthogonalPlan(outline, width, depth)) {
+    return null;
+  }
+  const cuts: (CornerBite | null)[] = [null, null, null, null];
+  let index = 0;
+  for (const corner of [0, 1, 2, 3] as const) {
+    const frame = cornerFrame(corner, width, depth);
+    const point = outline[index];
+    if (point !== undefined && point.x === frame.x && point.z === frame.z) {
+      index += 1;
+      continue;
+    }
+    const start = outline[index];
+    const middle = outline[index + 1];
+    const end = outline[index + 2];
+    if (start === undefined || middle === undefined || end === undefined) {
+      return null;
+    }
+    const bite = biteOf(frame, start, middle, end);
+    if (bite === null) {
+      return null;
+    }
+    cuts[corner] = bite;
+    index += 3;
+  }
+  if (index !== outline.length) {
+    return null;
+  }
+  return [cuts[0] ?? null, cuts[1] ?? null, cuts[2] ?? null, cuts[3] ?? null];
+}
+
+/**
+ * Cut one square box corner.
+ *
+ * The bite is two yards on each wall, or one less than the free wall when
+ * that wall is shorter. A corner that already has a bite is left as it is.
+ * A plan this editor does not understand is left as it is.
+ *
+ * @param object - Building being edited.
+ * @param corner - Box corner, 0 front left through 3 back left.
+ * @returns The building with that one bite, or the same building.
+ */
+export function cutCorner(object: SceneObject, corner: number): SceneObject {
+  if (object.type !== "building" || !isBoxCorner(corner)) {
+    return object;
+  }
+  const cuts = readCornerCuts(object.size.x, object.size.z, object.outline);
+  if (cuts === null || cuts[corner] !== null) {
+    return object;
+  }
+  const alongMax = roomFor(cuts, corner, "along", object.size.x, object.size.z);
+  const depthMax = roomFor(cuts, corner, "depth", object.size.x, object.size.z);
+  if (alongMax < 1 || depthMax < 1) {
+    return object;
+  }
+  const next: (CornerBite | null)[] = [...cuts];
+  next[corner] = { along: Math.min(2, alongMax), depth: Math.min(2, depthMax) };
+  return applyCuts(object, next);
+}
+
+/**
+ * Change the two walls of one existing bite.
+ *
+ * Each side snaps and stays at least 1, and it stops one yard short of the
+ * bite on the neighbouring corner. Both sides at 0 or below restore the
+ * corner. One side at 0 clamps that side to 1. A corner with no bite is
+ * left as it is.
+ *
+ * @param object - Building being edited.
+ * @param corner - Box corner, 0 front left through 3 back left.
+ * @param along - Requested distance back along the previous wall.
+ * @param depth - Requested distance along the next wall.
+ * @returns The building with that bite resized, or the same building.
+ */
+export function setCornerCut(object: SceneObject, corner: number, along: number, depth: number): SceneObject {
+  if (object.type !== "building" || !isBoxCorner(corner) || !Number.isFinite(along) || !Number.isFinite(depth)) {
+    return object;
+  }
+  const cuts = readCornerCuts(object.size.x, object.size.z, object.outline);
+  const current = cuts?.[corner];
+  if (cuts === null || current === null || current === undefined) {
+    return object;
+  }
+  const alongSnapped = snapComponent(along);
+  const depthSnapped = snapComponent(depth);
+  if (alongSnapped <= 0 && depthSnapped <= 0) {
+    return clearCornerCut(object, corner);
+  }
+  const alongMax = roomFor(cuts, corner, "along", object.size.x, object.size.z);
+  const depthMax = roomFor(cuts, corner, "depth", object.size.x, object.size.z);
+  if (alongMax < 1 || depthMax < 1) {
+    return object;
+  }
+  const nextAlong = Math.min(alongMax, Math.max(1, alongSnapped));
+  const nextDepth = Math.min(depthMax, Math.max(1, depthSnapped));
+  if (current.along === nextAlong && current.depth === nextDepth) {
+    return object;
+  }
+  const next: (CornerBite | null)[] = [...cuts];
+  next[corner] = { along: nextAlong, depth: nextDepth };
+  return applyCuts(object, next);
+}
+
+/**
+ * Put one box corner back.
+ *
+ * Restoring the last bite omits the outline.
+ *
+ * @param object - Building being edited.
+ * @param corner - Box corner, 0 front left through 3 back left.
+ * @returns The building with that bite removed, or the same building.
+ */
+export function clearCornerCut(object: SceneObject, corner: number): SceneObject {
+  if (object.type !== "building" || !isBoxCorner(corner)) {
+    return object;
+  }
+  const cuts = readCornerCuts(object.size.x, object.size.z, object.outline);
+  if (cuts === null || cuts[corner] === null) {
+    return object;
+  }
+  const next: (CornerBite | null)[] = [...cuts];
+  next[corner] = null;
+  return applyCuts(object, next);
+}
+
+/**
+ * Open or close one edge.
+ *
+ * An empty list omits the field, which stores every edge as a wall.
+ *
+ * @param object - Building being edited.
+ * @param index - Edge index, in outline order. Edge 0 is the front.
+ * @param open - True leaves the edge without a wall.
+ * @returns The building with that edge updated. An unknown index is ignored.
+ */
+export function setEdgeOpen(object: SceneObject, index: number, open: boolean): SceneObject {
+  const count = outlineCorners(object.size.x, object.size.z, object.outline).length;
+  if (!Number.isInteger(index) || index < 0 || index >= count) {
+    return object;
+  }
+  const current = new Set(object.open ?? []);
+  if (open) {
+    current.add(index);
+  } else {
+    current.delete(index);
+  }
+  const next: SceneObject = { ...object };
+  const list = [...current].sort((left, right) => left - right);
+  if (list.length === 0) {
+    delete next.open;
+  } else {
+    next.open = list;
+  }
+  return next;
+}
+
+/**
+ * Scale one local corner with a ground edge.
+ *
+ * A corner on the old far side stays on the new far side. Any other
+ * corner scales and snaps.
+ *
+ * @param corner - Local corner before the resize.
+ * @param axis - The ground edge being changed.
+ * @param oldMax - The previous length of that edge.
+ * @param newMax - The new length of that edge.
+ * @returns The corner in the new box.
+ */
+function scaleCorner(corner: PlanCorner, axis: "x" | "z", oldMax: number, newMax: number): PlanCorner {
+  if (axis === "x") {
+    return { x: corner.x === oldMax ? newMax : snapComponent((corner.x * newMax) / oldMax), z: corner.z };
+  }
+  return { x: corner.x, z: corner.z === oldMax ? newMax : snapComponent((corner.z * newMax) / oldMax) };
+}
+
+/**
+ * Store an outline, shifting the block so the box still starts at the origin.
+ *
+ * The world position of every corner stays put. A rectangle omits the
+ * outline. A plan the layout would reject leaves the block unchanged.
+ *
+ * @param object - Building being edited.
+ * @param corners - New local corners, possibly with a minimum other than zero.
+ * @param open - Edge indexes that stay open, already remapped.
+ * @returns The building with that plan, or the original building.
+ */
+function placeOutline(object: SceneObject, corners: PlanCorner[], open: number[]): SceneObject {
+  let minX = corners[0]?.x ?? 0;
+  let minZ = corners[0]?.z ?? 0;
+  let maxX = minX;
+  let maxZ = minZ;
+  for (const corner of corners) {
+    minX = Math.min(minX, corner.x);
+    minZ = Math.min(minZ, corner.z);
+    maxX = Math.max(maxX, corner.x);
+    maxZ = Math.max(maxZ, corner.z);
+  }
+  const shifted = corners.map((corner) => ({ x: corner.x - minX, z: corner.z - minZ }));
+  const width = maxX - minX;
+  const depth = maxZ - minZ;
+  if (!isOrthogonalPlan(shifted, width, depth)) {
+    return object;
+  }
+  const anchor = worldOfLocal(
+    [object.position.x, object.position.y, object.position.z],
+    [object.size.x, object.size.y, object.size.z],
+    object.facing,
+    minX,
+    minZ,
+  );
+  const origin = worldOfLocal([0, object.position.y, 0], [width, object.size.y, depth], object.facing, 0, 0);
+  const next: SceneObject = {
+    ...object,
+    position: {
+      x: snapComponent(anchor.x - origin.x),
+      y: object.position.y,
+      z: snapComponent(anchor.z - origin.z),
+    },
+    size: { ...object.size, x: width, z: depth },
+  };
+  if (isStoredRectangle(shifted, width, depth)) {
+    delete next.outline;
+  } else {
+    next.outline = shifted;
+  }
+  if (open.length === 0) {
+    delete next.open;
+  } else {
+    next.open = open;
+  }
+  return next;
+}
+
+/**
+ * Keep an opening only when both of its corners are still one edge.
+ *
+ * @param before - Outline before the cut.
+ * @param after - Outline after the cut.
+ * @param open - Edge indexes that were open.
+ * @returns The indexes that still name the same edge.
+ */
+function remapOpen(before: readonly PlanCorner[], after: readonly PlanCorner[], open: readonly number[]): number[] {
+  const kept: number[] = [];
+  for (const index of open) {
+    const start = before[index];
+    const end = before[(index + 1) % before.length];
+    if (start === undefined || end === undefined) {
+      continue;
+    }
+    const found = after.findIndex((corner, edge) => {
+      const next = after[(edge + 1) % after.length];
+      if (next === undefined) {
+        return false;
+      }
+      const forward = corner.x === start.x && corner.z === start.z && next.x === end.x && next.z === end.z;
+      const backward = corner.x === end.x && corner.z === end.z && next.x === start.x && next.z === start.z;
+      return forward || backward;
+    });
+    if (found >= 0) {
+      kept.push(found);
+    }
+  }
+  return kept;
+}
+
+/**
+ * Whether a corner index is one of the four box corners.
+ *
+ * @param corner - Index from the editor.
+ * @returns True for 0, 1, 2, or 3.
+ */
+function isBoxCorner(corner: number): corner is BoxCorner {
+  return corner === 0 || corner === 1 || corner === 2 || corner === 3;
+}
+
+/** Local frame of one box corner. `prev` is the previous wall, `next` the following wall. */
+interface CornerFrame {
+  x: number;
+  z: number;
+  prevX: number;
+  prevZ: number;
+  nextX: number;
+  nextZ: number;
+  prevLen: number;
+  nextLen: number;
+}
+
+/**
+ * Directions of the two walls that meet at one box corner.
+ *
+ * Facing 0, corner 2 is `(width, depth)`. Its previous wall steps toward -Z
+ * and its next wall steps toward -X. Corner 2 with along 2 and depth 3 on an
+ * 8 by 6 box is the points `(8, 4)`, `(5, 4)`, `(5, 6)`.
+ *
+ * @param corner - Box corner.
+ * @param width - Local width.
+ * @param depth - Local depth.
+ * @returns The corner and the two unit steps.
+ */
+function cornerFrame(corner: BoxCorner, width: number, depth: number): CornerFrame {
+  if (corner === 0) {
+    return { x: 0, z: 0, prevX: 0, prevZ: 1, nextX: 1, nextZ: 0, prevLen: depth, nextLen: width };
+  }
+  if (corner === 1) {
+    return { x: width, z: 0, prevX: -1, prevZ: 0, nextX: 0, nextZ: 1, prevLen: width, nextLen: depth };
+  }
+  if (corner === 2) {
+    return { x: width, z: depth, prevX: 0, prevZ: -1, nextX: -1, nextZ: 0, prevLen: depth, nextLen: width };
+  }
+  return { x: 0, z: depth, prevX: 1, prevZ: 0, nextX: 0, nextZ: -1, prevLen: width, nextLen: depth };
+}
+
+/**
+ * How far one bite may run before it meets the neighbouring bite.
+ *
+ * The shared wall keeps at least one yard. `along` shares its wall with the
+ * previous corner's `depth`. `depth` shares its wall with the next corner's
+ * `along`.
+ *
+ * @param cuts - Bites already on the box.
+ * @param corner - Corner being sized.
+ * @param side - Which arm of the bite.
+ * @param width - Local width.
+ * @param depth - Local depth.
+ * @returns The longest integer that still leaves a yard of wall.
+ */
+function roomFor(
+  cuts: readonly (CornerBite | null)[],
+  corner: BoxCorner,
+  side: "along" | "depth",
+  width: number,
+  depth: number,
+): number {
+  const frame = cornerFrame(corner, width, depth);
+  const edge = side === "along" ? frame.prevLen : frame.nextLen;
+  const taken = side === "along" ? (cuts[(corner + 3) % 4]?.depth ?? 0) : (cuts[(corner + 1) % 4]?.along ?? 0);
+  return edge - taken - 1;
+}
+
+/**
+ * Read a bite when three corners replace one box corner.
+ *
+ * @param frame - The box corner and its two walls.
+ * @param start - Point back along the previous wall.
+ * @param middle - Inner corner of the bite.
+ * @param end - Point along the next wall.
+ * @returns The two distances, or null when the triple is not that bite.
+ */
+function biteOf(frame: CornerFrame, start: PlanCorner, middle: PlanCorner, end: PlanCorner): CornerBite | null {
+  const along = axisDistance(frame.x, frame.z, frame.prevX, frame.prevZ, start);
+  const depth = axisDistance(frame.x, frame.z, frame.nextX, frame.nextZ, end);
+  if (along === null || depth === null || along < 1 || depth < 1 || along >= frame.prevLen || depth >= frame.nextLen) {
+    return null;
+  }
+  const middleX = frame.x + frame.prevX * along + frame.nextX * depth;
+  const middleZ = frame.z + frame.prevZ * along + frame.nextZ * depth;
+  if (middle.x !== middleX || middle.z !== middleZ) {
+    return null;
+  }
+  return { along, depth };
+}
+
+/**
+ * Integer steps from a corner along one unit axis.
+ *
+ * @param originX - Corner X.
+ * @param originZ - Corner Z.
+ * @param unitX - Unit step in X, -1, 0, or 1.
+ * @param unitZ - Unit step in Z, -1, 0, or 1.
+ * @param point - Candidate point.
+ * @returns The step count, or null when the point leaves that axis.
+ */
+function axisDistance(originX: number, originZ: number, unitX: number, unitZ: number, point: PlanCorner): number | null {
+  const dx = point.x - originX;
+  const dz = point.z - originZ;
+  if (unitX === 0 && dx !== 0) {
+    return null;
+  }
+  if (unitZ === 0 && dz !== 0) {
+    return null;
+  }
+  const distance = unitX === 0 ? dz * unitZ : dx * unitX;
+  if (!Number.isInteger(distance)) {
+    return null;
+  }
+  return distance;
+}
+
+/**
+ * Build the outline of a rectangle plus the bites that are present.
+ *
+ * @param width - Local width.
+ * @param depth - Local depth.
+ * @param cuts - One bite or null for each box corner.
+ * @returns Corners in counter-clockwise order, starting at the front left.
+ */
+function outlineFromCuts(width: number, depth: number, cuts: readonly (CornerBite | null)[]): PlanCorner[] {
+  const corners: PlanCorner[] = [];
+  for (const corner of [0, 1, 2, 3] as const) {
+    const frame = cornerFrame(corner, width, depth);
+    const bite = cuts[corner];
+    if (bite === null || bite === undefined) {
+      corners.push({ x: frame.x, z: frame.z });
+      continue;
+    }
+    const start = { x: frame.x + frame.prevX * bite.along, z: frame.z + frame.prevZ * bite.along };
+    const end = { x: frame.x + frame.nextX * bite.depth, z: frame.z + frame.nextZ * bite.depth };
+    corners.push(start, { x: start.x + end.x - frame.x, z: start.z + end.z - frame.z }, end);
+  }
+  return corners;
+}
+
+/**
+ * Write four bites back onto a building and keep openings that still match.
+ *
+ * @param object - Building being edited.
+ * @param cuts - The bites to store.
+ * @returns The building with that outline.
+ */
+function applyCuts(object: SceneObject, cuts: readonly (CornerBite | null)[]): SceneObject {
+  const before = outlineCorners(object.size.x, object.size.z, object.outline);
+  const after = outlineFromCuts(object.size.x, object.size.z, cuts);
+  return placeOutline(object, after, remapOpen(before, after, object.open ?? []));
+}
+
+/**
+ * Whether stored corners are exactly the rectangle of this size.
+ *
+ * @param corners - Local corners.
+ * @param width - Local width.
+ * @param depth - Local depth.
+ * @returns True when the list is the four box corners in order.
+ */
+function isStoredRectangle(corners: readonly PlanCorner[], width: number, depth: number): boolean {
+  const rectangle = [
+    { x: 0, z: 0 },
+    { x: width, z: 0 },
+    { x: width, z: depth },
+    { x: 0, z: depth },
+  ];
+  return corners.length === rectangle.length && corners.every((corner, index) => corner.x === rectangle[index]?.x && corner.z === rectangle[index]?.z);
 }
 
 /**
