@@ -11,7 +11,9 @@ describe("YardTools", () => {
         editing={false}
         schedulesOpen
         north={0}
+        zoomedIn={false}
         onEdit={() => undefined}
+        onToggleZoom={() => undefined}
         onToggleSchedules={() => undefined}
         onRotateNorth={() => undefined}
       />,
@@ -29,7 +31,9 @@ describe("YardTools", () => {
         editing={false}
         schedulesOpen={false}
         north={90}
+        zoomedIn={false}
         onEdit={() => undefined}
+        onToggleZoom={() => undefined}
         onToggleSchedules={() => undefined}
         onRotateNorth={() => undefined}
       />,
@@ -44,7 +48,9 @@ describe("YardTools", () => {
         editing
         schedulesOpen={false}
         north={0}
+        zoomedIn={false}
         onEdit={() => undefined}
+        onToggleZoom={() => undefined}
         onToggleSchedules={() => undefined}
         onRotateNorth={() => undefined}
       />,
@@ -62,7 +68,9 @@ describe("YardTools", () => {
         editing={false}
         schedulesOpen={false}
         north={0}
+        zoomedIn={false}
         onEdit={() => undefined}
+        onToggleZoom={() => undefined}
         onToggleSchedules={() => undefined}
         onRotateNorth={() => undefined}
       />,
@@ -81,7 +89,9 @@ describe("YardTools", () => {
           editing={false}
           schedulesOpen
           north={0}
+          zoomedIn={false}
           onEdit={() => undefined}
+          onToggleZoom={() => undefined}
           onToggleSchedules={() => undefined}
           onRotateNorth={() => undefined}
         />,
@@ -99,11 +109,77 @@ describe("YardTools", () => {
         schedulesOpen={false}
         north={0}
         notice="Log in to set north."
+        zoomedIn={false}
         onEdit={() => undefined}
+        onToggleZoom={() => undefined}
         onToggleSchedules={() => undefined}
         onRotateNorth={() => undefined}
       />,
     );
     expect(html).toContain("Log in to set north.");
+  });
+
+  it("puts the close-up toggle left of the schedule clock on an object page", () => {
+    const html = renderToStaticMarkup(
+      <YardTools
+        page="zone"
+        canEdit={false}
+        editing={false}
+        schedulesOpen={false}
+        zoomedIn
+        north={0}
+        onEdit={() => undefined}
+        onToggleZoom={() => undefined}
+        onToggleSchedules={() => undefined}
+        onRotateNorth={() => undefined}
+      />,
+    );
+    const closeUp = html.indexOf('aria-label="Close-up"');
+    const schedules = html.indexOf('aria-label="Schedules"');
+    expect(closeUp).toBeGreaterThanOrEqual(0);
+    expect(closeUp).toBeLessThan(schedules);
+    expect(html.slice(closeUp, schedules)).toContain('aria-pressed="true"');
+    expect(html.slice(schedules)).toContain('aria-pressed="false"');
+  });
+
+  it("shows only the close-up toggle on the controller page", () => {
+    const html = renderToStaticMarkup(
+      <YardTools
+        page="controller"
+        canEdit
+        editing={false}
+        schedulesOpen
+        zoomedIn={false}
+        north={0}
+        onEdit={() => undefined}
+        onToggleZoom={() => undefined}
+        onToggleSchedules={() => undefined}
+        onRotateNorth={() => undefined}
+      />,
+    );
+    expect(html).toContain('aria-label="Close-up"');
+    expect(html).toContain('aria-pressed="false"');
+    expect(html).not.toContain('aria-label="Schedules"');
+    expect(html).not.toContain("Edit yard");
+  });
+
+  it("hides the close-up toggle away from the object pages", () => {
+    for (const page of ["yard", "hardware", "schedules", "settings"]) {
+      const html = renderToStaticMarkup(
+        <YardTools
+          page={page}
+          canEdit
+          editing={false}
+          schedulesOpen={false}
+          zoomedIn
+          north={0}
+          onEdit={() => undefined}
+          onToggleZoom={() => undefined}
+          onToggleSchedules={() => undefined}
+          onRotateNorth={() => undefined}
+        />,
+      );
+      expect(html).not.toContain('aria-label="Close-up"');
+    }
   });
 });

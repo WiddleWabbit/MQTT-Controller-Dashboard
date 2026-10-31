@@ -92,7 +92,10 @@ describe("SchedulesPage", () => {
     expect(html).toContain('aria-label="Duration"');
     expect(html).toContain(">Save<");
     expect(html).toContain(">Delete<");
-    expect(html).toContain('aria-label="New run"');
+    expect(html).toContain('class="add-btn" aria-label="New run"');
+    expect(html).toContain('viewBox="0 0 16 16"');
+    expect(html).toContain('d="M8 3.2v9.6M3.2 8h9.6"');
+    expect(html).not.toContain('class="plus"');
     expect(html).not.toContain(">New run<");
     expect(html).toContain('aria-label="Colour"');
     expect(html).toContain('aria-label="royal"');

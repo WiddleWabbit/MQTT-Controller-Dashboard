@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  cameraFocusId,
   scheduleListVisible,
   scheduleSummaryVisible,
   scheduleToggleVisible,
   widePage,
   yardScheduleFocus,
+  zoomToggleVisible,
 } from "./sheets";
 
 describe("widePage", () => {
@@ -64,6 +66,38 @@ describe("scheduleSummaryVisible", () => {
     expect(scheduleSummaryVisible("controller", true)).toBe(false);
     expect(scheduleSummaryVisible("hardware", true)).toBe(false);
     expect(scheduleSummaryVisible("schedules", true)).toBe(false);
+  });
+});
+
+describe("zoomToggleVisible", () => {
+  it("shows the close-up button only on the object pages", () => {
+    for (const page of ["tank", "zone", "pump", "controller"]) {
+      expect(zoomToggleVisible(page)).toBe(true);
+    }
+    for (const page of ["yard", "hardware", "schedules", "settings"]) {
+      expect(zoomToggleVisible(page)).toBe(false);
+    }
+  });
+});
+
+describe("cameraFocusId", () => {
+  it("frames the block while an object page is zoomed in", () => {
+    expect(cameraFocusId("tank", "rain", true, false)).toBe("rain");
+    expect(cameraFocusId("controller", "board", true, false)).toBe("board");
+  });
+
+  it("stays on the overview when that page is zoomed out or the yard is being edited", () => {
+    expect(cameraFocusId("tank", "rain", false, false)).toBeNull();
+    expect(cameraFocusId("zone", "lawn", false, false)).toBeNull();
+    expect(cameraFocusId("pump", "main", false, false)).toBeNull();
+    expect(cameraFocusId("controller", "board", false, false)).toBeNull();
+    expect(cameraFocusId("tank", "rain", true, true)).toBeNull();
+  });
+
+  it("leaves other pages on whatever block they already frame", () => {
+    expect(cameraFocusId("yard", null, false, false)).toBeNull();
+    expect(cameraFocusId("hardware", "rain", false, false)).toBe("rain");
+    expect(cameraFocusId("settings", null, false, false)).toBeNull();
   });
 });
 

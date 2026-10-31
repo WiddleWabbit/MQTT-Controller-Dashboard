@@ -3,7 +3,15 @@ import { Editor, EditorFrame } from "./editor/Editor";
 import { createObject, dropSourceTank, hardwareChoices, nextPlacement } from "./editor/edit";
 import { applySnapshot } from "./live/applySnapshot";
 import { deleteBlockedNotice, deleteControllerOutcome, linkedNames } from "./live/controllers";
-import { browserStore, loadScheduleBar, loadYardStyle, saveScheduleBar, saveYardStyle } from "./preferences";
+import {
+  browserStore,
+  loadPageZoom,
+  loadScheduleBar,
+  loadYardStyle,
+  savePageZoom,
+  saveScheduleBar,
+  saveYardStyle,
+} from "./preferences";
 import type { CommandSender } from "./StatusPage";
 import { StatusPage } from "./StatusPage";
 import { slotLogPath, useMqttLog } from "./live/mqttLog";
@@ -14,7 +22,7 @@ import { SettingsPage } from "./settings/SettingsPage";
 import type { SiteRequest } from "./settings/site";
 import { MenuRail } from "./shell/MenuRail";
 import { ScheduleBar } from "./shell/ScheduleBar";
-import { scheduleSummaryVisible, widePage, yardScheduleFocus } from "./shell/sheets";
+import { cameraFocusId, scheduleSummaryVisible, widePage, yardScheduleFocus } from "./shell/sheets";
 import { YardTools } from "./shell/YardTools";
 import { fieldBackground, type YardStyle } from "./yard/appearance";
 import { LIVE_WEATHER } from "./yard/daylight";
@@ -55,6 +63,7 @@ export function App() {
   const [schedulesLoaded, setSchedulesLoaded] = useState(false);
   const [style, setStyle] = useState<YardStyle>(() => loadYardStyle(browserStore()));
   const [schedulesOpen, setSchedulesOpen] = useState(() => loadScheduleBar(browserStore()));
+  const [pageZoom, setPageZoom] = useState(() => loadPageZoom(browserStore()));
   const [posedField, setPosedField] = useState<string | null>(null);
   const [openLog, setOpenLog] = useState<{ prefix: string; slot: number } | null>(null);
   const slotLog = useMqttLog(openLog === null ? null : slotLogPath(openLog.prefix, openLog.slot));
@@ -546,6 +555,18 @@ export function App() {
     });
   };
 
+  const zoomedIn = isWalkType(page) ? pageZoom[page] : true;
+  const toggleZoom = () => {
+    if (!isWalkType(page)) {
+      return;
+    }
+    setPageZoom((current) => {
+      const next = { ...current, [page]: !current[page] };
+      savePageZoom(browserStore(), next);
+      return next;
+    });
+  };
+
   const closeSlotLog = () => {
     setOpenLog(null);
   };
@@ -573,7 +594,7 @@ export function App() {
           sun={sun}
           style={style}
           onField={setPosedField}
-          focusId={canEdit && editing ? null : focusId}
+          focusId={cameraFocusId(page, focusId, zoomedIn, canEdit && editing)}
           selectedId={selectedId}
           onSelect={(id) => {
             setSelectedId(id);
@@ -658,11 +679,13 @@ export function App() {
         canEdit={canEdit}
         editing={editing}
         schedulesOpen={schedulesOpen}
+        zoomedIn={zoomedIn}
         north={shownLayout?.north ?? layout?.north ?? 0}
         notice={
           editing || page === "hardware" || page === "schedules" || page === "settings" ? "" : notice
         }
         onRotateNorth={turnNorth}
+        onToggleZoom={toggleZoom}
         onEdit={() => {
           if (layout === null) {
             return;

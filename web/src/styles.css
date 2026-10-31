@@ -521,14 +521,14 @@ li > .warn {
   letter-spacing: -0.03em;
 }
 
-.hardware .add-btn,
+.add-btn,
 .hardware .log-btn {
   display: grid;
   place-items: center;
   padding: 0;
 }
 
-.hardware .add-btn {
+.add-btn {
   width: 36px;
   height: 36px;
   border-radius: 10px;
@@ -894,18 +894,6 @@ li > .warn {
   flex-direction: column;
   gap: 12px;
   padding-bottom: 8px;
-}
-
-.plus {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border-radius: 12px;
-  background: var(--ink);
-  color: #fff;
-  border-color: var(--ink);
 }
 
 .week-scroll {

@@ -89,3 +89,42 @@ export function yardScheduleFocus(
   }
   return summaryFocusId;
 }
+
+/**
+ * Whether the top-right close-up button is mounted.
+ *
+ * Tanks, zones, pumps, and controllers can leave the camera on the
+ * overview. The yard is already that view. Hardware, Schedules, and
+ * Settings do not frame one block.
+ *
+ * @param page - The open page id.
+ * @returns True on a tank, zone, pump, or controller page.
+ */
+export function zoomToggleVisible(page: string): boolean {
+  return page === "tank" || page === "zone" || page === "pump" || page === "controller";
+}
+
+/**
+ * Block the yard camera flies to.
+ *
+ * Edit mode stays on the overview. A tank, zone, pump, or controller page
+ * whose close-up is off also stays on the overview. Every other page
+ * passes the focused block through.
+ *
+ * @param page - The open page id.
+ * @param focusId - Block the card is showing. Null is the overview.
+ * @param zoomedIn - Remembered close-up for an object page. Ignored elsewhere.
+ * @param editing - True while Edit yard is open.
+ * @returns The block to frame, or null for the yard overview.
+ */
+export function cameraFocusId(
+  page: string,
+  focusId: string | null,
+  zoomedIn: boolean,
+  editing: boolean,
+): string | null {
+  if (editing || (zoomToggleVisible(page) && !zoomedIn)) {
+    return null;
+  }
+  return focusId;
+}

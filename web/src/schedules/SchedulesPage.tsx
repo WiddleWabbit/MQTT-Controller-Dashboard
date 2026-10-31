@@ -182,7 +182,7 @@ export function SchedulesPage(props: {
           ) : null}
         </div>
         {props.authenticated ? (
-          <button type="button" className="plus" aria-label="New run" onClick={startNew}>
+          <button type="button" className="add-btn" aria-label="New run" onClick={startNew}>
             <PlusIcon />
           </button>
         ) : null}
@@ -525,8 +525,8 @@ function ScheduleForm(props: {
  */
 function PlusIcon() {
   return (
-    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-      <path d="M9 3.5v11M3.5 9h11" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M8 3.2v9.6M3.2 8h9.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
     </svg>
   );
 }
