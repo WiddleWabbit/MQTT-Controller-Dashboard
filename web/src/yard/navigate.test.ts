@@ -6,6 +6,7 @@ import {
   MIN_CAMERA_ELEVATION,
   applyNudge,
   emptyNudge,
+  framedBlock,
   navigationAllowed,
   orbitByPixels,
   panByPixels,
@@ -102,6 +103,16 @@ describe("yawed screen axes", () => {
     expect(axes.up[0]).toBeCloseTo(up.x);
     expect(axes.up[1]).toBeCloseTo(up.y);
     expect(axes.up[2]).toBeCloseTo(up.z);
+  });
+});
+
+describe("framedBlock", () => {
+  it("keeps the camera on the overview while a page is zoomed out", () => {
+    expect(framedBlock("tank-1", true)).toBe("tank-1");
+    expect(framedBlock("tank-1", false)).toBeNull();
+    expect(framedBlock(null, false)).toBeNull();
+    expect(navigationAllowed(false, framedBlock("tank-1", false))).toBe(true);
+    expect(navigationAllowed(false, framedBlock("tank-1", true))).toBe(false);
   });
 });
 

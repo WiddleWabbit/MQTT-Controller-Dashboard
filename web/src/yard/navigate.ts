@@ -32,9 +32,27 @@ export function emptyNudge(): ViewNudge {
 }
 
 /**
+ * Block the camera flies to.
+ *
+ * A zoomed-out object page still draws that block. This only decides the
+ * pose. Null is the home overview, so pan and orbit stay available.
+ *
+ * @param focusId - Block the page is showing. Null is the yard.
+ * @param closeUp - False keeps the camera on the overview.
+ * @returns The block to frame, or null for the home pose.
+ */
+export function framedBlock(focusId: string | null, closeUp: boolean): string | null {
+  if (!closeUp) {
+    return null;
+  }
+  return focusId;
+}
+
+/**
  * Whether the overview can be panned and orbited.
  *
- * A front-face page and edit mode keep the camera they already have.
+ * A close-up and edit mode keep the camera they already have. A zoomed-out
+ * object page passes a null framed block, so the overview controls stay on.
  *
  * @param editing - True while Edit yard is open.
  * @param focusId - Block the camera is flying to. Null is the overview.

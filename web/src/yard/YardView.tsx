@@ -9,7 +9,7 @@ import { activeObjectIds } from "./activity";
 import { fieldBackground, type YardStyle } from "./appearance";
 import { LIVE_WEATHER } from "./daylight";
 import { drawYardLinks, type LinkSchedule } from "./links";
-import { applyNudge, emptyNudge, navigationAllowed, orbitByPixels, panByPixels } from "./navigate";
+import { applyNudge, emptyNudge, framedBlock, navigationAllowed, orbitByPixels, panByPixels } from "./navigate";
 import { blocksFromLayout, focusPose, highlightedObjectIds, homePose, lerpPose, shiftAside } from "./poses";
 import { footprintsOf } from "./route";
 import { applyPose, buildYard, pulseLinks, pulsePumps } from "./scene";
@@ -38,10 +38,14 @@ export interface TankLevelView {
  *   running, or stopping.
  * @param props.levels - Tank fills already computed by the server.
  * @param props.editing - When true, a pointer drag moves the grabbed block on the ground.
- * @param props.focusId - Block the camera flies to. The close-up keeps the home
- *   diagonal, framed on that block plus a margin of ground, then shifts into
- *   the open part of the page. Null is the home pose. On that overview, the
- *   middle button pans and the right button orbits.
+ * @param props.focusId - Block the page is showing. It stays solid, and a tank
+ *   is drawn open with its water. The other blocks fade. Its lines are drawn.
+ *   Null is a solid closed yard. The close-up flies the camera to this block
+ *   on the home diagonal, framed with a margin of ground, then shifted into
+ *   the open part of the page.
+ * @param props.closeUp - False keeps the camera on the home pose while the
+ *   focused block is still drawn. Omitted frames the block. On that overview,
+ *   the middle button pans and the right button orbits.
  * @param props.selectedId - Selection owned by the page. Omit it to keep selection local.
  * @param props.onSelect - Called when a block or the ground is clicked.
  * @param props.onMoveObject - Called with the snapped minimum corner while the move handle is dragged.
@@ -67,6 +71,8 @@ export function YardView(props: {
   /** Called with the sky CSS when the sun's place on screen changes. */
   onField?: (field: string) => void;
   focusId?: string | null;
+  /** False leaves the camera on the yard overview. Omitted frames `focusId`. */
+  closeUp?: boolean;
   selectedId?: string | null;
   onSelect?: (id: string | null) => void;
   onMoveObject?: (id: string, position: GridPoint) => void;
@@ -189,7 +195,7 @@ export function YardView(props: {
           return lockedPose.current;
         }
         lockedPose.current = null;
-        const focus = current.focusId ?? null;
+        const focus = framedBlock(current.focusId ?? null, current.closeUp !== false);
         if (focus !== null) {
           nudge = emptyNudge();
           if (cameraDrag !== null) {
@@ -316,7 +322,8 @@ export function YardView(props: {
             return;
           }
           const current = model.current;
-          if (!navigationAllowed(current.editing === true, current.focusId ?? null)) {
+          const framed = framedBlock(current.focusId ?? null, current.closeUp !== false);
+          if (!navigationAllowed(current.editing === true, framed)) {
             return;
           }
           cameraDrag = event.button === 1 ? "pan" : "orbit";

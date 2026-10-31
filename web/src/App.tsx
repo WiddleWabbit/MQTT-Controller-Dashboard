@@ -22,7 +22,7 @@ import { SettingsPage } from "./settings/SettingsPage";
 import type { SiteRequest } from "./settings/site";
 import { MenuRail } from "./shell/MenuRail";
 import { ScheduleBar } from "./shell/ScheduleBar";
-import { cameraFocusId, scheduleSummaryVisible, widePage, yardScheduleFocus } from "./shell/sheets";
+import { cameraCloseUp, scheduleSummaryVisible, widePage, yardScheduleFocus } from "./shell/sheets";
 import { YardTools } from "./shell/YardTools";
 import { fieldBackground, type YardStyle } from "./yard/appearance";
 import { LIVE_WEATHER } from "./yard/daylight";
@@ -594,7 +594,8 @@ export function App() {
           sun={sun}
           style={style}
           onField={setPosedField}
-          focusId={cameraFocusId(page, focusId, zoomedIn, canEdit && editing)}
+          focusId={canEdit && editing ? null : focusId}
+          closeUp={cameraCloseUp(page, zoomedIn)}
           selectedId={selectedId}
           onSelect={(id) => {
             setSelectedId(id);

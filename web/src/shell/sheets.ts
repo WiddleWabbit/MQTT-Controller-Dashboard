@@ -105,11 +105,27 @@ export function zoomToggleVisible(page: string): boolean {
 }
 
 /**
+ * Whether the camera frames the block on the card.
+ *
+ * A zoomed-out tank, zone, pump, or controller page keeps the yard
+ * overview. The card's block is still drawn: its lines, its open tank,
+ * and the fade stay. Every other page frames whatever block it has.
+ *
+ * @param page - The open page id.
+ * @param zoomedIn - Remembered close-up for an object page. Ignored elsewhere.
+ * @returns False only on a zoomed-out object page.
+ */
+export function cameraCloseUp(page: string, zoomedIn: boolean): boolean {
+  return !(zoomToggleVisible(page) && !zoomedIn);
+}
+
+/**
  * Block the yard camera flies to.
  *
  * Edit mode stays on the overview. A tank, zone, pump, or controller page
  * whose close-up is off also stays on the overview. Every other page
- * passes the focused block through.
+ * passes the focused block through. The drawing uses the card's block
+ * either way.
  *
  * @param page - The open page id.
  * @param focusId - Block the card is showing. Null is the overview.
@@ -123,7 +139,7 @@ export function cameraFocusId(
   zoomedIn: boolean,
   editing: boolean,
 ): string | null {
-  if (editing || (zoomToggleVisible(page) && !zoomedIn)) {
+  if (editing || !cameraCloseUp(page, zoomedIn)) {
     return null;
   }
   return focusId;

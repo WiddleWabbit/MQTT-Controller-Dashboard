@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  cameraCloseUp,
   cameraFocusId,
   scheduleListVisible,
   scheduleSummaryVisible,
@@ -77,6 +78,18 @@ describe("zoomToggleVisible", () => {
     for (const page of ["yard", "hardware", "schedules", "settings"]) {
       expect(zoomToggleVisible(page)).toBe(false);
     }
+  });
+});
+
+describe("cameraCloseUp", () => {
+  it("leaves the camera on the overview only for a zoomed-out object page", () => {
+    expect(cameraCloseUp("tank", false)).toBe(false);
+    expect(cameraCloseUp("zone", false)).toBe(false);
+    expect(cameraCloseUp("pump", false)).toBe(false);
+    expect(cameraCloseUp("controller", false)).toBe(false);
+    expect(cameraCloseUp("tank", true)).toBe(true);
+    expect(cameraCloseUp("yard", false)).toBe(true);
+    expect(cameraCloseUp("hardware", false)).toBe(true);
   });
 });
 
