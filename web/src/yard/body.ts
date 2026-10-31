@@ -34,7 +34,9 @@ type Vec3 = [number, number, number];
  * finished bodies already sized to the block, and each ignores the surface.
  * A fence is a thin sheet across the width and height, centred in the depth.
  * Grooves keep the solid and cut every vertical face. Cross cuts a grid on
- * each face. A rounded cylinder stays inside its size box.
+ * each vertical face. The top and bottom stay free of grooves along them,
+ * though a side cut may notch their edges. A rounded cap stays smooth.
+ * A rounded cylinder stays inside its size box.
  *
  * @param shape - Rectangle, cylinder, rounded cylinder, pump, garden bed, or pot.
  * @param size - Edge lengths in yard units.
@@ -260,12 +262,11 @@ function buildSheet(sx: number, sy: number, profile: SurfaceProfile): BodyPlan {
 }
 
 /**
- * Cut a box on every face that the profile owns.
+ * Cut the vertical faces of a box.
  *
- * Grooves indent the four vertical faces and leave the top and bottom
- * flat, with edges that meet the cuts. Cross also cuts a grid on the
- * top and the bottom. A point moves only when it sits on a face, so a
- * shared edge is the same point from both sides.
+ * Grooves and cross indent the four vertical faces. The top and bottom
+ * stay flat, and a side cut may notch their edges. A point moves only
+ * when it sits on a face, so a shared edge is the same point from both sides.
  *
  * @param sx - Width.
  * @param sy - Height.
@@ -278,12 +279,10 @@ function buildCutBox(sx: number, sy: number, sz: number, profile: CutProfile): B
   const zs = samplesAlong(sz, profile.spacing);
   const ys = profile.kind === "cross" ? samplesAlong(sy, profile.spacing) : [-sy / 2, sy / 2];
   const limitX = sx * 0.45;
-  const limitY = sy * 0.45;
   const limitZ = sz * 0.45;
   const builder = new Builder();
   const place = (x: number, y: number, z: number): Vec3 => {
     let px = x;
-    let py = y;
     let pz = z;
     const eps = 1e-4;
     if (Math.abs(z + sz / 2) < eps || Math.abs(z - sz / 2) < eps) {
@@ -294,11 +293,7 @@ function buildCutBox(sx: number, sy: number, sz: number, profile: CutProfile): B
       const cut = Math.min(faceCut(profile, z + sz / 2, y + sy / 2), limitX);
       px += x < 0 ? cut : -cut;
     }
-    if (profile.kind === "cross" && (Math.abs(y + sy / 2) < eps || Math.abs(y - sy / 2) < eps)) {
-      const cut = Math.min(faceCut(profile, x + sx / 2, z + sz / 2), limitY);
-      py += y < 0 ? cut : -cut;
-    }
-    return [px, py, pz];
+    return [px, y, pz];
   };
   addGrid(builder, xs, ys, (x, y) => place(x, y, -sz / 2), [0, 0, -1]);
   addGrid(builder, xs, ys, (x, y) => place(x, y, sz / 2), [0, 0, 1]);
@@ -381,7 +376,7 @@ function buildRound(
     const row: Vec3[] = [];
     for (let index = 0; index < radial; index += 1) {
       const theta = (2 * Math.PI * index) / radial;
-      const cut = indent(theta * mean, ring.y);
+      const cut = cutOnWall(rounded, ring.y, sy, capRadius, indent(theta * mean, ring.y));
       const factor = ring.scale * Math.max(0.2, 1 - cut / Math.min(rx, rz));
       row.push([Math.cos(theta) * rx * factor, ring.y, Math.sin(theta) * rz * factor]);
     }
@@ -410,27 +405,55 @@ function buildRound(
       const b1 = bottom[next] ?? [0, -sy / 2, 0];
       const t0 = top[index] ?? [0, sy / 2, 0];
       const t1 = top[next] ?? [0, sy / 2, 0];
+      // The repeated corner makes a triangle. The first three already face
+      // the hint: the flipped order would repeat a corner and be dropped.
       builder.addQuad(
         [
           [0, -sy / 2, 0],
+          b0,
           b1,
-          b0,
-          b0,
+          b1,
         ],
         [0, -1, 0],
       );
       builder.addQuad(
         [
           [0, sy / 2, 0],
+          t1,
           t0,
-          t1,
-          t1,
+          t0,
         ],
         [0, 1, 0],
       );
     }
   }
   return { mode: "custom", ...builder.build() };
+}
+
+/**
+ * Keep a cut on the wall, including the seam where a rounded cap starts.
+ *
+ * A straight cylinder is all wall, so a groove still notches the top and
+ * bottom rims. A rounded cylinder drops the cut on each cap, so a groove
+ * does not run over the top or under the bottom.
+ *
+ * @param rounded - True when the body has caps.
+ * @param y - Ring height.
+ * @param sy - Block height.
+ * @param capRadius - Radius of each cap.
+ * @param cut - Inward cut for this sample.
+ * @returns The cut to apply. Zero when the ring is on a cap.
+ */
+function cutOnWall(rounded: boolean, y: number, sy: number, capRadius: number, cut: number): number {
+  if (!rounded) {
+    return cut;
+  }
+  const lower = -sy / 2 + capRadius;
+  const upper = sy / 2 - capRadius;
+  if (y < lower - 1e-4 || y > upper + 1e-4) {
+    return 0;
+  }
+  return cut;
 }
 
 /**

@@ -207,6 +207,105 @@ describe("buildBody", () => {
       hasVertex(mesh.positions, (x, y, z) => Math.abs(x + 0.6) < 0.04 && Math.abs(y + 0.5) < 0.04 && Math.abs(z + 0.5) < 0.03),
     ).toBe(true);
   });
+
+  it("notches the top and bottom edges and leaves those faces uncut", () => {
+    const profile = {
+      kind: "cross" as const,
+      form: "rectangle" as const,
+      depth: 0.08,
+      width: 0.1,
+      spacing: 0.4,
+    };
+    const mesh = buildBody("box", [2, 1, 1], profile);
+    expect(mesh.mode).toBe("custom");
+    if (mesh.mode !== "custom") {
+      return;
+    }
+    expect(hasVertex(mesh.positions, (x, y, z) => Math.abs(x) < 0.02 && Math.abs(z) < 0.02 && Math.abs(y - 0.5) < 0.01)).toBe(
+      true,
+    );
+    expect(hasVertex(mesh.positions, (x, y, z) => Math.abs(x) < 0.02 && Math.abs(z) < 0.02 && y > 0.2 && y < 0.47)).toBe(
+      false,
+    );
+    expect(hasVertex(mesh.positions, (x, y, z) => Math.abs(x) < 0.02 && Math.abs(z) < 0.02 && Math.abs(y + 0.5) < 0.01)).toBe(
+      true,
+    );
+    expect(hasVertex(mesh.positions, (x, y, z) => Math.abs(x) < 0.02 && Math.abs(z) < 0.02 && y < -0.2 && y > -0.47)).toBe(
+      false,
+    );
+    expect(
+      hasVertex(mesh.positions, (x, y, z) => Math.abs(x + 0.8) < 0.02 && Math.abs(y - 0.5) < 0.02 && Math.abs(z + 0.42) < 0.015),
+    ).toBe(true);
+    expect(
+      hasVertex(mesh.positions, (x, y, z) => Math.abs(x + 0.8) < 0.02 && Math.abs(y + 0.5) < 0.02 && Math.abs(z + 0.42) < 0.015),
+    ).toBe(true);
+
+    const grooved = buildBody("box", [2, 1, 1], { ...profile, kind: "grooves" });
+    expect(grooved.mode).toBe("custom");
+    if (grooved.mode !== "custom") {
+      return;
+    }
+    expect(
+      hasVertex(grooved.positions, (x, y, z) => Math.abs(x + 0.8) < 0.02 && Math.abs(y - 0.5) < 0.02 && Math.abs(z + 0.42) < 0.015),
+    ).toBe(true);
+    expect(hasVertex(grooved.positions, (x, y, z) => Math.abs(x) < 0.02 && Math.abs(z) < 0.02 && y > 0.2 && y < 0.47)).toBe(
+      false,
+    );
+  });
+
+  it("keeps a rounded cap smooth while the side and its edge stay cut", () => {
+    const grooves = {
+      kind: "grooves" as const,
+      form: "rectangle" as const,
+      depth: 0.08,
+      width: 0.1,
+      spacing: 0.4,
+    };
+    const grooved = buildBody("rounded-cylinder", [2, 4, 2], grooves);
+    expect(grooved.mode).toBe("custom");
+    if (grooved.mode !== "custom") {
+      return;
+    }
+    const capY = 1 + Math.sin((Math.PI / 2) * 0.4);
+    const capScale = Math.cos((Math.PI / 2) * 0.4);
+    const upperCap = radiiNear(grooved.positions, capY, 0.02);
+    const lowerCap = radiiNear(grooved.positions, -capY, 0.02);
+    expect(upperCap.length).toBeGreaterThan(0);
+    expect(lowerCap.length).toBeGreaterThan(0);
+    expect(Math.min(...upperCap)).toBeGreaterThan(capScale * 0.97);
+    expect(Math.min(...lowerCap)).toBeGreaterThan(capScale * 0.97);
+    const edge = radiiNear(grooved.positions, 1, 0.02);
+    expect(edge.length).toBeGreaterThan(0);
+    expect(Math.min(...edge)).toBeLessThan(0.95);
+    expect(Math.max(...edge)).toBeGreaterThan(0.98);
+
+    const crossed = buildBody("rounded-cylinder", [2, 4, 2], { ...grooves, kind: "cross" });
+    expect(crossed.mode).toBe("custom");
+    if (crossed.mode !== "custom") {
+      return;
+    }
+    const crossCap = radiiNear(crossed.positions, 1.375, 0.02);
+    const crossBottom = radiiNear(crossed.positions, -1.8125, 0.02);
+    const crossEdge = radiiNear(crossed.positions, 1, 0.02);
+    expect(crossCap.length).toBeGreaterThan(0);
+    expect(crossBottom.length).toBeGreaterThan(0);
+    expect(crossEdge.length).toBeGreaterThan(0);
+    expect(Math.min(...crossCap)).toBeGreaterThan(0.9);
+    expect(Math.min(...crossBottom)).toBeGreaterThan(0.55);
+    expect(Math.max(...crossEdge)).toBeLessThan(0.95);
+
+    const tube = buildBody("cylinder", [2, 4, 2], grooves);
+    expect(tube.mode).toBe("custom");
+    if (tube.mode !== "custom") {
+      return;
+    }
+    const rim = radiiNear(tube.positions, 2, 0.02);
+    expect(rim.length).toBeGreaterThan(0);
+    expect(Math.min(...rim)).toBeLessThan(0.95);
+    expect(hasVertex(tube.positions, (x, y, z) => Math.abs(x) < 0.02 && Math.abs(z) < 0.02 && Math.abs(y - 2) < 0.02)).toBe(
+      true,
+    );
+  });
 });
 
 /**
@@ -298,6 +397,30 @@ function indicesInRange(indices: Uint32Array, count: number): boolean {
     }
   }
   return true;
+}
+
+/**
+ * Horizontal radii of the vertices near one height.
+ *
+ * The centre point is left out, so a cap pole does not read as a cut.
+ *
+ * @param positions - Packed xyz triples.
+ * @param y - Height to sample.
+ * @param tolerance - How far from `y` a vertex may sit.
+ * @returns One radius for each matching vertex.
+ */
+function radiiNear(positions: Float32Array, y: number, tolerance: number): number[] {
+  const radii: number[] = [];
+  for (let index = 0; index < positions.length; index += 3) {
+    if (Math.abs((positions[index + 1] ?? 0) - y) > tolerance) {
+      continue;
+    }
+    const radius = Math.hypot(positions[index] ?? 0, positions[index + 2] ?? 0);
+    if (radius > 1e-3) {
+      radii.push(radius);
+    }
+  }
+  return radii;
 }
 
 function hasVertex(
