@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LIVE_WEATHER, applyWeather, daylight } from "./daylight";
+import { LIVE_WEATHER, applyWeather, daylight, skyWash } from "./daylight";
 
 const DAY_AMBIENT = Math.PI * 0.22;
 const DAY_SUN = Math.PI * 0.38;
@@ -124,6 +124,38 @@ describe("daylight", () => {
     expect(shallow.sunIntensity).toBeCloseTo(deeper.sunIntensity);
     expect(shallow.aim?.elevation).toBe(8);
     expect(deeper.aim?.elevation).toBe(40);
+  });
+});
+
+describe("skyWash", () => {
+  it("is the day plate when the sun is unknown or already up", () => {
+    expect(skyWash(null)).toEqual({ t: 1, warmth: 0, band: null });
+    expect(skyWash({ elevation: 40, azimuth: 180 })).toEqual({ t: 1, warmth: 0, band: null });
+    expect(skyWash({ elevation: 18, azimuth: 90 })).toEqual({ t: 1, warmth: 0, band: null });
+    expect(skyWash({ elevation: 15, azimuth: 270 })).toEqual({ t: 1, warmth: 0, band: null });
+    expect(skyWash({ elevation: 16, azimuth: 270 })).toEqual({ t: 1, warmth: 0, band: null });
+  });
+
+  it("is the night plate at and below -8°", () => {
+    expect(skyWash({ elevation: -8, azimuth: 90 })).toEqual({ t: 0, warmth: 0, band: null });
+    expect(skyWash({ elevation: -90, azimuth: 0 })).toEqual({ t: 0, warmth: 0, band: null });
+  });
+
+  it("peaks at the middle of the same window the lights use", () => {
+    expect(skyWash({ elevation: 5, azimuth: 90 })).toEqual({ t: 0.5, warmth: 1, band: "sunrise" });
+    expect(skyWash({ elevation: 5, azimuth: 180 })).toEqual({ t: 0.5, warmth: 1, band: "sunrise" });
+    expect(skyWash({ elevation: 3.5, azimuth: 270 })).toEqual({ t: 0.5, warmth: 1, band: "sunset" });
+    const late = skyWash({ elevation: 16, azimuth: 90 });
+    expect(late.band).toBe("sunrise");
+    expect(late.t).toBeCloseTo(24 / 26);
+    expect(late.warmth).toBeCloseTo(Math.sin((24 / 26) * Math.PI));
+    expect(late.warmth).toBeGreaterThan(0);
+    expect(late.warmth).toBeLessThan(1);
+    const horizon = skyWash({ elevation: 0, azimuth: 90 });
+    expect(horizon.band).toBe("sunrise");
+    expect(horizon.t).toBeCloseTo(8 / 26);
+    expect(horizon.warmth).toBeCloseTo(Math.sin((8 / 26) * Math.PI));
+    expect(horizon.warmth).toBeLessThan(1);
   });
 });
 

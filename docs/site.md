@@ -45,7 +45,7 @@ No new config key and no schema change. The site row from version 3 starts as `U
 
 `server/tests/test_api.py` `test_site_coordinates_are_stored_as_a_pair` stores -33.5, 151.25 and leaves that pair in place when a later write is rejected. `test_live_sun_is_null_until_coordinates_are_stored` checks that `sun` appears only after both coordinates are saved.
 
-`web/src/settings/site.test.ts` covers the form body. `web/src/settings/SettingsPage.test.tsx` covers the read-only card, the signed-in fields, and the Style select for both. `web/src/yard/solar.test.ts` checks the NREL example within half a degree. `web/src/yard/daylight.test.ts` covers the daytime pair, the longer eastern sunrise, the two low-sun colours, the moon, and the weather grades. The live page still requests clear.
+`web/src/settings/site.test.ts` covers the form body. `web/src/settings/SettingsPage.test.tsx` covers the read-only card, the signed-in fields, and the Style select for both. `web/src/yard/solar.test.ts` checks the NREL example within half a degree. `web/src/yard/daylight.test.ts` covers the daytime pair, the longer eastern sunrise, the two low-sun colours, the moon, the sky wash, and the weather grades. `web/src/yard/appearance.test.ts` covers the field plates and the fade of the warm sky. The live page still requests clear.
 
 ## Source
 

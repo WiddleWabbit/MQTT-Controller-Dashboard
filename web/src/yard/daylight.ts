@@ -106,8 +106,8 @@ const DAY: Daylight = {
  * sunset grade. The blend is continuous in colour and intensity. Through
  * that blend the ambient dips and the directional light runs stronger than
  * the high sun, so vertical faces separate. The hemisphere keeps upward
- * faces light, and its colour warms with the sunrise and sunset. Below 8°
- * the light is aimed at 8°
+ * faces light, and its colour warms with the sunrise and sunset. {@link skyWash}
+ * is that same blend for the field. Below 8° the light is aimed at 8°
  * and the shadow stays on. At and below -8° a dim cool light aims opposite
  * the sun. That moon is a stand-in, not a lunar ephemeris.
  *
@@ -115,17 +115,13 @@ const DAY: Daylight = {
  * @returns Ambient, hemisphere, and directional colours, intensities, shadow, and an optional aim.
  */
 export function daylight(sun: SunSample | null): Daylight {
-  if (sun === null || sun.elevation >= dayElevation(sun.azimuth)) {
-    return DAY;
+  const wash = skyWash(sun);
+  if (sun === null || wash.band === null) {
+    return wash.t === 0 && sun !== null ? moonLight(sun) : DAY;
   }
   const moon = moonLight(sun);
-  if (sun.elevation <= NIGHT_ELEVATION) {
-    return moon;
-  }
-  const top = dayElevation(sun.azimuth);
-  const t = (sun.elevation - NIGHT_ELEVATION) / (top - NIGHT_ELEVATION);
-  const warmth = Math.sin(t * Math.PI);
-  const eastern = isEastern(sun.azimuth);
+  const { t, warmth } = wash;
+  const eastern = wash.band === "sunrise";
   const ambientShare = t * t * t;
   return {
     ambientColor: mixHex(
@@ -257,27 +253,60 @@ function isEastern(azimuth: number): boolean {
 /** Which mockup sky to show. */
 export type SkyBand = "sunrise" | "sun" | "sunset" | "night";
 
+/** How far the field has moved from night to day, and how strong the warm plate is. */
+export interface SkyWash {
+  /** 0 on the night plate, 1 on the day plate. */
+  t: number;
+  /** 0 at both ends of the window, 1 at the middle. */
+  warmth: number;
+  /** Warm plate to lay on. Null on the day and night plates. */
+  band: "sunrise" | "sunset" | null;
+}
+
+/**
+ * Strength of the sunrise or sunset plate for a sun position.
+ *
+ * Unknown coordinates and a high sun are the day plate. At and below -8°
+ * the sky is the night plate. Between those, `t` runs from night to the
+ * day line, 18° in the east and 15° in the west, and `warmth` is
+ * `sin(t * π)`. Due south is the eastern side. The warmest sky is 5° in
+ * the east and 3.5° in the west.
+ *
+ * @param sun - Elevation and azimuth, or null when coordinates are missing.
+ * @returns The night-to-day blend, the warm strength, and which plate to lay on.
+ */
+export function skyWash(sun: SunSample | null): SkyWash {
+  if (sun === null || sun.elevation >= dayElevation(sun.azimuth)) {
+    return { t: 1, warmth: 0, band: null };
+  }
+  if (sun.elevation <= NIGHT_ELEVATION) {
+    return { t: 0, warmth: 0, band: null };
+  }
+  const top = dayElevation(sun.azimuth);
+  const t = (sun.elevation - NIGHT_ELEVATION) / (top - NIGHT_ELEVATION);
+  return {
+    t,
+    warmth: Math.sin(t * Math.PI),
+    band: isEastern(sun.azimuth) ? "sunrise" : "sunset",
+  };
+}
+
 /**
  * Pick the sky band for a sun position.
  *
  * Unknown coordinates and a high sun are day. The eastern half stays in
  * sunrise until 18°, and the western half until 15°. At and below -8° the
- * sky is night.
+ * sky is night. The field paints with {@link skyWash}; this is the discrete label.
  *
  * @param sun - Elevation and azimuth, or null when coordinates are missing.
- * @returns The band the field background uses.
+ * @returns The band the field is in.
  */
 export function skyBand(sun: SunSample | null): SkyBand {
-  if (sun == null) {
-    return "sun";
+  const wash = skyWash(sun);
+  if (wash.band === null) {
+    return wash.t === 0 ? "night" : "sun";
   }
-  if (sun.elevation <= NIGHT_ELEVATION) {
-    return "night";
-  }
-  if (sun.elevation >= dayElevation(sun.azimuth)) {
-    return "sun";
-  }
-  return isEastern(sun.azimuth) ? "sunrise" : "sunset";
+  return wash.band;
 }
 
 

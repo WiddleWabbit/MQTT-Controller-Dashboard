@@ -18,6 +18,9 @@ describe("PhoneFrame", () => {
     expect(html).toContain("Now");
     expect(html).toContain("Week");
     expect(html).toContain("Hardware");
+    expect(html).toContain('r="2.1"');
+    expect(html).toContain("M9 6v3.2L11.2 11");
+    expect(html).toContain("M4 13V5h6l4 4v4H4z");
     expect(html).toContain('aria-current="page"');
     expect(html).not.toContain("<canvas");
     expect(html).not.toContain("class=\"yard\"");

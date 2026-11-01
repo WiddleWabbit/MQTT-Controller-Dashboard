@@ -33,16 +33,60 @@ export function PhoneFrame(props: {
       <div className="phone-body">{props.children}</div>
       <nav className="phone-tabs" aria-label="Sections">
         <button type="button" aria-current={tab === "yard" ? "page" : undefined} onClick={() => props.onPage("yard")}>
+          <NowIcon />
           Now
         </button>
         <button type="button" aria-current={tab === "schedules" ? "page" : undefined} onClick={() => props.onPage("schedules")}>
+          <WeekIcon />
           Week
         </button>
         <button type="button" aria-current={tab === "hardware" ? "page" : undefined} onClick={() => props.onPage("hardware")}>
+          <HardwareIcon />
           Hardware
         </button>
       </nav>
     </div>
+  );
+}
+
+/**
+ * Target mark for the Now tab.
+ *
+ * @returns The icon.
+ */
+function NowIcon() {
+  return (
+    <svg viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true">
+      <circle cx="9" cy="9" r="6" stroke="currentColor" strokeWidth="1.6" />
+      <circle cx="9" cy="9" r="2.1" fill="currentColor" />
+    </svg>
+  );
+}
+
+/**
+ * Clock for the Week tab. Same drawing as the schedules rail item.
+ *
+ * @returns The icon.
+ */
+function WeekIcon() {
+  return (
+    <svg viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true">
+      <circle cx="9" cy="9" r="6" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M9 6v3.2L11.2 11" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/**
+ * Sheet for the Hardware tab. Same drawing as the hardware rail item.
+ *
+ * @returns The icon.
+ */
+function HardwareIcon() {
+  return (
+    <svg viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true">
+      <path d="M4 13V5h6l4 4v4H4z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+    </svg>
   );
 }
 
