@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { SceneObject } from "../yard/types";
-import { SchedulesPage } from "./SchedulesPage";
+import { SchedulesPage, shouldApplyAgendaFocus } from "./SchedulesPage";
 import type { ScheduleRow, SiteSettings } from "./form";
 
 const zone: SceneObject = {
@@ -122,6 +122,28 @@ describe("SchedulesPage", () => {
     expect(html).toContain("No schedules yet.");
   });
 
+  it("lists one day and keeps Save on the phone", () => {
+    const html = renderToStaticMarkup(
+      <SchedulesPage
+        presentation="day"
+        schedules={[morning]}
+        site={utc}
+        objects={[zone, pump]}
+        authenticated={true}
+        now={new Date("2026-10-19T10:00:00Z")}
+        onSave={() => undefined}
+        onDelete={() => undefined}
+        onSite={() => undefined}
+      />,
+    );
+    expect(html).toContain("Morning");
+    expect(html).toContain("Garden");
+    expect(html).toContain("House pump");
+    expect(html).toContain(">Save<");
+    expect(html).toContain('data-agenda-day="0"');
+    expect(html).not.toContain("week-track");
+  });
+
   it("starts a new schedule on royal", () => {
     const html = renderToStaticMarkup(
       <SchedulesPage
@@ -135,5 +157,20 @@ describe("SchedulesPage", () => {
       />,
     );
     expect(html).toContain('aria-label="royal" aria-pressed="true"');
+  });
+});
+
+describe("shouldApplyAgendaFocus", () => {
+  it("leaves today alone when Week reports the schedule it already selected", () => {
+    expect(shouldApplyAgendaFocus("morning", false, "morning", null)).toBe(false);
+  });
+
+  it("moves to a run that was requested as the page opened", () => {
+    expect(shouldApplyAgendaFocus("morning", true, "morning", null)).toBe(true);
+  });
+
+  it("does not apply the same request twice", () => {
+    expect(shouldApplyAgendaFocus("morning", true, "later", "morning")).toBe(false);
+    expect(shouldApplyAgendaFocus(null, false, "morning", null)).toBe(false);
   });
 });

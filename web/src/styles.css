@@ -2392,3 +2392,296 @@ li > .warn {
     bottom: auto;
   }
 }
+
+.phone {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--field);
+  color: var(--ink);
+}
+
+.phone-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+  padding: 14px 16px 6px;
+}
+
+.phone-brand {
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.phone-meta {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.phone-avatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 8px 18px rgba(22, 24, 40, 0.06);
+}
+
+.phone-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 8px 14px 16px;
+}
+
+.phone-tabs {
+  display: flex;
+  gap: 4px;
+  flex: none;
+  padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
+  background: #fff;
+  border-top: 1px solid var(--line);
+}
+
+.phone-tabs button {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.phone-tabs button[aria-current="page"] {
+  background: var(--field);
+  color: var(--ink);
+}
+
+.phone-home,
+.phone-section,
+.phone-agenda,
+.phone-page {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+
+.phone-hero,
+.phone-row,
+.phone-run,
+.phone .schedule-inspector,
+.phone .account {
+  background: #fff;
+  box-shadow: 0 10px 28px rgba(22, 24, 40, 0.05);
+}
+
+.phone-hero {
+  display: grid;
+  gap: 2px;
+  padding: 14px;
+  border-radius: 18px;
+  text-align: left;
+}
+
+.phone-hero-open {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.phone-kicker {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.phone-hero h3 {
+  font-size: 22px;
+  letter-spacing: -0.03em;
+}
+
+.phone-mins {
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+
+.phone-track {
+  display: block;
+  height: 6px;
+  margin-top: 10px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--line);
+}
+
+.phone-track i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--ok);
+}
+
+.phone-pump-line {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.phone-row,
+.phone-run {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 14px;
+  text-align: left;
+}
+
+.phone-row strong,
+.phone-run strong,
+.phone-row small,
+.phone-run small {
+  display: block;
+}
+
+.phone-row small,
+.phone-run small,
+.phone-end,
+.phone-empty {
+  color: var(--muted);
+}
+
+.phone-row b,
+.phone-end {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.phone-row b {
+  font-size: 18px;
+}
+
+.phone-pip {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.phone-crumb {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.phone-crumb::before {
+  content: "‹";
+  font-size: 20px;
+  line-height: 1;
+}
+
+.phone .page {
+  max-width: none;
+  margin: 0;
+  padding: 0 0 24px;
+}
+
+.phone .schedule-page {
+  background: transparent;
+}
+
+.phone .schedule-split {
+  flex-direction: column;
+  overflow: visible;
+}
+
+.phone .schedule-inspector {
+  width: auto;
+  padding: 14px;
+  border-radius: 18px;
+}
+
+.phone .page.hardware {
+  position: relative;
+  min-height: 100%;
+  overflow: visible;
+}
+
+.phone .object-page {
+  padding: 0;
+}
+
+.phone .account {
+  display: grid;
+  gap: 12px;
+  align-items: start;
+  margin: 0;
+  padding: 14px;
+  border-radius: 18px;
+}
+
+.phone .account .rail-extra,
+.phone .account .rail-extra form {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+}
+
+.phone-days {
+  display: flex;
+  gap: 4px;
+}
+
+.phone-days button {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.phone-days button[aria-pressed="true"] {
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 8px 18px rgba(22, 24, 40, 0.05);
+}
+
+.phone-run time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.phone-run.live {
+  box-shadow: inset 3px 0 0 var(--ok), 0 10px 28px rgba(22, 24, 40, 0.05);
+}

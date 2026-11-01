@@ -12,6 +12,19 @@ export function widePage(page: string): boolean {
 }
 
 /**
+ * Whether the window should show the phone frame.
+ *
+ * At 700px and below the yard is not drawn. Wider than that, the rail
+ * and the cards stay as they are.
+ *
+ * @param widthPx - Viewport width in CSS pixels.
+ * @returns True when the phone frame is the shell.
+ */
+export function phoneLayout(widthPx: number): boolean {
+  return widthPx <= 700;
+}
+
+/**
  * Whether the top-right schedule clock is mounted.
  *
  * Hardware and Schedules fill the width, so the clock sits on the card.

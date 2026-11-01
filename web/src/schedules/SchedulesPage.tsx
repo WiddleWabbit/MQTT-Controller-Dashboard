@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { SceneObject } from "../yard/types";
+import { dayAgenda, weekdayForRun } from "./agenda";
+import { weekdayInTimeZone } from "./board";
 import { WeekBoard, type WeekRun } from "./WeekBoard";
 import { SCHEDULE_COLOUR_TOKENS, SCHEDULE_COLOURS, scheduleColour, type ScheduleColour } from "./colours";
 import {
@@ -13,6 +15,34 @@ import {
 } from "./form";
 import { adoptedScheduleId, keptScheduleId } from "./selection";
 import { objectNames, scheduleWhen } from "./summary";
+
+/**
+ * Whether a focus id should move the day list onto that run.
+ *
+ * Opening Week reports the schedule the page already selected. That echo
+ * leaves the day on today. A focus id passed in with the page is a request,
+ * including when it names that same schedule.
+ *
+ * @param focusId - The schedule the parent wants shown. Null when none.
+ * @param openedWithFocus - True when the first render already had a focus id.
+ * @param selectedId - The schedule the page is already showing.
+ * @param appliedId - The focus id already applied. Null until one is.
+ * @returns True when the day list should move to this run.
+ */
+export function shouldApplyAgendaFocus(
+  focusId: string | null,
+  openedWithFocus: boolean,
+  selectedId: string | null,
+  appliedId: string | null,
+): boolean {
+  if (focusId == null || focusId === appliedId) {
+    return false;
+  }
+  if (!openedWithFocus && focusId === selectedId) {
+    return false;
+  }
+  return true;
+}
 
 /**
  * Show the week and, once signed in, edit a schedule from its bar.
@@ -32,6 +62,13 @@ export function SchedulesPage(props: {
   notice?: string;
   /** Fixed clock for tests. The page uses the browser clock when this is omitted. */
   now?: Date;
+  /**
+   * `day` lists one weekday instead of the week board. The wide window
+   * omits this and keeps the board.
+   */
+  presentation?: "board" | "day";
+  /** Schedule to show on the day list. Omitted on the week board. */
+  focusId?: string | null;
   onSave: (body: ScheduleRequest, id: string | null) => void;
   onDelete: (id: string) => void;
   onSite: (timezone: string) => void;
@@ -55,6 +92,10 @@ export function SchedulesPage(props: {
   const awaitingCreate = useRef(false);
   const liveNow = useNow();
   const now = props.now ?? liveNow;
+  const presentation = props.presentation ?? "board";
+  const [agendaDay, setAgendaDay] = useState(() => weekdayInTimeZone(props.now ?? new Date(), props.site.timezone) ?? 0);
+  const openedWithFocus = useRef(props.focusId != null);
+  const appliedFocus = useRef<string | null>(null);
   const selected = props.schedules.find((row) => row.id === selectedId) ?? null;
 
   const applyRow = (row: ScheduleRow) => {
@@ -134,6 +175,24 @@ export function SchedulesPage(props: {
     props.onFocus?.(creating ? null : selectedId);
   }, [creating, selectedId, props.onFocus]);
 
+  useEffect(() => {
+    if (
+      presentation !== "day" ||
+      !shouldApplyAgendaFocus(props.focusId ?? null, openedWithFocus.current, selectedId, appliedFocus.current)
+    ) {
+      return;
+    }
+    const row = props.schedules.find((item) => item.id === props.focusId);
+    if (row === undefined) {
+      return;
+    }
+    appliedFocus.current = row.id;
+    setCreating(false);
+    setSelectedId(row.id);
+    applyRow(row);
+    setAgendaDay(weekdayForRun(row, now, props.site.timezone));
+  }, [presentation, props.focusId, props.schedules, props.site.timezone, now, selectedId]);
+
   const select = (id: string) => {
     const row = props.schedules.find((item) => item.id === id);
     if (row === undefined) {
@@ -190,23 +249,34 @@ export function SchedulesPage(props: {
       {props.notice ? <p className="notice">{props.notice}</p> : null}
       {props.schedules.length === 0 ? <p className="empty">No schedules yet.</p> : null}
       <div className="schedule-split">
-        <WeekBoard
-          runs={runs}
-          timeZone={props.site.timezone}
-          now={now}
-          selectedId={creating ? null : selectedId}
-          interactive={props.authenticated}
-          onSelect={select}
-          onMove={(id, startMinute, nextDays) => {
-            select(id);
-            setStart(clockFromMinute(startMinute));
-            setDays(WEEKDAY_LABELS.map((_, index) => nextDays.includes(index)));
-          }}
-          onResize={(id, durationMinutes) => {
-            select(id);
-            setDuration(String(durationMinutes));
-          }}
-        />
+        {presentation === "day" ? (
+          <DayList
+            schedules={props.schedules}
+            day={agendaDay}
+            now={now}
+            timeZone={props.site.timezone}
+            onDay={setAgendaDay}
+            onSelect={select}
+          />
+        ) : (
+          <WeekBoard
+            runs={runs}
+            timeZone={props.site.timezone}
+            now={now}
+            selectedId={creating ? null : selectedId}
+            interactive={props.authenticated}
+            onSelect={select}
+            onMove={(id, startMinute, nextDays) => {
+              select(id);
+              setStart(clockFromMinute(startMinute));
+              setDays(WEEKDAY_LABELS.map((_, index) => nextDays.includes(index)));
+            }}
+            onResize={(id, durationMinutes) => {
+              select(id);
+              setDuration(String(durationMinutes));
+            }}
+          />
+        )}
         <aside className="schedule-inspector">
           {props.authenticated ? <TimeZoneForm timezone={props.site.timezone} onSite={props.onSite} /> : null}
           {!props.authenticated && selected !== null ? <Readout row={selected} objects={props.objects} /> : null}
@@ -279,6 +349,56 @@ export function SchedulesPage(props: {
         </aside>
       </div>
     </main>
+  );
+}
+
+/**
+ * One weekday and the runs on it.
+ *
+ * @param props - The schedules, the selected day, and the clock.
+ * @returns The day strip and that day's runs.
+ */
+function DayList(props: {
+  schedules: readonly ScheduleRow[];
+  day: number;
+  now: Date;
+  timeZone: string;
+  onDay: (day: number) => void;
+  onSelect: (id: string) => void;
+}) {
+  const runs = dayAgenda(props.schedules, props.day, props.now, props.timeZone);
+  return (
+    <div className="phone-agenda">
+      <div className="phone-days">
+        {WEEKDAY_LABELS.map((label, day) => (
+          <button
+            key={label}
+            type="button"
+            data-agenda-day={day}
+            aria-pressed={day === props.day}
+            onClick={() => props.onDay(day)}
+          >
+            {label.slice(0, 3)}
+          </button>
+        ))}
+      </div>
+      {runs.length === 0 ? <p className="empty">Nothing on this day.</p> : null}
+      {runs.map((run) => (
+        <button
+          key={`${run.id}-${run.startMinute}`}
+          type="button"
+          className={run.live ? "phone-run live" : "phone-run"}
+          data-run={run.id}
+          onClick={() => props.onSelect(run.id)}
+        >
+          <time>{clockFromMinute(run.startMinute)}</time>
+          <span>
+            <strong>{run.name}</strong>
+            <small>{run.live && run.minutesLeft !== null ? `${run.minutesLeft} min left` : `${run.durationMinutes} min`}</small>
+          </span>
+        </button>
+      ))}
+    </div>
   );
 }
 

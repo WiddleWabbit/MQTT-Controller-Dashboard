@@ -1,0 +1,1337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mobile layouts</title>
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: #121418;
+      color: #eceff4;
+      font-family: "Segoe UI", sans-serif;
+      line-height: 1.4;
+    }
+
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    h2, h3, p { margin: 0; }
+
+    .chrome { position: sticky; top: 0; z-index: 3; }
+
+    .picker {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 14px;
+      padding: 12px 16px;
+      background: #121418;
+    }
+
+    .picker p { font-size: 13px; }
+    .picker span, .picker a { color: #9aa3b2; }
+    .picker a:hover { color: #eceff4; }
+
+    .sync {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 12px;
+      padding: 10px 16px 12px;
+      background: #1a1d24;
+      color: #c5cad3;
+    }
+
+    #sync-label { font-size: 13px; }
+
+    .sync nav { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .sync button {
+      border: 0;
+      border-radius: 999px;
+      padding: 6px 12px;
+      background: #2a2e36;
+      color: #eceff4;
+    }
+
+    .sync button[aria-pressed="true"] { background: #f4f6f8; color: #121418; }
+
+    .sync-note { flex-basis: 100%; color: #9aa3b2; font-size: 12px; }
+
+    .board {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 32px 22px;
+      padding: 22px 16px 48px;
+    }
+
+    .col { width: 332px; }
+
+    .col h2 {
+      margin-bottom: 6px;
+      font-size: 20px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+    }
+
+    .blurb {
+      min-height: 108px;
+      margin-bottom: 12px;
+      color: #9aa3b2;
+      font-size: 13px;
+    }
+
+    .device {
+      width: 332px;
+      height: 704px;
+      padding: 10px;
+      border-radius: 42px;
+      background: #0c0e12;
+      box-shadow: 0 24px 50px rgba(0, 0, 0, 0.35), inset 0 0 0 2px #2c313a;
+    }
+
+    .glass {
+      position: relative;
+      height: 100%;
+      overflow: hidden;
+      border-radius: 32px;
+      background: #d5d8dc;
+      color: #1b1d22;
+      font-size: 13px;
+      user-select: none;
+    }
+
+    .glass * { box-sizing: border-box; }
+    .glass h2 { font-size: 15px; font-weight: 650; letter-spacing: -0.02em; }
+    .glass h3 { font-size: 16px; font-weight: 650; letter-spacing: -0.02em; }
+    .glass button:disabled { opacity: 0.35; cursor: default; }
+
+    .status {
+      position: absolute;
+      z-index: 6;
+      top: 0;
+      left: 0;
+      right: 0;
+      padding: 8px 18px 0;
+      font-size: 12px;
+      font-weight: 700;
+      pointer-events: none;
+    }
+
+    .home-ind {
+      position: absolute;
+      z-index: 8;
+      left: 50%;
+      bottom: 6px;
+      width: 104px;
+      height: 4px;
+      margin-left: -52px;
+      border-radius: 4px;
+      background: rgba(27, 29, 34, 0.4);
+      pointer-events: none;
+    }
+
+    .stage { position: absolute; inset: 0; }
+
+    .yard { position: absolute; inset: 0; background: #d5d8dc; }
+    .yard svg { display: block; width: 100%; height: 100%; }
+
+    .yard[data-focus="lawn"] .dimmable:not(.lawn),
+    .yard[data-focus="veg"] .dimmable:not(.veg),
+    .yard[data-focus="orchard"] .dimmable:not(.orchard),
+    .yard[data-focus="back"] .dimmable:not(.back),
+    .yard[data-focus="tank"] .dimmable:not(.tank),
+    .yard[data-focus="pump"] .dimmable:not(.pump) { opacity: 0.32; }
+
+    .yard[data-focus="lawn"] .lawn .shape,
+    .yard[data-focus="veg"] .veg .shape,
+    .yard[data-focus="orchard"] .orchard .shape,
+    .yard[data-focus="back"] .back .shape,
+    .yard[data-focus="tank"] .tank .shape,
+    .yard[data-focus="pump"] .pump .shape { stroke: #fff; stroke-width: 2; }
+
+    .live { animation: blink 2.2s ease-in-out infinite; }
+
+    @keyframes blink { 50% { opacity: 0.35; } }
+
+    .rail {
+      position: absolute;
+      z-index: 4;
+      top: 28px;
+      left: 8px;
+      right: 8px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      height: 48px;
+      padding: 0 6px;
+      border-radius: 16px;
+      background: #fff;
+      box-shadow: 0 10px 28px rgba(22, 24, 40, 0.1);
+    }
+
+    .rail-scroll {
+      display: flex;
+      flex: 1;
+      gap: 2px;
+      min-width: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .rail-scroll::-webkit-scrollbar { display: none; }
+
+    .rail-scroll button {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: #8b909a;
+    }
+
+    .rail-scroll button:hover { background: #f3f5f8; color: #1b1d22; }
+
+    .rail-scroll button[aria-current="page"],
+    .rail-scroll button[aria-current="page"]:hover { background: #1b1d22; color: #fff; }
+
+    .avatar {
+      position: relative;
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: #f3f5f8;
+      color: #1b1d22;
+    }
+
+    .dot {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #c5cad3;
+      box-shadow: 0 0 0 2px #fff;
+    }
+
+    .dot.ok { background: #178a4c; }
+
+    .dock-sheet, .tab-sheet, .film-card, .under, .peek, .float-chip {
+      position: absolute;
+      z-index: 4;
+    }
+
+    .dock-sheet, .tab-sheet {
+      left: 8px;
+      right: 8px;
+      bottom: 16px;
+      max-height: 54%;
+      overflow: auto;
+      padding: 8px 12px 14px;
+      border-radius: 20px;
+      background: rgba(255, 255, 255, 0.94);
+      box-shadow: 0 16px 40px rgba(22, 24, 40, 0.12);
+    }
+
+    .tab-sheet { bottom: 78px; max-height: 50%; }
+    .tab-sheet.tall { max-height: 68%; }
+
+    .grab {
+      width: 36px;
+      height: 4px;
+      margin: 2px auto 8px;
+      border-radius: 4px;
+      background: #e6e8ee;
+    }
+
+    .under {
+      top: 84px;
+      left: 8px;
+      right: 8px;
+      bottom: 16px;
+      overflow: auto;
+      padding: 14px;
+      border-radius: 20px;
+      background: rgba(255, 255, 255, 0.96);
+      box-shadow: 0 16px 40px rgba(22, 24, 40, 0.1);
+    }
+
+    .film-card {
+      left: 8px;
+      right: 8px;
+      bottom: 16px;
+      padding: 8px 12px 10px;
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.94);
+      box-shadow: 0 12px 32px rgba(22, 24, 40, 0.12);
+    }
+
+    .film { position: relative; height: 16px; margin-top: 16px; }
+    .lane { position: absolute; inset: 0; border-radius: 8px; background: rgba(27, 29, 34, 0.06); }
+    .bar { position: absolute; top: 0; height: 16px; border-radius: 5px; }
+    .bar.run { box-shadow: inset 0 0 0 2px #fff, 0 0 0 1.5px #178a4c; }
+
+    .needle {
+      position: absolute;
+      top: -8px;
+      bottom: -4px;
+      left: 50%;
+      width: 2px;
+      background: #d64545;
+    }
+
+    .needle::before {
+      content: attr(data-time);
+      position: absolute;
+      bottom: 100%;
+      left: 50%;
+      color: #d64545;
+      font-size: 11px;
+      font-weight: 700;
+      transform: translateX(-50%);
+    }
+
+    .ticks {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 4px;
+      color: #8b909a;
+      font-size: 10px;
+    }
+
+    .plate {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      margin-top: 6px;
+      padding: 6px 8px;
+      border: 0;
+      border-radius: 12px;
+      background: #e9f6ee;
+      box-shadow: inset 3px 0 0 #178a4c;
+      text-align: left;
+    }
+
+    .plate strong { color: #178a4c; }
+    .plate span { color: #8b909a; font-size: 12px; }
+
+    .plate em {
+      margin-left: auto;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: #178a4c;
+      color: #fff;
+      font-size: 11px;
+      font-style: normal;
+    }
+
+    .later-line { margin-top: 6px; font-size: 12px; }
+
+    .tabbar {
+      position: absolute;
+      z-index: 5;
+      left: 8px;
+      right: 8px;
+      bottom: 14px;
+      display: flex;
+      height: 56px;
+      border-radius: 18px;
+      background: #fff;
+      box-shadow: 0 10px 28px rgba(22, 24, 40, 0.12);
+    }
+
+    .tabbar button {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: #8b909a;
+      font-size: 10px;
+      font-weight: 650;
+    }
+
+    .tabbar button[aria-current="page"] { color: #1b1d22; }
+
+    .peek {
+      left: 8px;
+      right: 8px;
+      bottom: 78px;
+      display: grid;
+      overflow: hidden;
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.94);
+      box-shadow: 0 12px 32px rgba(22, 24, 40, 0.12);
+    }
+
+    .peek button {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border: 0;
+      background: transparent;
+      text-align: left;
+    }
+
+    .peek button + button { box-shadow: inset 0 1px 0 #e6e8ee; }
+    .peek button:hover { background: #f3f5f8; }
+    .peek strong { flex: 1; }
+    .peek span { color: #8b909a; font-size: 12px; }
+
+    .float-chip {
+      left: 50%;
+      bottom: 82px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border: 0;
+      border-radius: 999px;
+      background: #fff;
+      box-shadow: 0 10px 24px rgba(22, 24, 40, 0.12);
+      white-space: nowrap;
+      transform: translateX(-50%);
+    }
+
+    .pip {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #178a4c;
+    }
+
+    .fill, .push {
+      position: absolute;
+      inset: 0;
+      overflow: auto;
+      background: #f7f8fb;
+    }
+
+    .fill { padding: 40px 14px 78px; }
+    .fill.plain { padding: 36px 14px 16px; }
+
+    .now-home {
+      position: absolute;
+      inset: 0 0 76px;
+      display: grid;
+      align-content: start;
+      gap: 10px;
+      overflow: auto;
+      padding: 36px 14px 12px;
+      background: #f7f8fb;
+    }
+
+    .now-top { display: flex; align-items: center; justify-content: space-between; }
+    .brand { font-size: 18px; font-weight: 650; letter-spacing: -0.02em; }
+
+    .now-card {
+      display: flex;
+      gap: 12px;
+      width: 100%;
+      padding: 10px;
+      border: 0;
+      border-radius: 18px;
+      background: #fff;
+      box-shadow: 0 10px 28px rgba(22, 24, 40, 0.06);
+      text-align: left;
+    }
+
+    .now-card h3 { font-size: 22px; }
+    .thumb { position: relative; flex: none; width: 108px; height: 84px; overflow: hidden; border-radius: 12px; }
+    .thumb .yard svg { transform: scale(1.7); transform-origin: 38% 62%; }
+
+    .tank-row, .rows button, .agenda-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 10px 12px;
+      border: 0;
+      border-radius: 14px;
+      background: #fff;
+      text-align: left;
+    }
+
+    .rows button:hover, .agenda-item:hover, .tank-row:hover { background: #f3f5f8; }
+    .tank-row strong, .tank-row small, .agenda-item strong, .agenda-item small { display: block; }
+    .tank-row small, .agenda-item small { color: #8b909a; font-size: 11px; }
+
+    .level {
+      position: relative;
+      display: block;
+      flex: none;
+      width: 18px;
+      height: 36px;
+      overflow: hidden;
+      border: 1.5px solid #c5d0dc;
+      border-radius: 5px;
+    }
+
+    .level i { position: absolute; right: 0; bottom: 0; left: 0; background: #6aa6d8; }
+
+    .section { display: grid; gap: 6px; }
+    .rows { display: grid; gap: 6px; }
+    .rows button strong { flex: 1; }
+    .rows button .end, .rows .end { color: #8b909a; font-size: 12px; font-weight: 400; }
+    .rows .ico { display: grid; place-items: center; width: 18px; color: #1b1d22; }
+
+    .split { position: absolute; inset: 0; display: flex; flex-direction: column; padding-top: 28px; }
+    .split-yard { position: relative; height: 34%; min-height: 150px; }
+    .split-card {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-height: 0;
+      margin: 0 8px 14px;
+      overflow: hidden;
+      border-radius: 20px;
+      background: #fff;
+      box-shadow: 0 12px 32px rgba(22, 24, 40, 0.1);
+    }
+
+    .split-scroll { overflow: auto; padding: 0 12px 12px; }
+    .split-now { display: grid; gap: 6px; padding-top: 2px; }
+    .split-now h3 { font-size: 22px; }
+
+    .seg { display: flex; align-items: center; gap: 2px; padding: 8px; }
+
+    .seg button {
+      flex: 1;
+      height: 28px;
+      padding: 0 2px;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: #8b909a;
+      font-size: 11px;
+      font-weight: 650;
+    }
+
+    .seg button.iconly { flex: none; width: 28px; display: grid; place-items: center; }
+    .seg button[aria-pressed="true"] { background: #1b1d22; color: #fff; }
+
+    .push { padding: 32px 0 16px; }
+    .crop { position: relative; height: 140px; }
+    .push-body { padding: 8px 14px 20px; }
+
+    .paper {
+      padding: 12px;
+      border-radius: 18px;
+      background: #fff;
+      box-shadow: 0 10px 28px rgba(22, 24, 40, 0.05);
+    }
+
+    .crumb {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-bottom: 8px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: #8b909a;
+    }
+
+    .backbar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .backbar h2 { flex: 1; }
+
+    .obj { display: flex; flex-direction: column; gap: 8px; }
+
+    .stepper { display: flex; align-items: center; gap: 8px; }
+    .stepper h2 { flex: 1; text-align: center; }
+    .count { color: #8b909a; font-size: 11px; text-align: center; }
+
+    .icon-btn {
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border: 1px solid #e6e8ee;
+      border-radius: 10px;
+      background: #fff;
+      color: #1b1d22;
+    }
+
+    .icon-btn[aria-pressed="true"] { border-color: #1b1d22; background: #1b1d22; color: #fff; }
+
+    .name-row { display: flex; align-items: center; gap: 8px; }
+    .name-row h3 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tool-row { display: flex; gap: 6px; }
+
+    .chip {
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .chip.on { background: #e5f6ec; color: #178a4c; }
+    .chip.off { background: #f3f5f8; color: #8b909a; }
+
+    .hero-num { font-size: 32px; font-weight: 650; letter-spacing: -0.03em; }
+    .hero-num small { color: #8b909a; font-size: 14px; font-weight: 650; }
+    .hero-sub, .meta, .note { color: #8b909a; }
+    .note { font-size: 12px; }
+
+    .facts { display: grid; gap: 4px; }
+    .facts div { display: flex; justify-content: space-between; gap: 12px; }
+    .facts dt { color: #8b909a; }
+    .facts dd { margin: 0; }
+
+    .rings { display: flex; gap: 8px; }
+
+    .ring {
+      display: grid;
+      place-items: center;
+      width: 38px;
+      height: 38px;
+      padding: 0;
+      border-radius: 50%;
+      background: transparent;
+    }
+
+    .ring.play { color: #178a4c; border: 1.5px solid #178a4c; }
+    .ring.stop { color: #d64545; border: 1.5px solid #d64545; }
+    .ring.cal { color: #2f5bff; border: 1.5px solid #2f5bff; }
+    .ring.play.held { background: rgba(23, 138, 76, 0.16); }
+
+    .ranges { display: flex; gap: 6px; }
+    .ranges span, .day {
+      padding: 4px 8px;
+      border: 0;
+      border-radius: 999px;
+      background: #f3f5f8;
+      color: #8b909a;
+      font-size: 11px;
+      font-weight: 650;
+    }
+
+    .ranges span[aria-current="true"] { background: #1b1d22; color: #fff; }
+    .chart { display: block; width: 100%; height: 72px; margin-top: 4px; }
+
+    .log { display: grid; gap: 6px; padding: 0; margin: 0; list-style: none; }
+    .log li { display: grid; grid-template-columns: 36px 28px 1fr auto; gap: 6px; align-items: baseline; font-size: 12px; }
+    .log time { color: #8b909a; }
+    .log .in { color: #178a4c; font-weight: 700; }
+    .log .out { color: #2f5bff; font-weight: 700; }
+    .log code { font-family: ui-monospace, monospace; font-size: 11px; }
+
+    .eyebrow {
+      color: #8b909a;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .eyebrow.live { color: #178a4c; }
+
+    .page-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+
+    .plus {
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      border: 1px solid #e6e8ee;
+      border-radius: 12px;
+      background: #fff;
+      font-size: 22px;
+      line-height: 1;
+    }
+
+    .board-card {
+      padding: 12px;
+      border: 1px solid #e6e8ee;
+      border-radius: 16px;
+      background: #fff;
+      box-shadow: inset 3px 0 0 #2f5bff;
+    }
+
+    .board-open {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      text-align: left;
+    }
+
+    .badge {
+      display: grid;
+      place-items: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 7px;
+      background: #2f5bff;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .bays { display: grid; gap: 8px; margin-top: 10px; padding: 0; list-style: none; }
+    .bays li { display: flex; gap: 8px; align-items: flex-start; }
+    .bays p { font-size: 12px; }
+    .bays .empty { padding: 8px; border: 1px dashed #d5d8de; border-radius: 12px; color: #8b909a; }
+    .slotn { width: 16px; color: #8b909a; font-size: 12px; }
+
+    .days { display: flex; gap: 4px; margin: 8px 0 12px; }
+    .day { flex: 1; height: 32px; padding: 0; border-radius: 10px; }
+    .day[aria-pressed="true"] { background: #1b1d22; color: #fff; }
+
+    .agenda { display: grid; gap: 8px; margin-top: 8px; }
+    .agenda-item { background: #f7f8fb; }
+    .agenda-item i { width: 4px; align-self: stretch; border-radius: 4px; }
+    .agenda-item span { display: block; flex: 1; }
+    .agenda-item time { width: 42px; color: #8b909a; font-size: 12px; font-variant-numeric: tabular-nums; }
+
+    .field { display: grid; gap: 4px; margin-top: 10px; color: #8b909a; font-size: 12px; }
+    .field input, .field select {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #e6e8ee;
+      border-radius: 12px;
+      background: #fff;
+      color: #1b1d22;
+    }
+
+    .primary {
+      margin-top: 14px;
+      padding: 8px 14px;
+      border: 0;
+      border-radius: 12px;
+      background: #1b1d22;
+      color: #fff;
+    }
+
+    .glass button:focus-visible, .sync button:focus-visible {
+      outline: 2px solid #2f5bff;
+      outline-offset: 2px;
+    }
+  </style>
+</head>
+<body>
+  <div class="chrome">
+    <header class="picker">
+      <p>Mobile layouts <span>Four phones, the same Sunday morning. Each yard is drawn in the pale colours. Nothing here is wired to the dashboard.</span></p>
+      <a href="index.html">Styles</a>
+      <a href="object-pages.html">Object pages</a>
+      <a href="hardware-page.html">Hardware</a>
+      <a href="schedule-bar.html">Schedule bar</a>
+      <a href="mobile-now.html">Now, no yard</a>
+    </header>
+    <div class="sync">
+      <p id="sync-label">Every phone is on Home.</p>
+      <nav aria-label="Show the same screen on every phone">
+        <button type="button" data-all="home" aria-pressed="true">Home</button>
+        <button type="button" data-all="zone">Zone</button>
+        <button type="button" data-all="tank">Tank</button>
+        <button type="button" data-all="hardware">Hardware</button>
+        <button type="button" data-all="week">Schedules</button>
+      </nav>
+      <p class="sync-note">Sunday 6:12. Front lawn is watering, the bore pump is on, the rain tank is at 72%, and the veg beds start at 6:20. Signed in. Yard editing stays off, as it does below 768px today.</p>
+    </div>
+  </div>
+
+  <main class="board">
+    <article class="col" data-option="dock">
+      <h2>Dock</h2>
+      <p class="blurb">The eight destinations sit in a row across the top. The yard fills the screen, and the schedule film sits along the bottom. A block opens as a sheet. Hardware and Schedules fill the screen under the row.</p>
+      <div class="device" aria-label="Dock layout"><div class="glass"></div></div>
+    </article>
+    <article class="col" data-option="tabs">
+      <h2>Tabs</h2>
+      <p class="blurb">Five named tabs sit on the thumb. The yard, Hardware, and Schedules each take a full screen. Tanks, zones, pumps, and controllers share Blocks and open over the yard.</p>
+      <div class="device" aria-label="Tabs layout"><div class="glass"></div></div>
+    </article>
+    <article class="col" data-option="now">
+      <h2>Now</h2>
+      <p class="blurb">The phone opens on what is watering, the tank, and what runs next. The yard has its own tab. A block is a page, with a strip of the yard at the top.</p>
+      <div class="device" aria-label="Now layout"><div class="glass"></div></div>
+    </article>
+    <article class="col" data-option="split">
+      <h2>Split</h2>
+      <p class="blurb">The yard keeps the top third while you read Now, a tank, a zone, or a pump. Hardware and Schedules take the whole screen.</p>
+      <div class="device" aria-label="Split layout"><div class="glass"></div></div>
+    </article>
+  </main>
+
+  <script>
+    const ZONES = [
+      { name: "Front lawn", chip: "Running", chipClass: "on", reported: "On", wanted: "On", link: "Shed · bay 2", held: true, focus: "lawn" },
+      { name: "Veg beds", chip: "Off", chipClass: "off", reported: "Off", wanted: "Off", link: "Shed · bay 2", held: false, focus: "veg" },
+      { name: "Orchard", chip: "Off", chipClass: "off", reported: "Off", wanted: "Off", link: "Shed · bay 2", held: false, focus: "orchard" },
+      { name: "Back lawn", chip: "Off", chipClass: "off", reported: "Off", wanted: "Off", link: "Not linked", held: false, focus: "back" },
+    ];
+
+    const ICONS = {
+      yard: '<svg viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M3 12.5l6-8 6 8" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M5 12.5V15h8v-2.5" stroke="currentColor" stroke-width="1.6"/></svg>',
+      tank: '<svg viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="4" y="3" width="10" height="12" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M4 9h10" stroke="currentColor" stroke-width="1.6"/></svg>',
+      zone: '<svg viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="3" y="3" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="10" y="3" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="10" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="10" y="10" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/></svg>',
+      pump: '<svg viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="3" stroke="currentColor" stroke-width="1.6"/><path d="M9 2.5v2.2M9 13.3v2.2M2.5 9h2.2M13.3 9h2.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+      controller: '<svg viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><rect x="3" y="4" width="12" height="10" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M6 8h.01M6 11h.01M9 8h3M9 11h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+      hardware: '<svg viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><path d="M4 13V5h6l4 4v4H4z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>',
+      schedules: '<svg viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.6"/><path d="M9 6v3.2L11.2 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+      settings: '<svg viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="2.2" stroke="currentColor" stroke-width="1.6"/><path d="M9 2.8v2M9 13.2v2M2.8 9h2M13.2 9h2M4.4 4.4l1.4 1.4M12.2 12.2l1.4 1.4M13.6 4.4l-1.4 1.4M5.8 12.2l-1.4 1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+      now: '<svg viewBox="0 0 18 18" width="18" height="18" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="9" r="2.1" fill="currentColor"/></svg>',
+      person: '<svg viewBox="0 0 18 18" width="16" height="16" fill="none" aria-hidden="true"><circle cx="9" cy="6.5" r="2.3" stroke="currentColor" stroke-width="1.4"/><path d="M4.2 14.2c.8-2.4 2.4-3.4 4.8-3.4s4 1 4.8 3.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+      play: '<svg viewBox="0 0 18 18" width="16" height="16" fill="none" aria-hidden="true"><path d="M7 5.2v7.6L13 9 7 5.2z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
+      stop: '<svg viewBox="0 0 18 18" width="16" height="16" fill="none" aria-hidden="true"><rect x="5.2" y="5.2" width="7.6" height="7.6" rx="1.2" stroke="currentColor" stroke-width="1.4"/></svg>',
+      cal: '<svg viewBox="0 0 18 18" width="16" height="16" fill="none" aria-hidden="true"><rect x="3.5" y="4.5" width="11" height="10" rx="1.5" stroke="currentColor" stroke-width="1.4"/><path d="M3.5 8h11M7 3.5v2.5M11 3.5v2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+      chart: '<svg viewBox="0 0 18 18" width="16" height="16" fill="none" aria-hidden="true"><path d="M3 14h12M5 14V9M9 14V5M13 14V7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+      doc: '<svg viewBox="0 0 18 18" width="16" height="16" fill="none" aria-hidden="true"><path d="M6 3.5h4l3 3V14.5H6v-11z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M10 3.5V7h3" stroke="currentColor" stroke-width="1.4"/></svg>',
+      back: '<svg viewBox="0 0 18 18" width="16" height="16" fill="none" aria-hidden="true"><path d="M11 4L6 9l5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+      forward: '<svg viewBox="0 0 18 18" width="16" height="16" fill="none" aria-hidden="true"><path d="M7 4l5 5-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    };
+
+    const YARD = '<svg viewBox="0 0 360 250" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Yard">'
+      + '<rect width="360" height="250" fill="#d5d8dc"/>'
+      + '<polygon points="180,202 340,118 340,132 180,216 20,132 20,118" fill="#b7c0c6"/>'
+      + '<polygon points="180,28 340,114 180,198 20,114" fill="#e7ebed"/>'
+      + '<polygon points="180,44 322,118 180,184 38,118" fill="#d7e6d4"/>'
+      + '<g class="dimmable house"><polygon points="124,60 196,96 196,132 124,96" fill="#f7f4ef"/>'
+      + '<polygon points="196,96 270,60 270,96 196,132" fill="#e4ddd4"/>'
+      + '<polygon points="116,66 196,28 278,66 196,104" fill="#d4654a"/>'
+      + '<polygon points="236,46 250,52 250,66 236,60" fill="#c4553a"/></g>'
+      + '<g class="dimmable back"><polygon class="shape" points="58,112 112,138 156,118 102,94" fill="#8fd0c8"/></g>'
+      + '<g class="dimmable orchard"><polygon class="shape" points="214,124 270,98 318,122 258,150" fill="#c4b8f6"/>'
+      + '<circle cx="242" cy="118" r="6" fill="#7c6cf0"/><circle cx="268" cy="112" r="7" fill="#6d5ce0"/><circle cx="292" cy="124" r="6" fill="#7c6cf0"/></g>'
+      + '<g class="dimmable veg"><polygon class="shape" points="156,156 220,186 270,162 204,134" fill="#e6c07a"/>'
+      + '<path d="M170 160 l62 28 M184 152 l60 26 M198 144 l56 24" fill="none" stroke="#c47a24" stroke-width="1.4" opacity="0.7"/></g>'
+      + '<g class="dimmable lawn"><polygon class="shape" points="62,136 146,176 204,148 118,110" fill="#2eae62"/>'
+      + '<circle class="live" cx="132" cy="146" r="4" fill="#fff"/></g>'
+      + '<g class="dimmable tank"><ellipse cx="304" cy="156" rx="24" ry="10" fill="#c5d2de"/>'
+      + '<path d="M280 156 v22 a24 10 0 0 0 48 0 v-22" fill="#d5e0e8"/>'
+      + '<path d="M280 164 v14 a24 10 0 0 0 48 0 v-14 a24 10 0 0 1 -48 0" fill="#6aa6d8"/>'
+      + '<ellipse class="shape" cx="304" cy="156" rx="24" ry="10" fill="#8ea3b4"/></g>'
+      + '<g class="dimmable pump"><polygon class="shape" points="232,168 260,182 260,196 232,182" fill="#e07a3d"/>'
+      + '<polygon points="260,182 282,170 282,184 260,196" fill="#c4622c"/></g></svg>';
+
+    const IDS = ["dock", "tabs", "now", "split"];
+    const state = {};
+    const opened = new URLSearchParams(location.search).get("screen") || location.hash.replace("#", "");
+    const known = ["home", "zone", "tank", "hardware", "week"];
+    IDS.forEach((id) => {
+      state[id] = { screen: known.includes(opened) ? opened : "home", zone: 0, pane: null, day: "Sun" };
+    });
+
+    /**
+     * Draw the pale yard, fading every block except the one in focus.
+     *
+     * @param {string} focus Lawn, veg, orchard, back, tank, pump, or empty.
+     * @returns {string} The yard layer.
+     */
+    function yardLayer(focus) {
+      return `<div class="yard" data-focus="${focus}">${YARD}</div>`;
+    }
+
+    /**
+     * @param {string} kind Zone, tank, pump, or controller.
+     * @param {{ zone: number }} model The phone state.
+     * @returns {string} Which block the yard should keep bright.
+     */
+    function focusOf(kind, model) {
+      if (kind === "zone") return ZONES[model.zone].focus;
+      if (kind === "tank") return "tank";
+      if (kind === "pump") return "pump";
+      return "";
+    }
+
+    /**
+     * @param {string} go Screen id the button opens.
+     * @param {string} icon Icon key.
+     * @param {string} label Visible or accessible name.
+     * @param {boolean} on Whether this destination is current.
+     * @returns {string} A rail button.
+     */
+    function railButton(go, icon, label, on) {
+      return `<button type="button" data-go="${go}" aria-label="${label}"${on ? ' aria-current="page"' : ""}>${ICONS[icon]}</button>`;
+    }
+
+    /**
+     * @param {string} current Rail id that is current. Week is `schedules`.
+     * @returns {string} The top icon row and the account mark.
+     */
+    function rail(current) {
+      const items = [
+        ["home", "yard", "Yard"],
+        ["tank", "tank", "Tanks"],
+        ["zone", "zone", "Zones"],
+        ["pump", "pump", "Pumps"],
+        ["controller", "controller", "Controllers"],
+        ["hardware", "hardware", "Hardware"],
+        ["week", "schedules", "Schedules"],
+        ["settings", "settings", "Settings"],
+      ];
+      const buttons = items.map(([go, icon, label]) => railButton(go, icon, label, current === icon || (go === "week" && current === "schedules"))).join("");
+      return `<div class="rail"><div class="rail-scroll">${buttons}</div><button type="button" class="avatar" data-go="settings" aria-label="Account">${ICONS.person}<i class="dot ok"></i></button></div>`;
+    }
+
+    /**
+     * @param {string} current Mapped rail id.
+     * @returns {string} Dock chrome for one screen.
+     */
+    function renderDock(model) {
+      const current = model.screen === "home" ? "yard" : model.screen === "week" ? "schedules" : model.screen;
+      const showYard = ["home", "zone", "tank", "pump", "controller", "settings"].includes(model.screen);
+      const focus = model.screen === "zone" || model.screen === "tank" || model.screen === "pump" ? focusOf(model.screen, model) : "";
+      let fore = filmCard();
+      if (model.screen === "settings") fore = `<div class="dock-sheet"><div class="grab" aria-hidden="true"></div>${settingsBody()}</div>`;
+      else if (["zone", "tank", "pump", "controller"].includes(model.screen)) fore = `<div class="dock-sheet"><div class="grab" aria-hidden="true"></div>${objectCard(model.screen, model)}</div>`;
+      else if (model.screen === "hardware") fore = `<div class="under">${hardwareBody(true)}</div>`;
+      else if (model.screen === "week") fore = `<div class="under">${weekBody(model.day, true)}</div>`;
+      return rail(current) + (showYard ? yardLayer(focus) : "") + fore;
+    }
+
+    /**
+     * @param {Array<[string, string, string]>} items Go id, label, and icon key.
+     * @param {string} current Go id that is current. Empty highlights none.
+     * @returns {string} The thumb tab bar.
+     */
+    function tabbar(items, current) {
+      const buttons = items.map(([go, label, icon]) => {
+        return `<button type="button" data-go="${go}"${current === go ? ' aria-current="page"' : ""}>${ICONS[icon]}<span>${label}</span></button>`;
+      }).join("");
+      return `<nav class="tabbar">${buttons}</nav>`;
+    }
+
+    /**
+     * @param {{ screen: string, zone: number, pane: string | null, day: string }} model Phone state.
+     * @returns {string} Tabs layout.
+     */
+    function renderTabs(model) {
+      let current = "blocks";
+      if (model.screen === "home") current = "home";
+      else if (model.screen === "hardware") current = "hardware";
+      else if (model.screen === "week") current = "week";
+      else if (model.screen === "settings") current = "settings";
+      const bar = tabbar([
+        ["home", "Yard", "yard"],
+        ["blocks", "Blocks", "zone"],
+        ["hardware", "Hardware", "hardware"],
+        ["week", "Week", "schedules"],
+        ["settings", "More", "settings"],
+      ], current);
+      if (model.screen === "hardware") return `<div class="fill">${hardwareBody(true)}</div>${bar}`;
+      if (model.screen === "week") return `<div class="fill">${weekBody(model.day, true)}</div>${bar}`;
+      if (model.screen === "settings") return `<div class="fill">${settingsBody()}</div>${bar}`;
+      const focus = model.screen === "zone" || model.screen === "tank" || model.screen === "pump" ? focusOf(model.screen, model) : "";
+      let fore = peekCard();
+      if (model.screen === "blocks") fore = `<div class="tab-sheet tall"><div class="grab" aria-hidden="true"></div>${blocksBody()}</div>`;
+      else if (model.screen !== "home") fore = `<div class="tab-sheet"><div class="grab" aria-hidden="true"></div>${objectCard(model.screen, model)}</div>`;
+      return `${yardLayer(focus)}${fore}${bar}`;
+    }
+
+    /**
+     * @param {{ screen: string, zone: number, pane: string | null, day: string }} model Phone state.
+     * @returns {string} Now layout.
+     */
+    function renderNow(model) {
+      const bar = tabbar([
+        ["home", "Now", "now"],
+        ["yard", "Yard", "yard"],
+        ["week", "Week", "schedules"],
+        ["hardware", "Hardware", "hardware"],
+      ], ["home", "yard", "week", "hardware"].includes(model.screen) ? model.screen : "");
+      if (model.screen === "zone" || model.screen === "tank" || model.screen === "pump") return pushedObject(model.screen, model, "home", "Now");
+      if (model.screen === "controller") return pushedObject("controller", model, "hardware", "Hardware");
+      if (model.screen === "settings") {
+        return `<div class="push"><div class="push-body">${crumb("Now", "home")}<div class="paper">${settingsBody()}</div></div></div>`;
+      }
+      if (model.screen === "yard") {
+        return `${yardLayer("")}<button type="button" class="float-chip" data-go="zone" data-zone="0"><i class="pip"></i>Front lawn · 14 min</button>${bar}`;
+      }
+      if (model.screen === "hardware") return `<div class="fill">${hardwareBody(true)}</div>${bar}`;
+      if (model.screen === "week") return `<div class="fill">${weekBody(model.day, true)}</div>${bar}`;
+      return `${nowHome()}${bar}`;
+    }
+
+    /**
+     * @param {{ screen: string, zone: number, pane: string | null, day: string }} model Phone state.
+     * @returns {string} Split layout.
+     */
+    function renderSplit(model) {
+      if (model.screen === "hardware" || model.screen === "week" || model.screen === "settings") {
+        const title = model.screen === "hardware" ? "Controllers" : model.screen === "week" ? "Schedules" : "Settings";
+        const plus = model.screen === "settings" ? "" : model.screen === "hardware" ? "Add controller" : "Add schedule";
+        const body = model.screen === "hardware" ? hardwareBody(false) : model.screen === "week" ? weekBody(model.day, false) : settingsBody();
+        return `<div class="fill plain">${backbar("home", title, plus)}${body}</div>`;
+      }
+      const focus = model.screen === "zone" || model.screen === "tank" || model.screen === "pump" ? focusOf(model.screen, model) : "";
+      const body = model.screen === "home" ? splitNow() : objectCard(model.screen, model);
+      return `<div class="split"><div class="split-yard">${yardLayer(focus)}</div><div class="split-card">${segment(model.screen)}<div class="split-scroll">${body}</div></div></div>`;
+    }
+
+    /**
+     * @param {string} screen Open screen.
+     * @returns {string} The split control.
+     */
+    function segment(screen) {
+      const items = [["home", "Now"], ["tank", "Tanks"], ["zone", "Zones"], ["pump", "Pumps"]];
+      const text = items.map(([go, label]) => `<button type="button" data-go="${go}"${screen === go ? ' aria-pressed="true"' : ""}>${label}</button>`).join("");
+      const hardware = `<button type="button" class="iconly" data-go="hardware" aria-label="Hardware">${ICONS.hardware}</button>`;
+      const week = `<button type="button" class="iconly" data-go="week" aria-label="Schedules">${ICONS.schedules}</button>`;
+      return `<div class="seg">${text}${hardware}${week}</div>`;
+    }
+
+    /** @returns {string} The clock, the lane, and the line that is on. */
+    function filmCard() {
+      return `<div class="film-card"><div class="film"><i class="lane"></i>`
+        + '<i class="bar" style="left:18%;width:14%;background:#2f5bff;opacity:.45"></i>'
+        + '<i class="bar run" style="left:42%;width:12%;background:#178a4c"></i>'
+        + '<i class="bar" style="left:54%;width:10%;background:#c47a24"></i>'
+        + '<i class="needle" data-time="6:12"></i></div>'
+        + '<div class="ticks"><span>3:12</span><span>9:12</span></div>'
+        + '<button type="button" class="plate" data-go="zone" data-zone="0"><strong>Front lawn</strong><span>6:00–6:20</span><em>14 min</em></button>'
+        + '<p class="later-line"><span class="eyebrow">Later</span> Veg beds · 6:20</p></div>';
+    }
+
+    /** @returns {string} The card over the Tabs yard. */
+    function peekCard() {
+      return `<div class="peek">`
+        + '<button type="button" data-go="zone" data-zone="0"><i class="pip"></i><strong>Front lawn</strong><span>14 min</span></button>'
+        + '<button type="button" data-go="tank"><strong>Rain tank</strong><span>72%</span></button>'
+        + '<button type="button" data-go="week"><span class="eyebrow">Later</span><strong>Veg beds</strong><span>6:20</span></button>'
+        + "</div>";
+    }
+
+    /** @returns {string} The Now home. */
+    function nowHome() {
+      return `<div class="now-home">`
+        + `<header class="now-top"><div><p class="brand">Watering</p><p class="meta">Sunday 6:12</p></div>`
+        + `<button type="button" class="avatar" data-go="settings" aria-label="Account">${ICONS.person}<i class="dot ok"></i></button></header>`
+        + `<button type="button" class="now-card" data-go="zone" data-zone="0"><div class="thumb">${yardLayer("lawn")}</div>`
+        + '<div><p class="eyebrow live">On now</p><h3>Front lawn</h3><p>14 min left</p><p class="meta">Bore pump is on</p></div></button>'
+        + '<button type="button" class="tank-row" data-go="tank"><span class="level" aria-hidden="true"><i style="height:72%"></i></span><span><strong>Rain tank</strong><small>18,400 L · 72%</small></span></button>'
+        + '<div class="section"><p class="eyebrow">Later</p><button type="button" class="tank-row" data-go="week"><span><strong>Veg beds</strong><small>6:20 · 20 min</small></span></button></div>'
+        + `<div class="section"><p class="eyebrow">Zones</p><div class="rows">${zoneRows()}</div></div>`
+        + "</div>";
+    }
+
+    /** @returns {string} One row per zone. */
+    function zoneRows() {
+      return ZONES.map((zone, index) => {
+        return `<button type="button" data-go="zone" data-zone="${index}">${index === 0 ? '<i class="pip"></i>' : ""}<strong>${zone.name}</strong><span class="end">${zone.chip}</span></button>`;
+      }).join("");
+    }
+
+    /** @returns {string} The split Now pane. */
+    function splitNow() {
+      return `<div class="split-now"><p class="eyebrow live">On now</p><h3>Front lawn</h3><p>14 min left · Bore pump is on</p>`
+        + '<div class="rows">'
+        + '<button type="button" data-go="zone" data-zone="0"><strong>Open zone</strong><span class="end">On</span></button>'
+        + '<button type="button" data-go="tank"><strong>Rain tank</strong><span class="end">72%</span></button>'
+        + '<button type="button" data-go="week"><strong>Later</strong><span class="end">Veg beds 6:20</span></button>'
+        + '<button type="button" data-go="controller"><strong>Shed</strong><span class="end">shed/</span></button>'
+        + "</div></div>";
+    }
+
+    /**
+     * @param {string} kind Object kind.
+     * @param {{ zone: number, pane: string | null }} model Phone state.
+     * @param {string} backGo Screen the crumb opens.
+     * @param {string} backLabel Crumb label.
+     * @returns {string} A full page with a yard strip and the object card.
+     */
+    function pushedObject(kind, model, backGo, backLabel) {
+      const focus = focusOf(kind, model);
+      return `<div class="push"><div class="crop">${yardLayer(focus)}</div><div class="push-body">${crumb(backLabel, backGo)}<div class="paper">${objectCard(kind, model)}</div></div></div>`;
+    }
+
+    /**
+     * @param {string} label Where Back returns.
+     * @param {string} go Screen id.
+     * @returns {string} A back crumb.
+     */
+    function crumb(label, go) {
+      return `<button type="button" class="crumb" data-go="${go}">${ICONS.back}<span>${label}</span></button>`;
+    }
+
+    /**
+     * @param {string} go Screen the back button opens.
+     * @param {string} title Page title.
+     * @param {string} plus Accessible name for the add button, or empty.
+     * @returns {string} A back row.
+     */
+    function backbar(go, title, plus) {
+      const add = plus ? `<button type="button" class="plus" aria-label="${plus}">+</button>` : "";
+      return `<div class="backbar"><button type="button" class="icon-btn" data-go="${go}" aria-label="Back">${ICONS.back}</button><h2>${title}</h2>${add}</div>`;
+    }
+
+    /**
+     * @param {string} title Page title.
+     * @param {string} plus Accessible name for the add button.
+     * @returns {string} Title and plus.
+     */
+    function pageHead(title, plus) {
+      return `<div class="page-head"><h2>${title}</h2><button type="button" class="plus" aria-label="${plus}">+</button></div>`;
+    }
+
+    /** @returns {string} The block list shared by Tabs. */
+    function blocksBody() {
+      return `<h2>Blocks</h2><div class="rows">`
+        + `<button type="button" data-go="tank"><span class="ico">${ICONS.tank}</span><strong>Rain tank</strong><span class="end">72%</span></button>`
+        + ZONES.map((zone, index) => `<button type="button" data-go="zone" data-zone="${index}"><span class="ico">${ICONS.zone}</span><strong>${zone.name}</strong><span class="end">${zone.chip}</span></button>`).join("")
+        + `<button type="button" data-go="pump"><span class="ico">${ICONS.pump}</span><strong>Bore pump</strong><span class="end">Running</span></button>`
+        + `<button type="button" data-go="controller"><span class="ico">${ICONS.controller}</span><strong>Shed</strong><span class="end">shed/</span></button>`
+        + "</div>";
+    }
+
+    /**
+     * @param {boolean} head Whether to include the title row.
+     * @returns {string} The Controllers page.
+     */
+    function hardwareBody(head) {
+      const title = head ? pageHead("Controllers", "Add controller") : "";
+      return `${title}<article class="board-card"><button type="button" class="board-open" data-go="controller"><span class="badge">1</span><span><h3>Shed</h3><p class="meta">shed/</p></span></button>`
+        + '<ul class="bays"><li><span class="slotn">1</span><div><strong>Sensor</strong><p>Rain tank <span class="meta">18,402</span></p></div></li>'
+        + '<li><span class="slotn">2</span><div><strong>Solenoids</strong><p>Front lawn <span class="meta">on</span></p><p>Veg beds <span class="meta">off</span></p><p>Orchard <span class="meta">off</span></p></div></li>'
+        + '<li><span class="slotn">3</span><div><strong>Pump</strong><p>Bore pump <span class="meta">on</span></p></div></li>'
+        + '<li class="empty"><span class="slotn">4</span><div><strong>Empty</strong></div></li></ul></article>';
+    }
+
+    /**
+     * @param {string} day Short weekday.
+     * @param {boolean} head Whether to include the title row.
+     * @returns {string} One day of the week.
+     */
+    function weekBody(day, head) {
+      const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+      const long = { Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday", Sun: "Sunday" };
+      const runs = day === "Sun" ? [
+        ["6:00", "#178a4c", "Front lawn", "20 min · on", "0"],
+        ["6:20", "#c47a24", "Veg beds", "20 min", "1"],
+        ["18:00", "#7c6cf0", "Orchard", "15 min", "2"],
+      ] : [];
+      const buttons = days.map((name) => `<button type="button" class="day" data-day="${name}"${name === day ? ' aria-pressed="true"' : ""}>${name}</button>`).join("");
+      const list = runs.length
+        ? runs.map((run) => `<button type="button" class="agenda-item" data-go="zone" data-zone="${run[4]}"><time>${run[0]}</time><i style="background:${run[1]}"></i><span><strong>${run[2]}</strong><small>${run[3]}</small></span></button>`).join("")
+        : '<p class="note">Nothing on this day.</p>';
+      return `${head ? pageHead("Schedules", "Add schedule") : ""}<div class="days">${buttons}</div><p class="eyebrow">${long[day]}</p><div class="agenda">${list}</div>`;
+    }
+
+    /** @returns {string} Time zone, coordinates, and style. */
+    function settingsBody() {
+      return '<h2>Settings</h2>'
+        + '<label class="field">Time zone<input value="Australia/Sydney" autocomplete="off"></label>'
+        + '<label class="field">Latitude<input value="-33.87" autocomplete="off"></label>'
+        + '<label class="field">Longitude<input value="151.21" autocomplete="off"></label>'
+        + '<label class="field">Style<select><option>Pale</option><option>Infographic</option></select></label>'
+        + '<button type="button" class="primary">Save site</button>'
+        + '<p class="note">Style stays on this phone.</p>';
+    }
+
+    /**
+     * @param {string} title Stepper heading.
+     * @param {string} kind Step key.
+     * @param {number} index Zero-based position.
+     * @param {number} count How many objects of this kind.
+     * @returns {string} Previous, title, and next.
+     */
+    function stepper(title, kind, index, count) {
+      return `<div class="stepper"><button type="button" class="icon-btn" data-step="${kind}:-1" aria-label="Previous"${index === 0 ? " disabled" : ""}>${ICONS.back}</button>`
+        + `<h2>${title}</h2>`
+        + `<button type="button" class="icon-btn" data-step="${kind}:1" aria-label="Next"${index >= count - 1 ? " disabled" : ""}>${ICONS.forward}</button></div>`
+        + `<p class="count">${index + 1} of ${count}</p>`;
+    }
+
+    /**
+     * @param {string} kind Object kind.
+     * @param {{ pane: string | null }} model Phone state.
+     * @returns {string} History and log buttons. A controller has history only.
+     */
+    function toolRow(kind, model) {
+      if (kind === "controller") {
+        const on = model.pane === "history" ? ' aria-pressed="true"' : "";
+        return `<span class="tool-row"><button type="button" class="icon-btn" data-pane="history" aria-label="History"${on}>${ICONS.doc}</button></span>`;
+      }
+      const history = model.pane === "history" ? ' aria-pressed="true"' : "";
+      const log = model.pane === "log" ? ' aria-pressed="true"' : "";
+      return `<span class="tool-row"><button type="button" class="icon-btn" data-pane="history" aria-label="History"${history}>${ICONS.chart}</button>`
+        + `<button type="button" class="icon-btn" data-pane="log" aria-label="Log"${log}>${ICONS.doc}</button></span>`;
+    }
+
+    /**
+     * @param {boolean} held Whether the schedule has started this output.
+     * @param {boolean} calendar Whether to include the schedule ring.
+     * @returns {string} Outline command rings.
+     */
+    function rings(held, calendar) {
+      const play = `<button type="button" class="ring play${held ? " held" : ""}" aria-label="On">${ICONS.play}</button>`;
+      const stop = `<button type="button" class="ring stop" aria-label="Off">${ICONS.stop}</button>`;
+      const cal = calendar ? `<button type="button" class="ring cal" aria-label="Schedule">${ICONS.cal}</button>` : "";
+      return `<div class="rings">${play}${stop}${cal}</div>`;
+    }
+
+    /**
+     * @param {string} kind Object kind.
+     * @param {{ zone: number, pane: string | null }} model Phone state.
+     * @returns {string} The object card.
+     */
+    function objectCard(kind, model) {
+      const count = kind === "zone" ? ZONES.length : 1;
+      const index = kind === "zone" ? model.zone : 0;
+      const title = { zone: "Zones", tank: "Tanks", pump: "Pumps", controller: "Controllers" }[kind];
+      return `<article class="obj">${stepper(title, kind, index, count)}${nameRow(kind, model)}${model.pane ? pane(kind, model) : details(kind, model)}</article>`;
+    }
+
+    /**
+     * @param {string} kind Object kind.
+     * @param {{ zone: number, pane: string | null }} model Phone state.
+     * @returns {string} Name, status, and the pane buttons.
+     */
+    function nameRow(kind, model) {
+      if (kind === "zone") {
+        const zone = ZONES[model.zone];
+        return `<div class="name-row"><h3>${zone.name}</h3><span class="chip ${zone.chipClass}">${zone.chip}</span>${toolRow(kind, model)}</div>`;
+      }
+      if (kind === "tank") return `<div class="name-row"><h3>Rain tank</h3>${toolRow(kind, model)}</div>`;
+      if (kind === "pump") return `<div class="name-row"><h3>Bore pump</h3><span class="chip on">Running</span>${toolRow(kind, model)}</div>`;
+      return `<div class="name-row"><h3>Shed</h3>${toolRow(kind, model)}</div>`;
+    }
+
+    /**
+     * @param {string} kind Object kind.
+     * @param {{ zone: number }} model Phone state.
+     * @returns {string} Readings and command rings.
+     */
+    function details(kind, model) {
+      if (kind === "zone") {
+        const zone = ZONES[model.zone];
+        const linked = zone.link !== "Not linked";
+        const commands = linked ? `${rings(zone.held, true)}<p class="note">On and off do not start the pump.</p>` : '<p class="note">This zone is not linked.</p>';
+        return `<dl class="facts"><div><dt>Reported</dt><dd>${zone.reported}</dd></div><div><dt>Wanted</dt><dd>${zone.wanted}</dd></div><div><dt>Link</dt><dd>${zone.link}</dd></div></dl>${commands}`;
+      }
+      if (kind === "tank") {
+        return '<p class="hero-num">18,400 <small>L</small></p><p class="hero-sub">72% of 25,500 L</p>'
+          + '<dl class="facts"><div><dt>Raw</dt><dd>612</dd></div><div><dt>Sensor</dt><dd>Shed · bay 1</dd></div></dl>';
+      }
+      if (kind === "pump") {
+        return '<dl class="facts"><div><dt>Reported</dt><dd>On</dd></div><div><dt>Wanted</dt><dd>On</dd></div><div><dt>Sources</dt><dd>Rain tank</dd></div></dl>'
+          + rings(true, false);
+      }
+      return '<p class="meta">shed/</p><ul class="bays"><li><span class="slotn">1</span><div><strong>Sensor</strong><p>Rain tank</p></div></li>'
+        + '<li><span class="slotn">2</span><div><strong>Solenoids</strong><p>Front lawn · on</p></div></li>'
+        + '<li><span class="slotn">3</span><div><strong>Pump</strong><p>Bore pump · on</p></div></li>'
+        + '<li class="empty"><span class="slotn">4</span><div><strong>Empty</strong></div></li></ul>';
+    }
+
+    /**
+     * @param {string} kind Object kind.
+     * @param {{ zone: number, pane: string | null }} model Phone state.
+     * @returns {string} History chart or the log.
+     */
+    function pane(kind, model) {
+      if (kind === "controller" || model.pane === "log") {
+        const name = kind === "zone" ? ZONES[model.zone].name : kind === "pump" ? "Bore pump" : kind === "tank" ? "Rain tank" : "Shed";
+        return `<ul class="log"><li><time>6:12</time><span class="in">in</span><span>${name}</span><code>on</code></li>`
+          + `<li><time>6:00</time><span class="out">out</span><span>${name}</span><code>on</code></li>`
+          + `<li><time>5:40</time><span class="in">in</span><span>${name}</span><code>off</code></li></ul>`;
+      }
+      const caption = kind === "tank" ? "Litres, last 24 hours." : "On and off, last 24 hours.";
+      const chart = kind === "tank"
+        ? '<svg class="chart" viewBox="0 0 280 72" aria-hidden="true"><path d="M0 40 C40 42 60 30 90 28 S150 22 180 24 240 18 280 16 V72 H0 Z" fill="rgba(47,91,255,.12)"/><path d="M0 40 C40 42 60 30 90 28 S150 22 180 24 240 18 280 16" fill="none" stroke="#2f5bff" stroke-width="2"/></svg>'
+        : '<svg class="chart" viewBox="0 0 280 72" aria-hidden="true"><path d="M0 58 H40 V18 H110 V58 H160 V18 H200 V58 H280" fill="none" stroke="#178a4c" stroke-width="2"/></svg>';
+      return `<div class="pane"><p class="note">${caption}</p><div class="ranges"><span aria-current="true">24 h</span><span>7 d</span><span>30 d</span><span>1 y</span></div>${chart}</div>`;
+    }
+
+    /** Paint every phone from the current state. */
+    function render() {
+      const views = { dock: renderDock, tabs: renderTabs, now: renderNow, split: renderSplit };
+      IDS.forEach((id) => {
+        const glass = document.querySelector(`[data-option="${id}"] .glass`);
+        glass.innerHTML = `<div class="status"><span>6:12</span></div><div class="home-ind" aria-hidden="true"></div><div class="stage">${views[id](state[id])}</div>`;
+      });
+      const screens = IDS.map((id) => state[id].screen);
+      const same = screens.every((screen) => screen === screens[0]);
+      const names = {
+        home: "Home",
+        zone: "a zone",
+        tank: "a tank",
+        pump: "a pump",
+        controller: "a controller",
+        hardware: "Hardware",
+        week: "Schedules",
+        settings: "Settings",
+        blocks: "Blocks",
+        yard: "the yard",
+      };
+      document.querySelector("#sync-label").textContent = same
+        ? `Every phone is on ${names[screens[0]]}.`
+        : "The phones are on different screens.";
+      document.querySelectorAll("[data-all]").forEach((button) => {
+        button.setAttribute("aria-pressed", String(same && button.dataset.all === screens[0]));
+      });
+      document.querySelectorAll(".rail-scroll").forEach((scroller) => {
+        const current = scroller.querySelector('[aria-current="page"]');
+        if (!current) return;
+        scroller.scrollLeft = Math.max(0, current.offsetLeft - (scroller.clientWidth - current.offsetWidth) / 2);
+      });
+    }
+
+    document.querySelector(".board").addEventListener("click", (event) => {
+      const column = event.target.closest("[data-option]");
+      if (!column) return;
+      const id = column.dataset.option;
+      const go = event.target.closest("[data-go]");
+      const step = event.target.closest("[data-step]");
+      const paneButton = event.target.closest("[data-pane]");
+      const dayButton = event.target.closest("[data-day]");
+      if (!go && !step && !paneButton && !dayButton) return;
+      if (dayButton) state[id].day = dayButton.dataset.day;
+      if (go) {
+        state[id].screen = go.dataset.go;
+        state[id].pane = null;
+        if (go.dataset.zone != null && go.dataset.zone !== "") state[id].zone = Number(go.dataset.zone);
+      }
+      if (step && !step.hasAttribute("disabled")) {
+        const [kind, dir] = step.dataset.step.split(":");
+        if (kind === "zone") {
+          state[id].zone = Math.min(ZONES.length - 1, Math.max(0, state[id].zone + Number(dir)));
+        }
+        state[id].pane = null;
+      }
+      if (paneButton && !go) {
+        state[id].pane = state[id].pane === paneButton.dataset.pane ? null : paneButton.dataset.pane;
+      }
+      render();
+    });
+
+    document.querySelector(".sync").addEventListener("click", (event) => {
+      const all = event.target.closest("[data-all]");
+      if (!all) return;
+      IDS.forEach((id) => {
+        state[id].screen = all.dataset.all;
+        state[id].pane = null;
+        if (all.dataset.all === "zone") state[id].zone = 0;
+      });
+      render();
+    });
+
+    render();
+  </script>
+</body>
+</html>

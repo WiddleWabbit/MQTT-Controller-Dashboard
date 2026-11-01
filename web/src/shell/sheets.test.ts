@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   cameraCloseUp,
   cameraFocusId,
+  phoneLayout,
   scheduleListVisible,
   scheduleSummaryVisible,
   scheduleToggleVisible,
@@ -9,6 +10,14 @@ import {
   yardScheduleFocus,
   zoomToggleVisible,
 } from "./sheets";
+
+describe("phoneLayout", () => {
+  it("uses the phone frame at 700px and the desktop frame above that", () => {
+    expect(phoneLayout(700)).toBe(true);
+    expect(phoneLayout(701)).toBe(false);
+    expect(phoneLayout(1200)).toBe(false);
+  });
+});
 
 describe("widePage", () => {
   it("gives Hardware and Schedules the full width beside the rail", () => {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AccountPanel } from "./AccountPanel";
 import { Editor, EditorFrame } from "./editor/Editor";
 import { createObject, dropSourceTank, nextPlacement } from "./editor/edit";
 import { applySnapshot } from "./live/applySnapshot";
@@ -21,8 +22,11 @@ import type { ScheduleRequest, ScheduleRow, SiteSettings } from "./schedules/for
 import { SettingsPage } from "./settings/SettingsPage";
 import type { SiteRequest } from "./settings/site";
 import { MenuRail } from "./shell/MenuRail";
+import { PhoneFrame } from "./shell/PhoneFrame";
+import { PhoneHome } from "./shell/PhoneHome";
+import { phoneHome } from "./shell/phone";
 import { ScheduleBar } from "./shell/ScheduleBar";
-import { cameraCloseUp, scheduleSummaryVisible, widePage, yardScheduleFocus } from "./shell/sheets";
+import { cameraCloseUp, phoneLayout, scheduleSummaryVisible, widePage, yardScheduleFocus } from "./shell/sheets";
 import { YardTools } from "./shell/YardTools";
 import { fieldBackground, type YardStyle } from "./yard/appearance";
 import { LIVE_WEATHER } from "./yard/daylight";
@@ -54,7 +58,8 @@ export function App() {
   const [message, setMessage] = useState("");
   const [notice, setNotice] = useState("");
   const [ready, setReady] = useState(false);
-  const [width, setWidth] = useState(0);
+  const [width, setWidth] = useState(() => (typeof window === "undefined" ? 701 : window.innerWidth));
+  const [clock, setClock] = useState(() => new Date());
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<YardLayout | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -76,6 +81,15 @@ export function App() {
     window.addEventListener("resize", read);
     return () => window.removeEventListener("resize", read);
   }, []);
+
+  useEffect(() => {
+    if (!phoneLayout(width)) {
+      return;
+    }
+    setClock(new Date());
+    const timer = window.setInterval(() => setClock(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, [width]);
 
   useEffect(() => {
     if (!editModeAvailable(width, authenticated)) {
@@ -576,6 +590,231 @@ export function App() {
     setOpenLog({ prefix, slot });
   };
 
+  const signIn = (password: string) => {
+    void postJson("/api/login", { password }).then((response) => {
+      if (response.status === 204) {
+        setAuthenticated(true);
+        setMessage("");
+        return;
+      }
+      if (response.status === 409) {
+        setMessage("Set the first password below. From another computer, use the setup token printed by the server.");
+        return;
+      }
+      setMessage("That password was not accepted.");
+    });
+  };
+
+  const setUp = (password: string, setupToken: string) => {
+    const body: { password: string; setup_token?: string } = { password };
+    if (setupToken.trim() !== "") {
+      body.setup_token = setupToken.trim();
+    }
+    void postJson("/api/setup", body).then((response) => {
+      if (response.status === 201) {
+        setAuthenticated(true);
+        setMessage("");
+        return;
+      }
+      if (response.status === 409) {
+        setMessage("An account already exists. Log in.");
+        return;
+      }
+      setMessage("Setup was not accepted. Check the password length and the setup token.");
+    });
+  };
+
+  const signOut = () => {
+    void fetch("/api/logout", { method: "POST", credentials: "same-origin" }).then(() => {
+      setAuthenticated(false);
+      setNotice("");
+    });
+  };
+
+  if (phoneLayout(width)) {
+    const home = phoneHome({
+      objects: shownLayout?.objects ?? [],
+      bindings: bindings?.items ?? [],
+      reported: snapshot?.reported ?? [],
+      levels: snapshot?.levels ?? [],
+      schedules,
+      now: clock,
+      timeZone: site.timezone,
+    });
+    const openBlock = (kind: "tank" | "zone" | "pump", id: string) => {
+      setPage(kind);
+      setFocusId(id);
+      setSelectedId(id);
+    };
+    return (
+      <PhoneFrame
+        page={page}
+        clockLabel={home.clockLabel}
+        onPage={(next) => {
+          setPage(next);
+          if (next === "yard") {
+            setFocusId(null);
+          }
+        }}
+        onAccount={() => setPage("settings")}
+      >
+        {notice === "" ? null : <p className="notice">{notice}</p>}
+        {page === "yard" ? (
+          <PhoneHome
+            objects={shownLayout?.objects ?? []}
+            bindings={bindings?.items ?? []}
+            reported={snapshot?.reported ?? []}
+            levels={snapshot?.levels ?? []}
+            schedules={schedules}
+            now={clock}
+            timeZone={site.timezone}
+            onOpen={(target) => {
+              if (target.kind === "schedule") {
+                setScheduleFocusId(target.id);
+                setPage("schedules");
+                return;
+              }
+              openBlock(target.kind, target.id);
+            }}
+          />
+        ) : null}
+        {isWalkType(page) ? (
+          <div className="phone-page">
+            <button
+              type="button"
+              className="phone-crumb"
+              onClick={() => setPage(page === "controller" ? "hardware" : "yard")}
+            >
+              {page === "controller" ? "Hardware" : "Now"}
+            </button>
+            <ObjectPage
+              type={page}
+              object={focused}
+              binding={focusedBinding}
+              reported={snapshot?.reported ?? []}
+              desired={snapshot?.desired ?? []}
+              levels={snapshot?.levels ?? []}
+              cutoff={focusedCutoff}
+              slots={snapshot?.slots ?? []}
+              objects={shownLayout?.objects ?? []}
+              bindings={bindings?.items ?? []}
+              cutoffs={snapshot?.cutoff_unprotected ?? []}
+              authenticated={authenticated}
+              onCommand={onCommand}
+              onStep={(direction) => stepFocus(direction)}
+              onSave={authenticated ? saveObject : undefined}
+            />
+          </div>
+        ) : null}
+        {page === "hardware" ? (
+          <StatusPage
+            snapshot={snapshot}
+            authenticated={authenticated}
+            notice={notice}
+            onAddController={async (name, prefix) => {
+              const response = await postJson("/api/controllers", { name, prefix });
+              if (response.status === 204) {
+                setNotice("");
+                return "";
+              }
+              if (response.status === 401) {
+                setAuthenticated(false);
+                return "Log in to add a controller.";
+              }
+              if (response.status === 409) {
+                return "That prefix is already listed.";
+              }
+              return "The prefix was not accepted.";
+            }}
+            onRename={(prefix, name) => {
+              void fetch(`/api/controllers/${encodeURIComponent(prefix)}`, {
+                method: "PATCH",
+                credentials: "same-origin",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name }),
+              }).then((response) => {
+                if (response.status === 401) {
+                  setAuthenticated(false);
+                  setNotice("");
+                  setMessage("Log in to rename a controller.");
+                  return;
+                }
+                if (response.status !== 204) {
+                  setNotice("The name was not saved.");
+                }
+              });
+            }}
+            openLog={openLog}
+            logMessages={slotLog.messages}
+            logError={slotLog.error}
+            onOpenLog={openSlotLog}
+            onCloseLog={closeSlotLog}
+            onNotice={setNotice}
+            onDeletePrefix={(prefix) => {
+              void fetch(`/api/controllers/${encodeURIComponent(prefix)}`, {
+                method: "DELETE",
+                credentials: "same-origin",
+              })
+                .then((response) => {
+                  const outcome = deleteControllerOutcome(response.status);
+                  if (outcome.loginMessage !== "") {
+                    setAuthenticated(false);
+                    setNotice("");
+                    setMessage(outcome.loginMessage);
+                    return;
+                  }
+                  if (response.status === 409) {
+                    const names = linkedNames(prefix, bindings?.items ?? [], layout?.objects ?? []);
+                    setNotice(names.length > 0 ? deleteBlockedNotice(names) : outcome.notice);
+                    return;
+                  }
+                  setNotice(outcome.notice);
+                })
+                .catch(() => {
+                  setNotice("The controller was not deleted.");
+                });
+            }}
+            objects={layout?.objects ?? []}
+            bindings={bindings?.items ?? []}
+            onBind={saveBindings}
+          />
+        ) : null}
+        {page === "schedules" ? (
+          <SchedulesPage
+            presentation="day"
+            focusId={scheduleFocusId}
+            schedules={schedules}
+            site={site}
+            objects={layout?.objects ?? []}
+            authenticated={authenticated}
+            notice={notice}
+            now={clock}
+            onSave={saveSchedule}
+            onDelete={deleteSchedule}
+            onSite={saveTimezone}
+            onFocus={setScheduleFocusId}
+          />
+        ) : null}
+        {page === "settings" ? (
+          <div className="phone-page">
+            <button type="button" className="phone-crumb" onClick={() => setPage("yard")}>
+              Now
+            </button>
+            <AccountPanel authenticated={authenticated} message={message} onLogin={signIn} onSetup={setUp} onLogout={signOut} />
+            <SettingsPage
+              site={site}
+              authenticated={authenticated}
+              notice={notice}
+              style={style}
+              onStyle={chooseStyle}
+              onSave={saveSite}
+            />
+          </div>
+        ) : null}
+      </PhoneFrame>
+    );
+  }
+
   return (
     <div
       className={shellClass}
@@ -638,44 +877,9 @@ export function App() {
           }
           setPage(next);
         }}
-        onLogin={(password) => {
-          void postJson("/api/login", { password }).then((response) => {
-            if (response.status === 204) {
-              setAuthenticated(true);
-              setMessage("");
-              return;
-            }
-            if (response.status === 409) {
-              setMessage("Set the first password below. From another computer, use the setup token printed by the server.");
-              return;
-            }
-            setMessage("That password was not accepted.");
-          });
-        }}
-        onSetup={(password, setupToken) => {
-          const body: { password: string; setup_token?: string } = { password };
-          if (setupToken.trim() !== "") {
-            body.setup_token = setupToken.trim();
-          }
-          void postJson("/api/setup", body).then((response) => {
-            if (response.status === 201) {
-              setAuthenticated(true);
-              setMessage("");
-              return;
-            }
-            if (response.status === 409) {
-              setMessage("An account already exists. Log in.");
-              return;
-            }
-            setMessage("Setup was not accepted. Check the password length and the setup token.");
-          });
-        }}
-        onLogout={() => {
-          void fetch("/api/logout", { method: "POST", credentials: "same-origin" }).then(() => {
-            setAuthenticated(false);
-            setNotice("");
-          });
-        }}
+        onLogin={signIn}
+        onSetup={setUp}
+        onLogout={signOut}
       />
       <YardTools
         page={page}
