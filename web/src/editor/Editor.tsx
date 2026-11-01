@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { COLOURS } from "../yard/colours";
 import { isFinishedShape } from "../yard/body";
 import { outlineCorners } from "../yard/building";
+import { editModeAvailable } from "../yard/poses";
 import { grooveProfile } from "../yard/profile";
 import type {
   BindingItem,
   BlockShape,
-  ColourToken,
   FenceFlute,
   GrooveForm,
   ObjectType,
@@ -14,16 +13,12 @@ import type {
   SurfaceProfile,
   YardLayout,
 } from "../yard/types";
-import { assignHardware, editModeAvailable } from "../yard/poses";
 import {
-  bindingKind,
   changeObjectType,
-  channelsFor,
   chooseRoof,
   chooseShape,
   clearCornerCut,
   cutCorner,
-  hardwareKey,
   readCornerCuts,
   rotateQuarter,
   setCornerCut,
@@ -32,7 +27,6 @@ import {
   setPosition,
   setRoofRise,
 } from "./edit";
-import type { HardwareChoice } from "./edit";
 import { resizeFromAxisDrag } from "./handles";
 
 /** Inspector names for the four box corners and the two walls each bite cuts. */
@@ -52,8 +46,6 @@ const PALETTE: { type: ObjectType; label: string }[] = [
   { type: "decor", label: "Decor" },
   { type: "building", label: "Building" },
 ];
-
-const COLOUR_TOKENS: ColourToken[] = ["slate", "royal", "green", "blue", "amber", "soil"];
 
 const SOLIDS: { shape: BlockShape; label: string }[] = [
   { shape: "box", label: "Rectangle" },
@@ -85,7 +77,7 @@ function shapesFor(type: ObjectType): { shape: BlockShape; label: string }[] {
   return [...SOLIDS, ROUNDED];
 }
 
-type EditorTab = "yard" | "place" | "appearance" | "link";
+type EditorTab = "yard" | "place" | "appearance";
 
 /**
  * Render editor children only when edit mode is available.
@@ -111,10 +103,12 @@ export function EditorFrame(props: {
 }
 
 /**
- * Palette, selection inspector, and save for the yard draft.
+ * Card for the yard draft.
  *
- * Save and Cancel stay above four tabs. Yard adds a block. Place, Appearance,
- * and Link edit the selected block. Appearance is the third tab.
+ * Save and Cancel sit at the bottom. Yard, Place, and Appearance are the
+ * tabs. Yard chooses the next block. Place and Appearance edit the selected
+ * block. The name, the rotate ring, and the delete ring sit in the heading.
+ * Colour and hardware linking stay off this card.
  *
  * @param props - Draft document and the handlers that change it.
  * @returns The floating editor card.
@@ -122,13 +116,11 @@ export function EditorFrame(props: {
 export function Editor(props: {
   draft: YardLayout;
   selectedId: string | null;
-  choices: HardwareChoice[];
   bindings: BindingItem[];
   notice: string;
   onAdd: (type: ObjectType) => void;
   onChange: (object: SceneObject) => void;
   onDelete: (id: string) => void;
-  onBind: (items: BindingItem[]) => void;
   onSave: () => void;
   onCancel: () => void;
 }) {
@@ -154,19 +146,39 @@ export function Editor(props: {
     { id: "yard", label: "Yard", icon: <PlusIcon /> },
     { id: "place", label: "Place", icon: <MoveIcon /> },
     { id: "appearance", label: "Appearance", icon: <SwatchIcon /> },
-    { id: "link", label: "Link", icon: <LinkIcon /> },
   ];
+  const linked = selected !== null && props.bindings.some((item) => item.object_id === selected.id);
+  const chip = selected === null ? null : shapeChip(selected);
+  const typeLabel = selected === null ? "" : (PALETTE.find((item) => item.type === selected.type)?.label ?? "");
   return (
     <aside className="editor frost" aria-label="Edit yard">
-      <div className="row">
-        <button type="button" className="save" onClick={props.onSave}>
-          Save
-        </button>
-        <button type="button" onClick={props.onCancel}>
-          Cancel
-        </button>
-      </div>
-      {props.notice !== "" ? <p className="notice">{props.notice}</p> : null}
+      {selected === null ? null : (
+        <>
+          <header className="id">
+            <div>
+              <p className="eyebrow">{typeLabel}</p>
+              <input
+                className="name"
+                aria-label="Name"
+                value={selected.name}
+                onChange={(event) => props.onChange({ ...selected, name: event.target.value })}
+              />
+            </div>
+            <div className="rings">
+              <button type="button" className="cmd turn" aria-label="Rotate 90°" onClick={() => props.onChange(rotateQuarter(selected))}>
+                <RotateIcon />
+              </button>
+              <button type="button" className="cmd remove" aria-label="Delete" onClick={() => props.onDelete(selected.id)}>
+                <TrashIcon />
+              </button>
+            </div>
+          </header>
+          <div className="chips">
+            {linked ? <span className="status-word is-on">Linked</span> : null}
+            {chip === null ? null : <span className="status-word">{chip}</span>}
+          </div>
+        </>
+      )}
       <div className="editor-tabs" role="tablist" aria-label="Editor sections">
         {tabs.map((item) => (
           <button
@@ -183,62 +195,109 @@ export function Editor(props: {
           </button>
         ))}
       </div>
-      <div data-panel="yard" hidden={tab !== "yard"} role="tabpanel">
-        <div className="add-block">
-          <label>
-            Type
-            <select aria-label="Type" value={addType} onChange={(event) => setAddType(event.target.value as ObjectType)}>
-              {PALETTE.map((item) => (
-                <option key={item.type} value={item.type}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button type="button" onClick={() => props.onAdd(addType)}>
-            Add block
-          </button>
+      <div className="editor-body">
+        <div data-panel="yard" hidden={tab !== "yard"} role="tabpanel">
+          <div className="inspector">
+            <div className="section">
+              <p className="eyebrow">Add a block</p>
+              <div className="types" role="group" aria-label="Type">
+                {PALETTE.map((item) => (
+                  <button
+                    key={item.type}
+                    type="button"
+                    aria-pressed={addType === item.type}
+                    onClick={() => setAddType(item.type)}
+                  >
+                    <TypeIcon type={item.type} />
+                    <span>{item.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <button type="button" className="add-wide" onClick={() => props.onAdd(addType)}>
+              Add block
+            </button>
+            <p className="meta">
+              {selected === null ? "Select a block, or add one." : "This chooses the next block. The selection stays."}
+            </p>
+          </div>
         </div>
-        {selected === null ? <p className="meta">Select a block, or add one.</p> : null}
+        {selected === null ? null : (
+          <>
+            <div data-panel="place" hidden={tab !== "place"} role="tabpanel">
+              <PlaceFields object={selected} onChange={props.onChange} />
+            </div>
+            <div data-panel="appearance" hidden={tab !== "appearance"} role="tabpanel">
+              <AppearanceFields object={selected} onChange={props.onChange} />
+            </div>
+          </>
+        )}
       </div>
-      {selected === null ? null : (
-        <>
-          <div data-panel="place" hidden={tab !== "place"} role="tabpanel">
-            <PlaceFields object={selected} onChange={props.onChange} onDelete={props.onDelete} />
-          </div>
-          <div data-panel="appearance" hidden={tab !== "appearance"} role="tabpanel">
-            <AppearanceFields object={selected} onChange={props.onChange} />
-          </div>
-          <div data-panel="link" hidden={tab !== "link"} role="tabpanel">
-            <LinkFields
-              object={selected}
-              choices={props.choices}
-              bindings={props.bindings}
-              onBind={props.onBind}
-            />
-          </div>
-        </>
-      )}
+      {props.notice !== "" ? <p className="notice">{props.notice}</p> : null}
+      <div className="editor-actions">
+        <button type="button" className="save" onClick={props.onSave}>
+          Save
+        </button>
+        <button type="button" onClick={props.onCancel}>
+          Cancel
+        </button>
+      </div>
     </aside>
   );
 }
 
 /**
- * Name, type, position, size, facing, and delete for one block.
+ * Short name shown beside the block name.
  *
- * @param props - The block and the handlers for its fields.
+ * A building names its roof. Every other block names its solid.
+ *
+ * @param object - Selected block.
+ * @returns Chip text.
+ */
+function shapeChip(object: SceneObject): string {
+  if (object.type === "building") {
+    return object.roof?.kind === "gable" ? "Gable" : "Shed";
+  }
+  const shape = object.shape ?? "box";
+  return shapesFor(object.type).find((item) => item.shape === shape)?.label ?? "Rectangle";
+}
+
+/**
+ * Block type, position, and size for one block.
+ *
+ * The name, the quarter turn, and delete live in the card heading.
+ *
+ * @param props - The block and the change handler.
  * @returns The place panel.
  */
-function PlaceFields(props: {
-  object: SceneObject;
-  onChange: (object: SceneObject) => void;
-  onDelete: (id: string) => void;
-}) {
+function PlaceFields(props: { object: SceneObject; onChange: (object: SceneObject) => void }) {
   const { object } = props;
   return (
     <div className="inspector">
-      <label>
-        Block type
+      <div className="section">
+        <p className="eyebrow">Position</p>
+        <div className="trio">
+          <AxisField object={object} axis="x" label="Position X" kind="position" onChange={props.onChange} />
+          <AxisField object={object} axis="y" label="Position Y" kind="position" onChange={props.onChange} />
+          <AxisField object={object} axis="z" label="Position Z" kind="position" onChange={props.onChange} />
+        </div>
+      </div>
+      <div className="section">
+        <p className="eyebrow">Size</p>
+        <div className="trio">
+          <AxisField object={object} axis="x" label="Size X" kind="size" onChange={props.onChange} />
+          <AxisField
+            object={object}
+            axis="y"
+            label={object.type === "building" ? "Wall height" : "Size Y"}
+            kind="size"
+            onChange={props.onChange}
+          />
+          <AxisField object={object} axis="z" label="Size Z" kind="size" onChange={props.onChange} />
+        </div>
+      </div>
+      <div className="section">
+        <p className="eyebrow">Block type</p>
         <select
           aria-label="Block type"
           value={object.type}
@@ -250,39 +309,15 @@ function PlaceFields(props: {
             </option>
           ))}
         </select>
-      </label>
-      <label>
-        Name
-        <input
-          aria-label="Name"
-          value={object.name}
-          onChange={(event) => props.onChange({ ...object, name: event.target.value })}
-        />
-      </label>
-      <AxisField object={object} axis="x" label="Position X" kind="position" onChange={props.onChange} />
-      <AxisField object={object} axis="y" label="Position Y" kind="position" onChange={props.onChange} />
-      <AxisField object={object} axis="z" label="Position Z" kind="position" onChange={props.onChange} />
-      <AxisField object={object} axis="x" label="Size X" kind="size" onChange={props.onChange} />
-      <AxisField
-        object={object}
-        axis="y"
-        label={object.type === "building" ? "Wall height" : "Size Y"}
-        kind="size"
-        onChange={props.onChange}
-      />
-      <AxisField object={object} axis="z" label="Size Z" kind="size" onChange={props.onChange} />
-      <button type="button" onClick={() => props.onChange(rotateQuarter(object))}>
-        Rotate 90°
-      </button>
-      <button type="button" onClick={() => props.onDelete(object.id)}>
-        Delete
-      </button>
+      </div>
     </div>
   );
 }
 
 /**
- * Colour, solid, and surface for one block.
+ * Solid and surface for one block.
+ *
+ * The stored colour is left as it is. A finished shape hides the surface.
  *
  * @param props - The block and the change handler.
  * @returns The appearance panel.
@@ -296,33 +331,26 @@ function AppearanceFields(props: { object: SceneObject; onChange: (object: Scene
   const profile = object.profile ?? { kind: "flat" };
   return (
     <div className="inspector">
-      <div className="swatches" role="group" aria-label="Colour">
-        {COLOUR_TOKENS.map((token) => (
-          <button
-            key={token}
-            type="button"
-            aria-label={token}
-            aria-pressed={object.colour === token}
-            style={{ background: COLOURS[token] }}
-            onClick={() => props.onChange({ ...object, colour: token })}
-          />
-        ))}
-      </div>
-      <div className="choice-row" role="group" aria-label="Shape">
-        {shapesFor(object.type).map((item) => (
-          <button
-            key={item.shape}
-            type="button"
-            aria-pressed={shape === item.shape}
-            onClick={() => props.onChange(chooseShape(object, item.shape))}
-          >
-            {item.label}
-          </button>
-        ))}
+      <div className="section">
+        <p className="eyebrow">Shape</p>
+        <div className="tiles" role="group" aria-label="Shape">
+          {shapesFor(object.type).map((item) => (
+            <button
+              key={item.shape}
+              type="button"
+              aria-pressed={shape === item.shape}
+              onClick={() => props.onChange(chooseShape(object, item.shape))}
+            >
+              <ShapeIcon shape={item.shape} />
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
       </div>
       {isFinishedShape(shape) ? null : (
-        <>
-          <div className="choice-row" role="group" aria-label="Surface">
+        <div className="section">
+          <p className="eyebrow">Surface</p>
+          <div className="pills" role="group" aria-label="Surface">
             <button type="button" aria-pressed={profile.kind === "flat"} onClick={() => chooseProfile(object, "flat", props.onChange)}>
               Flat
             </button>
@@ -341,30 +369,33 @@ function AppearanceFields(props: { object: SceneObject; onChange: (object: Scene
             </button>
           </div>
           {profile.kind === "fence" ? (
-            <div className="choice-row" role="group" aria-label="Flute">
-              {(["trapezoid", "square", "sawtooth"] as FenceFlute[]).map((flute) => (
-                <button
-                  key={flute}
-                  type="button"
-                  aria-pressed={profile.flute === flute}
-                  onClick={() => props.onChange({ ...object, profile: { kind: "fence", flute } })}
-                >
-                  {flute === "trapezoid" ? "Trapezoid" : flute === "square" ? "Square" : "Sawtooth"}
-                </button>
-              ))}
-            </div>
+            <>
+              <p className="eyebrow">Flute</p>
+              <div className="pills" role="group" aria-label="Flute">
+                {(["trapezoid", "square", "sawtooth"] as FenceFlute[]).map((flute) => (
+                  <button
+                    key={flute}
+                    type="button"
+                    aria-pressed={profile.flute === flute}
+                    onClick={() => props.onChange({ ...object, profile: { kind: "fence", flute } })}
+                  >
+                    {flute === "trapezoid" ? "Trapezoid" : flute === "square" ? "Square" : "Sawtooth"}
+                  </button>
+                ))}
+              </div>
+            </>
           ) : null}
           {profile.kind === "grooves" || profile.kind === "cross" ? (
             <GrooveFields object={object} profile={profile} onChange={props.onChange} />
           ) : null}
-        </>
+        </div>
       )}
     </div>
   );
 }
 
 /**
- * Colour, roof, corner bites, and whether a building joins the lawn.
+ * Roof, corner bites, and whether a building joins the lawn.
  *
  * The low edge of a shed roof is the front. A gable ridge runs across the front.
  * Each box corner has at most one bite, and the two cut walls can be resized.
@@ -379,37 +410,28 @@ function BuildingFields(props: { object: SceneObject; onChange: (object: SceneOb
   const cuts = readCornerCuts(props.object.size.x, props.object.size.z, props.object.outline);
   return (
     <div className="inspector">
-      <div className="swatches" role="group" aria-label="Colour">
-        {COLOUR_TOKENS.map((token) => (
-          <button
-            key={token}
-            type="button"
-            aria-label={token}
-            aria-pressed={props.object.colour === token}
-            style={{ background: COLOURS[token] }}
-            onClick={() => props.onChange({ ...props.object, colour: token })}
+      <div className="section">
+        <p className="eyebrow">Roof</p>
+        <div className="pills" role="group" aria-label="Roof">
+          <button type="button" aria-pressed={roof.kind === "shed"} onClick={() => props.onChange(chooseRoof(props.object, "shed"))}>
+            Shed
+          </button>
+          <button type="button" aria-pressed={roof.kind === "gable"} onClick={() => props.onChange(chooseRoof(props.object, "gable"))}>
+            Gable
+          </button>
+        </div>
+        <label>
+          Roof rise
+          <input
+            aria-label="Roof rise"
+            type="number"
+            min={1}
+            max={16}
+            value={roof.rise}
+            onChange={(event) => props.onChange(setRoofRise(props.object, Number(event.target.value)))}
           />
-        ))}
+        </label>
       </div>
-      <div className="choice-row" role="group" aria-label="Roof">
-        <button type="button" aria-pressed={roof.kind === "shed"} onClick={() => props.onChange(chooseRoof(props.object, "shed"))}>
-          Shed
-        </button>
-        <button type="button" aria-pressed={roof.kind === "gable"} onClick={() => props.onChange(chooseRoof(props.object, "gable"))}>
-          Gable
-        </button>
-      </div>
-      <label>
-        Roof rise
-        <input
-          aria-label="Roof rise"
-          type="number"
-          min={1}
-          max={16}
-          value={roof.rise}
-          onChange={(event) => props.onChange(setRoofRise(props.object, Number(event.target.value)))}
-        />
-      </label>
       <button
         type="button"
         aria-pressed={props.object.extends_yard === true}
@@ -483,7 +505,7 @@ function BuildingFields(props: { object: SceneObject; onChange: (object: SceneOb
  * Depth, width, and spacing for a groove or a cross.
  *
  * @param props - The block, its cut, and the change handler.
- * @returns Three number fields and the cut shape.
+ * @returns The cut heading, the cut shape, and three measurements.
  */
 function GrooveFields(props: {
   object: SceneObject;
@@ -495,78 +517,42 @@ function GrooveFields(props: {
   };
   return (
     <>
-      <div className="choice-row" role="group" aria-label="Groove form">
+      <p className="eyebrow">Cut</p>
+      <div className="pills" role="group" aria-label="Groove form">
         {(["rectangle", "trapezoid"] as GrooveForm[]).map((form) => (
           <button key={form} type="button" aria-pressed={props.profile.form === form} onClick={() => set(form, props.profile.depth, props.profile.width, props.profile.spacing)}>
             {form === "rectangle" ? "Rectangle" : "Trapezoid"}
           </button>
         ))}
       </div>
-      <GrooveNumber
-        label="Groove depth"
-        value={props.profile.depth}
-        onChange={(value) => set(props.profile.form, value, props.profile.width, props.profile.spacing)}
-      />
-      <GrooveNumber
-        label="Groove width"
-        value={props.profile.width}
-        onChange={(value) => set(props.profile.form, props.profile.depth, value, props.profile.spacing)}
-      />
-      <GrooveNumber
-        label="Groove spacing"
-        value={props.profile.spacing}
-        onChange={(value) => set(props.profile.form, props.profile.depth, props.profile.width, value)}
-      />
+      <div className="trio">
+        <GrooveNumber
+          label="Groove depth"
+          caption="Depth"
+          value={props.profile.depth}
+          onChange={(value) => set(props.profile.form, value, props.profile.width, props.profile.spacing)}
+        />
+        <GrooveNumber
+          label="Groove width"
+          caption="Width"
+          value={props.profile.width}
+          onChange={(value) => set(props.profile.form, props.profile.depth, value, props.profile.spacing)}
+        />
+        <GrooveNumber
+          label="Groove spacing"
+          caption="Spacing"
+          value={props.profile.spacing}
+          onChange={(value) => set(props.profile.form, props.profile.depth, props.profile.width, value)}
+        />
+      </div>
     </>
   );
 }
 
 /**
- * Hardware link for one block.
- *
- * Decor, plant, and building have nothing to bind. The other types keep the channel
- * list they had on the old card.
- *
- * @param props - The block, the discovered channels, and the bind handler.
- * @returns The link panel.
- */
-function LinkFields(props: {
-  object: SceneObject;
-  choices: HardwareChoice[];
-  bindings: BindingItem[];
-  onBind: (items: BindingItem[]) => void;
-}) {
-  const { object } = props;
-  const kind = bindingKind(object.type);
-  const stored = props.bindings.find((item) => item.object_id === object.id);
-  const current = stored !== undefined && stored.kind === kind ? stored : undefined;
-  const options = linkOptions(object, props.choices, current);
-  if (kind === null) {
-    return <p className="meta">This block does not link to hardware.</p>;
-  }
-  return (
-    <div className="inspector">
-      <label>
-        Link
-        <select
-          aria-label={`Link ${object.name}`}
-          value={current === undefined ? "" : hardwareKey(current)}
-          onChange={(event) => changeLink(event.target.value, object, options, current, props)}
-        >
-          <option value="">Not linked</option>
-          {options.map((choice) => (
-            <option key={hardwareKey(choice)} value={hardwareKey(choice)}>
-              {choice.label}
-            </option>
-          ))}
-        </select>
-      </label>
-    </div>
-  );
-}
-
-/**
  * One position or size field.
+ *
+ * The visible caption is the axis. A building's height keeps its own name.
  *
  * @param props - Axis, whether it moves or resizes, and the block.
  * @returns A number input.
@@ -579,9 +565,10 @@ function AxisField(props: {
   onChange: (object: SceneObject) => void;
 }) {
   const value = props.kind === "position" ? props.object.position[props.axis] : props.object.size[props.axis];
+  const caption = props.label === "Wall height" ? "Wall height" : props.axis.toUpperCase();
   return (
     <label>
-      {props.label}
+      {caption}
       <input
         aria-label={props.label}
         type="number"
@@ -604,13 +591,13 @@ function AxisField(props: {
 /**
  * One groove measurement.
  *
- * @param props - Label, current value, and the change handler.
+ * @param props - Accessible name, short caption, value, and the change handler.
  * @returns A number input.
  */
-function GrooveNumber(props: { label: string; value: number; onChange: (value: number) => void }) {
+function GrooveNumber(props: { label: string; caption: string; value: number; onChange: (value: number) => void }) {
   return (
     <label>
-      {props.label}
+      {props.caption}
       <input
         aria-label={props.label}
         type="number"
@@ -651,66 +638,6 @@ function chooseProfile(
   onChange({ ...object, profile: next });
 }
 
-/**
- * Channels the selected block may bind, plus its current link if that
- * channel is not in the live list.
- *
- * @param object - Selected block.
- * @param choices - Discovered hardware.
- * @param current - Binding stored for this block, if any.
- * @returns Options for the link dropdown.
- */
-function linkOptions(
-  object: SceneObject,
-  choices: HardwareChoice[],
-  current: BindingItem | undefined,
-): HardwareChoice[] {
-  const listed = channelsFor(object.type, choices);
-  if (current === undefined || listed.some((choice) => hardwareKey(choice) === hardwareKey(current))) {
-    return listed;
-  }
-  const slot = current.slot === null ? "" : ` ${current.slot}`;
-  const channel = current.channel === null ? "" : `.${current.channel}`;
-  return [
-    ...listed,
-    {
-      prefix: current.prefix,
-      slot: current.slot,
-      channel: current.channel,
-      kind: current.kind,
-      label: `${current.prefix} ${current.kind}${slot}${channel}`,
-    },
-  ];
-}
-
-/**
- * Replace or clear the selected block's binding.
- *
- * @param value - Dropdown value. Empty clears the link.
- * @param object - Selected block.
- * @param options - Choices currently shown.
- * @param current - Binding stored for this block, if any.
- * @param props - Bindings and the save handler.
- */
-function changeLink(
-  value: string,
-  object: SceneObject,
-  options: HardwareChoice[],
-  current: BindingItem | undefined,
-  props: { bindings: BindingItem[]; onBind: (items: BindingItem[]) => void },
-): void {
-  if (value === "") {
-    if (current !== undefined) {
-      props.onBind(assignHardware(props.bindings, "", current));
-    }
-    return;
-  }
-  const choice = options.find((item) => hardwareKey(item) === value);
-  if (choice !== undefined) {
-    props.onBind(assignHardware(props.bindings, object.id, choice));
-  }
-}
-
 /** Plus drawn for the Yard tab. */
 function PlusIcon(): ReactNode {
   return (
@@ -746,17 +673,128 @@ function SwatchIcon(): ReactNode {
   );
 }
 
-/** Chain drawn for the Link tab. */
-function LinkIcon(): ReactNode {
+/** Quarter-turn arrow for the heading. */
+function RotateIcon(): ReactNode {
+  return (
+    <svg viewBox="0 0 18 18" aria-hidden="true">
+      <path d="M14.2 8.2A5.2 5.2 0 1 1 12.6 4.4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <path d="M14.5 3.2v3.6h-3.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Bin drawn on the delete ring. */
+function TrashIcon(): ReactNode {
   return (
     <svg viewBox="0 0 18 18" aria-hidden="true">
       <path
-        d="M7.2 10.8 5.6 12.4a2.4 2.4 0 0 1-3.4-3.4L4.6 6.6a2.4 2.4 0 0 1 3.4 0M10.8 7.2l1.6-1.6a2.4 2.4 0 0 1 3.4 3.4L13.4 11.4a2.4 2.4 0 0 1-3.4 0"
+        d="M4.2 5.5h9.6M7.2 5.5V4h3.6v1.5M6.2 5.5l.6 8.2h4.4l.6-8.2"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Small mark for one block type in the add list.
+ *
+ * @param props - Block type.
+ * @returns An icon.
+ */
+function TypeIcon(props: { type: ObjectType }): ReactNode {
+  const paths: Record<ObjectType, ReactNode> = {
+    tank: (
+      <>
+        <rect x="4" y="3" width="10" height="12" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <path d="M4 10h10" stroke="currentColor" strokeWidth="1.5" />
+      </>
+    ),
+    zone: (
+      <>
+        <rect x="3" y="3" width="5" height="5" rx="1" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <rect x="10" y="3" width="5" height="5" rx="1" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <rect x="3" y="10" width="5" height="5" rx="1" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <rect x="10" y="10" width="5" height="5" rx="1" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      </>
+    ),
+    pump: (
+      <>
+        <circle cx="7" cy="10" r="3" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <path d="M10 8.4 14 6v2.2M10 10h5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      </>
+    ),
+    controller: (
+      <>
+        <rect x="3" y="4" width="12" height="10" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <path d="M6 8h2M10 8h2M6 11h2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      </>
+    ),
+    plant: (
+      <path
+        d="M9 15V8M9 10c-3-1-4-3.5-3.2-5.2C8 5.6 9 8 9 8M9 8c3-1.2 4.4-3.4 3.6-5.2C10.2 3.6 9 6.2 9 8"
         fill="none"
         stroke="currentColor"
         strokeWidth="1.5"
         strokeLinecap="round"
       />
+    ),
+    decor: <path d="M4 13.5 9 4l5 9.5H4Z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />,
+    building: (
+      <>
+        <path d="M3 15V7l6-3.5L15 7v8H3Z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+        <path d="M7.5 15v-4h3v4" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      </>
+    ),
+  };
+  return (
+    <svg viewBox="0 0 18 18" aria-hidden="true">
+      {paths[props.type]}
+    </svg>
+  );
+}
+
+/**
+ * Picture of one solid on an appearance tile.
+ *
+ * @param props - Shape the tile offers.
+ * @returns An icon.
+ */
+function ShapeIcon(props: { shape: BlockShape }): ReactNode {
+  const paths: Record<BlockShape, ReactNode> = {
+    box: <rect x="2" y="5" width="24" height="12" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.6" />,
+    cylinder: (
+      <>
+        <ellipse cx="14" cy="6" rx="10" ry="3.2" fill="none" stroke="currentColor" strokeWidth="1.6" />
+        <path d="M4 6v10c0 1.8 4.5 3.2 10 3.2s10-1.4 10-3.2V6" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      </>
+    ),
+    "rounded-cylinder": <rect x="3" y="4" width="22" height="14" rx="7" fill="none" stroke="currentColor" strokeWidth="1.6" />,
+    "garden-bed": (
+      <>
+        <path d="M3 8h22l-2 10H5L3 8Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+        <path d="M6 13h16" stroke="currentColor" strokeWidth="1.6" />
+      </>
+    ),
+    pot: (
+      <>
+        <path d="M7 5h14l-2 14H9L7 5Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+        <path d="M6 5h16" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      </>
+    ),
+    pump: (
+      <>
+        <circle cx="10" cy="13" r="4" fill="none" stroke="currentColor" strokeWidth="1.6" />
+        <path d="M14 11 22 7v3.2M14 13h10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      </>
+    ),
+  };
+  return (
+    <svg viewBox="0 0 28 22" aria-hidden="true">
+      {paths[props.shape]}
     </svg>
   );
 }

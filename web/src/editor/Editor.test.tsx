@@ -1,11 +1,24 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Editor, EditorFrame } from "./Editor";
-import type { HardwareChoice } from "./edit";
-import type { SceneObject, YardLayout } from "../yard/types";
+import type { BindingItem, SceneObject, YardLayout } from "../yard/types";
 
-function panelTag(html: string, name: string): string {
-  return new RegExp(`<div[^>]*data-panel="${name}"[^>]*>`).exec(html)?.[0] ?? "";
+/**
+ * Markup of one editor tab panel.
+ *
+ * @param html - Rendered editor.
+ * @param name - Panel name.
+ * @returns The panel, up to the next panel or the save row.
+ */
+function panel(html: string, name: string): string {
+  const start = html.indexOf(`data-panel="${name}"`);
+  if (start < 0) {
+    return "";
+  }
+  const next = html.indexOf("data-panel=", start + 12);
+  const actions = html.indexOf('class="editor-actions"');
+  const end = next === -1 ? actions : Math.min(next, actions === -1 ? next : actions);
+  return html.slice(start, end === -1 ? undefined : end);
 }
 
 const tank: SceneObject = {
@@ -20,10 +33,27 @@ const tank: SceneObject = {
 
 const layout: YardLayout = { revision: 1, objects: [tank] };
 
-const choices: HardwareChoice[] = [
-  { prefix: "watering", slot: 1, channel: 2, kind: "sensor", label: "well sensor" },
-  { prefix: "watering", slot: 1, channel: 1, kind: "solenoid", label: "bed solenoid" },
-];
+/**
+ * Render the editor with the handlers the tests do not use.
+ *
+ * @param props - Draft, selection, and any bindings.
+ * @returns Static markup.
+ */
+function editor(props: { draft: YardLayout; selectedId: string | null; bindings?: BindingItem[] }): string {
+  return renderToStaticMarkup(
+    <Editor
+      draft={props.draft}
+      selectedId={props.selectedId}
+      bindings={props.bindings ?? []}
+      notice=""
+      onAdd={() => undefined}
+      onChange={() => undefined}
+      onDelete={() => undefined}
+      onSave={() => undefined}
+      onCancel={() => undefined}
+    />,
+  );
+}
 
 describe("EditorFrame", () => {
   it("mounts nothing at 768px or when logged out", () => {
@@ -52,32 +82,20 @@ describe("EditorFrame", () => {
 });
 
 describe("Editor", () => {
-  it("offers one type box and an add button, and only sensor channels for a tank", () => {
-    const html = renderToStaticMarkup(
-      <Editor
-        draft={layout}
-        selectedId="tank-1"
-        choices={choices}
-        bindings={[]}
-        notice=""
-        onAdd={() => undefined}
-        onChange={() => undefined}
-        onDelete={() => undefined}
-        onBind={() => undefined}
-        onSave={() => undefined}
-        onCancel={() => undefined}
-      />,
-    );
+  it("offers one type group and an add button, and no hardware list", () => {
+    const html = editor({ draft: layout, selectedId: "tank-1" });
     expect(html).toContain('aria-label="Type"');
     expect(html).toContain("Add block");
     for (const label of ["Tank", "Zone", "Pump", "Controller", "Plant", "Decor", "Building"]) {
       expect(html).toContain(label);
     }
-    expect(html).toContain("well sensor");
+    expect(html).not.toContain("well sensor");
     expect(html).not.toContain("bed solenoid");
+    expect(html).not.toContain('aria-label="Link"');
+    expect(html).not.toContain('aria-label="Colour"');
   });
 
-  it("has a block type dropdown separate from the add box", () => {
+  it("has a block type dropdown separate from the add group", () => {
     const decor: SceneObject = {
       ...tank,
       id: "path",
@@ -85,91 +103,55 @@ describe("Editor", () => {
       name: "Path",
       colour: "soil",
     };
-    const html = renderToStaticMarkup(
-      <Editor
-        draft={{ revision: 1, objects: [decor] }}
-        selectedId="path"
-        choices={choices}
-        bindings={[]}
-        notice=""
-        onAdd={() => undefined}
-        onChange={() => undefined}
-        onDelete={() => undefined}
-        onBind={() => undefined}
-        onSave={() => undefined}
-        onCancel={() => undefined}
-      />,
-    );
+    const html = editor({ draft: { revision: 1, objects: [decor] }, selectedId: "path" });
     expect(html).toContain('aria-label="Type"');
     const block = html.slice(html.indexOf('aria-label="Block type"'));
     expect(block).toContain('value="decor" selected=""');
     expect(block).toContain("Tank");
+    const types = panel(html, "yard");
+    expect(types).toContain('aria-pressed="true"');
+    expect(types).toContain("Decor");
   });
 
-  it("hides a link the selected type cannot keep", () => {
-    const zone: SceneObject = {
-      ...tank,
-      id: "bed",
-      type: "zone",
-      name: "Bed",
-      colour: "green",
-    };
-    const html = renderToStaticMarkup(
-      <Editor
-        draft={{ revision: 1, objects: [zone] }}
-        selectedId="bed"
-        choices={choices}
-        bindings={[
-          { object_id: "bed", prefix: "watering", slot: 1, channel: 2, kind: "sensor" },
-        ]}
-        notice=""
-        onAdd={() => undefined}
-        onChange={() => undefined}
-        onDelete={() => undefined}
-        onBind={() => undefined}
-        onSave={() => undefined}
-        onCancel={() => undefined}
-      />,
-    );
-    expect(html).toContain("bed solenoid");
-    expect(html).not.toContain("watering sensor 1.2");
+  it("names the block and shows a linked chip only when a binding exists", () => {
+    const bare = editor({ draft: layout, selectedId: "tank-1" });
+    expect(bare).toContain('aria-label="Name"');
+    expect(bare).toContain('value="Main"');
+    expect(bare).not.toContain(">Linked<");
+    const linked = editor({
+      draft: layout,
+      selectedId: "tank-1",
+      bindings: [{ object_id: "tank-1", prefix: "watering", slot: 1, channel: 2, kind: "sensor" }],
+    });
+    expect(linked).toContain(">Linked<");
+    expect(linked).toContain('aria-label="Rotate 90°"');
+    expect(linked).toContain('aria-label="Delete"');
   });
 
   it("puts appearance third and keeps add-block on the yard tab", () => {
-    const html = renderToStaticMarkup(
-      <Editor
-        draft={layout}
-        selectedId="tank-1"
-        choices={choices}
-        bindings={[]}
-        notice=""
-        onAdd={() => undefined}
-        onChange={() => undefined}
-        onDelete={() => undefined}
-        onBind={() => undefined}
-        onSave={() => undefined}
-        onCancel={() => undefined}
-      />,
-    );
+    const html = editor({ draft: layout, selectedId: "tank-1" });
     const yard = html.indexOf('aria-label="Yard"');
     const place = html.indexOf('aria-label="Place"');
     const appearance = html.indexOf('aria-label="Appearance"');
-    const link = html.indexOf('aria-label="Link"');
     expect(yard).toBeGreaterThan(-1);
     expect(yard).toBeLessThan(place);
     expect(place).toBeLessThan(appearance);
-    expect(appearance).toBeLessThan(link);
-    const placePanel = html.slice(html.indexOf('data-panel="place"'), html.indexOf('data-panel="appearance"'));
-    expect(panelTag(html, "place")).not.toContain("hidden");
+    expect(html).not.toContain('aria-label="Link"');
+    expect(html.indexOf('class="editor-actions"')).toBeGreaterThan(appearance);
+    const body = html.slice(html.indexOf('class="editor-body"'), html.indexOf('class="editor-actions"'));
+    expect(body).toContain('data-panel="place"');
+    expect(html).not.toContain('class="sheet"');
+    const placePanel = panel(html, "place");
+    expect(placePanel).not.toContain("hidden");
     expect(placePanel).toContain("Block type");
     expect(placePanel).toContain('aria-label="Position X"');
     expect(placePanel).toContain('aria-label="Size X"');
-    expect(placePanel).toContain("Rotate 90°");
-    const yardPanel = html.slice(html.indexOf('data-panel="yard"'), html.indexOf('data-panel="place"'));
-    expect(panelTag(html, "yard")).toContain("hidden");
+    expect(placePanel).not.toContain("Rotate 90°");
+    const yardPanel = panel(html, "yard");
+    expect(yardPanel).toContain("hidden");
     expect(yardPanel).toContain("Add block");
-    const look = html.slice(html.indexOf('data-panel="appearance"'), html.indexOf('data-panel="link"'));
-    expect(panelTag(html, "appearance")).toContain("hidden");
+    const look = panel(html, "appearance");
+    expect(look).toContain("hidden");
     expect(look).toContain("Rectangle");
     expect(look).toContain("Cylinder");
     expect(look).toContain("Rounded cylinder");
@@ -179,27 +161,13 @@ describe("Editor", () => {
     expect(look).toContain("Cross");
     expect(look).not.toContain("Custom Orb");
     expect(look).not.toContain("A thin sheet");
-    expect(look).toContain('aria-label="blue"');
+    expect(look).not.toContain('aria-label="blue"');
+    expect(look).not.toContain('aria-label="Colour"');
   });
 
   it("offers the pump shape only on a pump and hides the surface once it is chosen", () => {
     const pump: SceneObject = { ...tank, id: "pump-1", type: "pump", name: "House", colour: "amber" };
-    const pumpHtml = renderToStaticMarkup(
-      <Editor
-        draft={{ revision: 1, objects: [pump] }}
-        selectedId="pump-1"
-        choices={choices}
-        bindings={[]}
-        notice=""
-        onAdd={() => undefined}
-        onChange={() => undefined}
-        onDelete={() => undefined}
-        onBind={() => undefined}
-        onSave={() => undefined}
-        onCancel={() => undefined}
-      />,
-    );
-    const pumpLook = pumpHtml.slice(pumpHtml.indexOf('data-panel="appearance"'), pumpHtml.indexOf('data-panel="link"'));
+    const pumpLook = panel(editor({ draft: { revision: 1, objects: [pump] }, selectedId: "pump-1" }), "appearance");
     expect(pumpLook.indexOf("Rectangle")).toBeGreaterThan(-1);
     expect(pumpLook.indexOf("Cylinder")).toBeGreaterThan(pumpLook.indexOf("Rectangle"));
     expect(pumpLook.indexOf("Pump")).toBeGreaterThan(pumpLook.indexOf("Cylinder"));
@@ -208,99 +176,49 @@ describe("Editor", () => {
     expect(pumpLook).not.toContain("Pot");
     expect(pumpLook).toContain("Fence");
     const zone: SceneObject = { ...tank, id: "bed", type: "zone", name: "Bed", colour: "green" };
-    const zoneHtml = renderToStaticMarkup(
-      <Editor
-        draft={{ revision: 1, objects: [zone] }}
-        selectedId="bed"
-        choices={choices}
-        bindings={[]}
-        notice=""
-        onAdd={() => undefined}
-        onChange={() => undefined}
-        onDelete={() => undefined}
-        onBind={() => undefined}
-        onSave={() => undefined}
-        onCancel={() => undefined}
-      />,
-    );
-    const zoneLook = zoneHtml.slice(zoneHtml.indexOf('data-panel="appearance"'), zoneHtml.indexOf('data-panel="link"'));
+    const zoneLook = panel(editor({ draft: { revision: 1, objects: [zone] }, selectedId: "bed" }), "appearance");
     expect(zoneLook).toContain("Rectangle");
     expect(zoneLook).toContain("Rounded cylinder");
     expect(zoneLook).toContain("Garden bed");
     expect(zoneLook).toContain("Pot");
     expect(zoneLook).not.toContain("Pump");
-    const chosenHtml = renderToStaticMarkup(
-      <Editor
-        draft={{ revision: 1, objects: [{ ...pump, shape: "pump" }] }}
-        selectedId="pump-1"
-        choices={choices}
-        bindings={[]}
-        notice=""
-        onAdd={() => undefined}
-        onChange={() => undefined}
-        onDelete={() => undefined}
-        onBind={() => undefined}
-        onSave={() => undefined}
-        onCancel={() => undefined}
-      />,
-    );
-    const chosen = chosenHtml.slice(
-      chosenHtml.indexOf('data-panel="appearance"'),
-      chosenHtml.indexOf('data-panel="link"'),
+    const chosen = panel(
+      editor({ draft: { revision: 1, objects: [{ ...pump, shape: "pump" }] }, selectedId: "pump-1" }),
+      "appearance",
     );
     expect(chosen).toContain("Pump");
     expect(chosen).not.toContain("Fence");
     expect(chosen).not.toContain("Flat");
     for (const shape of ["garden-bed", "pot"] as const) {
-      const planted = renderToStaticMarkup(
-        <Editor
-          draft={{ revision: 1, objects: [{ ...zone, shape }] }}
-          selectedId="bed"
-          choices={choices}
-          bindings={[]}
-          notice=""
-          onAdd={() => undefined}
-          onChange={() => undefined}
-          onDelete={() => undefined}
-          onBind={() => undefined}
-          onSave={() => undefined}
-          onCancel={() => undefined}
-        />,
+      const plantedLook = panel(
+        editor({ draft: { revision: 1, objects: [{ ...zone, shape }] }, selectedId: "bed" }),
+        "appearance",
       );
-      const plantedLook = planted.slice(planted.indexOf('data-panel="appearance"'), planted.indexOf('data-panel="link"'));
       expect(plantedLook).not.toContain("Fence");
       expect(plantedLook).not.toContain("Flat");
     }
   });
 
-  it("shows fence flutes and groove measurements on the appearance tab", () => {
-    const fence = renderToStaticMarkup(
-      <Editor
-        draft={{
+  it("shows fence flutes and groove measurements below the surface", () => {
+    const look = panel(
+      editor({
+        draft: {
           revision: 1,
           objects: [{ ...tank, profile: { kind: "fence", flute: "trapezoid" } }],
-        }}
-        selectedId="tank-1"
-        choices={choices}
-        bindings={[]}
-        notice=""
-        onAdd={() => undefined}
-        onChange={() => undefined}
-        onDelete={() => undefined}
-        onBind={() => undefined}
-        onSave={() => undefined}
-        onCancel={() => undefined}
-      />,
+        },
+        selectedId: "tank-1",
+      }),
+      "appearance",
     );
-    const look = fence.slice(fence.indexOf('data-panel="appearance"'), fence.indexOf('data-panel="link"'));
     expect(look).toContain("Sawtooth");
     expect(look).toContain("Square");
+    expect(look.indexOf(">Flute<")).toBeGreaterThan(look.indexOf('aria-label="Surface"'));
     expect(look).not.toContain('aria-label="Groove depth"');
     expect(look).not.toContain("A thin sheet");
 
-    const grooves = renderToStaticMarkup(
-      <Editor
-        draft={{
+    const groovePanel = panel(
+      editor({
+        draft: {
           revision: 1,
           objects: [
             {
@@ -308,23 +226,12 @@ describe("Editor", () => {
               profile: { kind: "grooves", form: "trapezoid", depth: 0.06, width: 0.12, spacing: 0.4 },
             },
           ],
-        }}
-        selectedId="tank-1"
-        choices={choices}
-        bindings={[]}
-        notice=""
-        onAdd={() => undefined}
-        onChange={() => undefined}
-        onDelete={() => undefined}
-        onBind={() => undefined}
-        onSave={() => undefined}
-        onCancel={() => undefined}
-      />,
+        },
+        selectedId: "tank-1",
+      }),
+      "appearance",
     );
-    const groovePanel = grooves.slice(
-      grooves.indexOf('data-panel="appearance"'),
-      grooves.indexOf('data-panel="link"'),
-    );
+    expect(groovePanel.indexOf(">Cut<")).toBeGreaterThan(groovePanel.indexOf('aria-label="Surface"'));
     expect(groovePanel).toContain('aria-label="Groove depth"');
     expect(groovePanel).toContain('aria-label="Groove width"');
     expect(groovePanel).toContain('aria-label="Groove spacing"');
@@ -332,84 +239,36 @@ describe("Editor", () => {
   });
 
   it("disables the block tabs until something is selected", () => {
-    const html = renderToStaticMarkup(
-      <Editor
-        draft={layout}
-        selectedId={null}
-        choices={choices}
-        bindings={[]}
-        notice=""
-        onAdd={() => undefined}
-        onChange={() => undefined}
-        onDelete={() => undefined}
-        onBind={() => undefined}
-        onSave={() => undefined}
-        onCancel={() => undefined}
-      />,
-    );
+    const html = editor({ draft: layout, selectedId: null });
     expect(html).toMatch(/aria-label="Place"[^>]*disabled=""/);
     expect(html).toMatch(/aria-label="Appearance"[^>]*disabled=""/);
-    expect(html).toMatch(/aria-label="Link"[^>]*disabled=""/);
+    expect(html).not.toContain('aria-label="Link"');
     expect(html).toContain("Add block");
     expect(html).not.toContain("Block type");
     expect(html).toContain("Select a block, or add one.");
   });
 
-  it("says when the selected block cannot link", () => {
-    const html = renderToStaticMarkup(
-      <Editor
-        draft={{
-          revision: 1,
-          objects: [{ ...tank, id: "path", type: "decor", name: "Path", colour: "soil" }],
-        }}
-        selectedId="path"
-        choices={choices}
-        bindings={[]}
-        notice=""
-        onAdd={() => undefined}
-        onChange={() => undefined}
-        onDelete={() => undefined}
-        onBind={() => undefined}
-        onSave={() => undefined}
-        onCancel={() => undefined}
-      />,
-    );
-    const link = html.slice(html.indexOf('data-panel="link"'));
-    expect(link).toContain("This block does not link to hardware.");
-  });
-
   it("offers a wall height, a shed or a gable, and the yard edge for a building", () => {
-    const html = renderToStaticMarkup(
-      <Editor
-        draft={{
-          revision: 1,
-          objects: [
-            {
-              ...tank,
-              id: "house",
-              type: "building",
-              name: "House",
-              colour: "slate",
-              size: { x: 8, y: 4, z: 6 },
-              roof: { kind: "shed", rise: 2 },
-            },
-          ],
-        }}
-        selectedId="house"
-        choices={choices}
-        bindings={[]}
-        notice=""
-        onAdd={() => undefined}
-        onChange={() => undefined}
-        onDelete={() => undefined}
-        onBind={() => undefined}
-        onSave={() => undefined}
-        onCancel={() => undefined}
-      />,
-    );
-    const place = html.slice(html.indexOf('data-panel="place"'), html.indexOf('data-panel="appearance"'));
+    const html = editor({
+      draft: {
+        revision: 1,
+        objects: [
+          {
+            ...tank,
+            id: "house",
+            type: "building",
+            name: "House",
+            colour: "slate",
+            size: { x: 8, y: 4, z: 6 },
+            roof: { kind: "shed", rise: 2 },
+          },
+        ],
+      },
+      selectedId: "house",
+    });
+    const place = panel(html, "place");
     expect(place).toContain("Wall height");
-    const look = html.slice(html.indexOf('data-panel="appearance"'), html.indexOf('data-panel="link"'));
+    const look = panel(html, "appearance");
     expect(look).toContain("Shed");
     expect(look).toContain("Gable");
     expect(look).toContain("Roof rise");
@@ -419,7 +278,7 @@ describe("Editor", () => {
     expect(look).toContain("Open edge");
     expect(look).not.toContain("Post");
     expect(look).not.toContain("Fence");
-    const link = html.slice(html.indexOf('data-panel="link"'));
-    expect(link).toContain("This block does not link to hardware.");
+    expect(look).not.toContain('aria-label="slate"');
+    expect(html).not.toContain("This block does not link to hardware.");
   });
 });

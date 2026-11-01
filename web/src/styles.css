@@ -1609,19 +1609,109 @@ li > .warn {
   top: 16px;
   right: 16px;
   bottom: 16px;
-  width: 300px;
+  width: 360px;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 18px 14px;
-  overflow: auto;
+  padding: 16px;
+  overflow: hidden;
   border-radius: 22px;
   box-shadow: 0 16px 40px rgba(22, 24, 40, 0.08);
 }
 
+.editor-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.editor .id {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.editor .eyebrow {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.editor .section .eyebrow:not(:first-child) {
+  margin-top: 22px;
+}
+
+.editor .name {
+  width: 100%;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.editor .rings,
+.editor .chips,
+.editor .editor-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.editor .chips {
+  flex-wrap: wrap;
+}
+
+.editor .cmd {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1.6px solid currentColor;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.editor .cmd.turn {
+  color: var(--blue);
+}
+
+.editor .cmd.remove {
+  color: var(--warn);
+}
+
+.editor .cmd svg {
+  width: 15px;
+  height: 15px;
+}
+
+.editor .status-word {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #f2f4f7;
+  color: #5d6573;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  line-height: 18px;
+  text-transform: uppercase;
+}
+
+.editor .status-word.is-on {
+  background: #e8eeff;
+  color: var(--blue);
+}
+
 .editor-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 4px;
   padding: 4px;
   background: var(--field);
@@ -1676,25 +1766,107 @@ li > .warn {
   border-color: var(--ink);
 }
 
-.editor .row,
 .editor .inspector {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 18px;
 }
 
-.editor .row {
-  flex-direction: row;
-}
-
-.editor .add-block {
+.editor .section {
   display: flex;
-  align-items: flex-end;
+  flex-direction: column;
+}
+
+.editor .trio {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
-.editor .add-block label {
-  flex: 1;
+.editor .trio input {
+  width: 100%;
+  min-width: 0;
+}
+
+.editor .types {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.editor .types button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 40px;
+  padding: 0 10px;
+  text-align: left;
+}
+
+.editor .types button svg {
+  width: 18px;
+  height: 18px;
+}
+
+.editor .types button[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+
+.editor .tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.editor .tiles button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-height: 72px;
+  padding: 10px 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.editor .tiles button svg {
+  width: 28px;
+  height: 22px;
+}
+
+.editor .tiles button[aria-pressed="true"] {
+  border-color: var(--ink);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+
+.editor .pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.editor .pills button {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.editor .pills button[aria-pressed="true"] {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+
+.editor .add-wide {
+  width: 100%;
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
 }
 
 .editor .save {
@@ -1780,7 +1952,7 @@ li > .warn {
 }
 
 .shell.editing .yard-tools {
-  right: 332px;
+  right: 392px;
 }
 
 .schedule-bar {

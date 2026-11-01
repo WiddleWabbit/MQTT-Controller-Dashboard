@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Editor, EditorFrame } from "./editor/Editor";
-import { createObject, dropSourceTank, hardwareChoices, nextPlacement } from "./editor/edit";
+import { createObject, dropSourceTank, nextPlacement } from "./editor/edit";
 import { applySnapshot } from "./live/applySnapshot";
 import { deleteBlockedNotice, deleteControllerOutcome, linkedNames } from "./live/controllers";
 import {
@@ -839,28 +839,11 @@ export function App() {
           <Editor
             draft={draft}
             selectedId={selectedId}
-            choices={hardwareChoices(snapshot?.reported ?? [], snapshot?.prefixes ?? [])}
             bindings={bindings?.items ?? []}
             notice={notice}
             onAdd={addObject}
             onChange={changeObject}
             onDelete={deleteObject}
-            onBind={(items) => {
-              const savedType = new Map((layout?.objects ?? []).map((object) => [object.id, object.type]));
-              const draftType = new Map(draft.objects.map((object) => [object.id, object.type]));
-              for (const item of items) {
-                const saved = savedType.get(item.object_id);
-                if (saved === undefined) {
-                  setNotice("Save the yard before linking a new block.");
-                  return;
-                }
-                if (saved !== draftType.get(item.object_id)) {
-                  setNotice("Save the type change before linking this block.");
-                  return;
-                }
-              }
-              saveBindings(items);
-            }}
             onSave={saveLayout}
             onCancel={() => {
               setEditing(false);

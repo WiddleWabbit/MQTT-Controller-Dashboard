@@ -388,7 +388,7 @@
 
     .tabs {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(3, 1fr);
       gap: 4px;
       padding: 4px;
       background: var(--field);
@@ -440,6 +440,8 @@
     }
 
     input, select {
+      width: 100%;
+      min-width: 0;
       height: 36px;
       padding: 0 10px;
       border: 1px solid var(--line);
@@ -458,9 +460,11 @@
       letter-spacing: -0.03em;
     }
 
-    .trio, .pair { display: grid; gap: 8px; }
-    .trio { grid-template-columns: repeat(3, 1fr); }
-    .pair { grid-template-columns: 1fr 1fr; }
+    .trio, .pair { display: grid; gap: 8px; min-width: 0; }
+    .trio { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .pills + .pills, .pills + .trio, .eyebrow + .pills { margin-top: 8px; }
+    .pills + .eyebrow { margin-top: 22px; }
 
     .swatches { display: flex; flex-wrap: wrap; gap: 8px; }
 
@@ -756,7 +760,6 @@
       <button type="button" data-tab="yard">Yard</button>
       <button type="button" data-tab="place">Place</button>
       <button type="button" data-tab="appearance">Appearance</button>
-      <button type="button" data-tab="link">Link</button>
     </nav>
     <a href="index.html">Styles</a>
     <a href="object-pages.html">Object pages</a>
@@ -816,15 +819,6 @@
     </div>
   </div>
   <script>
-    const COLOURS = [
-      ["slate", "#9aa3b2"],
-      ["royal", "#4f7cff"],
-      ["green", "#6fbf7a"],
-      ["blue", "#6aaee6"],
-      ["amber", "#f5b06a"],
-      ["soil", "#d7b48a"],
-    ];
-
     const SHAPES = [
       ["box", "Rectangle"],
       ["cylinder", "Cylinder"],
@@ -847,7 +841,6 @@
       ["yard", "Yard", "plus"],
       ["place", "Place", "move"],
       ["appearance", "Appearance", "swatch"],
-      ["link", "Link", "link"],
     ];
 
     const BLURB = {
@@ -862,7 +855,6 @@
       tab: "appearance",
       name: "Front lawn",
       addType: "zone",
-      colour: "green",
       shape: "box",
       surface: "grooves",
       form: "trapezoid",
@@ -939,18 +931,6 @@
     }
 
     /**
-     * Colour dots.
-     *
-     * @returns {string} The swatch group.
-     */
-    function swatches() {
-      const dots = COLOURS.map(([token, hex]) =>
-        `<button type="button" data-colour="${token}" aria-label="${token}" aria-pressed="${state.colour === token}" style="background:${hex}"></button>`
-      ).join("");
-      return `<div class="swatches" role="group" aria-label="Colour">${dots}</div>`;
-    }
-
-    /**
      * Shape choices, as tiles or as pills.
      *
      * @param {"tiles" | "pills"} kind - Layout.
@@ -1004,7 +984,8 @@
         ].map(([key, label]) =>
           `<label class="field">${label}<input data-cut="${key}" type="number" step="0.01" value="${state[key]}"></label>`
         ).join("");
-        extra = `<div class="pills" role="group" aria-label="Groove form">${forms}</div>` +
+        extra = (inline ? "" : `<p class="eyebrow">Cut</p>`) +
+          `<div class="pills" role="group" aria-label="Groove form">${forms}</div>` +
           (inline ? `<div class="strip">${fields}</div>` : `<div class="trio">${fields}</div>`);
       }
       return `<div class="pills" role="group" aria-label="Surface">${row}</div>${extra}`;
@@ -1069,27 +1050,16 @@
     }
 
     /**
-     * The hardware link.
-     *
-     * @returns {string} One dropdown and a note.
-     */
-    function link() {
-      return `<label class="field">Link<select><option>Not linked</option><option>shed-1 solenoid 1 · Veggie beds</option><option selected>shed-1 solenoid 2 · Front lawn</option><option>shed-1 sensor 1</option></select></label>` +
-        `<p class="meta">Save a new block before it can be linked.</p>`;
-    }
-
-    /**
      * Appearance fields for one layout.
      *
      * @param {"stack" | "strip"} layout - Vertical sections or one wrapping row.
-     * @returns {string} Colour, shape, and surface.
+     * @returns {string} Shape and surface.
      */
     function appearance(layout) {
       if (layout === "strip") {
-        return `${swatches()}${shapes("pills")}<i class="rule"></i>${surface(true)}`;
+        return `${shapes("pills")}<i class="rule"></i>${surface(true)}`;
       }
-      return `<div><p class="eyebrow">Colour</p>${swatches()}</div>` +
-        `<div><p class="eyebrow">Shape</p>${shapes("tiles")}</div>` +
+      return `<div><p class="eyebrow">Shape</p>${shapes("tiles")}</div>` +
         `<div><p class="eyebrow">Surface</p>${surface(false)}</div>`;
     }
 
@@ -1102,8 +1072,7 @@
     function section(design) {
       if (state.tab === "yard") return yard(design === "bar" ? "pills" : "list");
       if (state.tab === "place") return place(design === "card" || design === "board" ? "grid" : design === "bar" ? "strip" : "step");
-      if (state.tab === "appearance") return appearance(design === "bar" ? "strip" : "stack");
-      return link();
+      return appearance(design === "bar" ? "strip" : "stack");
     }
 
     /**
@@ -1165,7 +1134,6 @@
     document.addEventListener("click", (event) => {
       const design = event.target.closest("[data-design]");
       const tab = event.target.closest("[data-tab]");
-      const colour = event.target.closest("[data-colour]");
       const shape = event.target.closest("[data-shape]");
       const surfaceName = event.target.closest("[data-surface]");
       const form = event.target.closest("[data-form]");
@@ -1174,7 +1142,6 @@
       const nudge = event.target.closest("[data-nudge]");
       if (design) state.design = design.dataset.design;
       if (tab) state.tab = tab.dataset.tab;
-      if (colour) state.colour = colour.dataset.colour;
       if (shape) state.shape = shape.dataset.shape;
       if (surfaceName) state.surface = surfaceName.dataset.surface;
       if (form) state.form = form.dataset.form;
@@ -1185,7 +1152,7 @@
         const step = group === "size" && axis === "y" ? 0.1 : 1;
         state[group][axis] = Math.round((state[group][axis] + step * Number(dir)) * 10) / 10;
       }
-      if (design || tab || colour || shape || surfaceName || form || flute || type || nudge) render();
+      if (design || tab || shape || surfaceName || form || flute || type || nudge) render();
     });
 
     document.addEventListener("change", (event) => {
