@@ -182,6 +182,10 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
   sun.shadow.camera.right = shadowSpan;
   sun.shadow.camera.top = shadowSpan;
   sun.shadow.camera.bottom = -shadowSpan;
+  // The map is redrawn when the yard is built and when the shell changes.
+  // A camera move leaves it.
+  sun.shadow.autoUpdate = false;
+  sun.shadow.needsUpdate = true;
   scene.add(ambient, fill, sun, sun.target);
 
   for (const block of model.blocks) {
@@ -315,6 +319,7 @@ export function updateBuildingViews(scene: THREE.Scene, model: YardModel): void 
       scene.add(group);
     }
   }
+  markShadowDirty(scene);
 }
 
 /**
@@ -385,6 +390,44 @@ function addShell(
 
 /** UI royal the running pump shifts toward. Both colour stops move, so the corners stay shaded. */
 const PUMP_PULSE = "#2f5bff";
+
+/**
+ * Whether any pump or link changes colour over time.
+ *
+ * A still material does not keep the canvas awake.
+ *
+ * @param scene - Scene built by `buildYard`.
+ * @returns True when a pump-on material or a pulsing line is present.
+ */
+export function sceneHasPulse(scene: THREE.Scene): boolean {
+  let pulsing = false;
+  scene.traverse((object) => {
+    if (pulsing || !(object instanceof THREE.Mesh)) {
+      return;
+    }
+    const material = object.material;
+    if (Array.isArray(material)) {
+      return;
+    }
+    pulsing = material.name === "pump-on" || material.name === "link-pulse";
+  });
+  return pulsing;
+}
+
+/**
+ * Whether the next canvas frame should be scheduled.
+ *
+ * A camera flight, a pan or orbit drag, or a pulsing pump or line keeps
+ * drawing. A still yard stops.
+ *
+ * @param flying - A pose blend is in progress.
+ * @param dragging - The pointer is panning or orbiting.
+ * @param pulsing - The scene has a pump or a line that changes colour.
+ * @returns True when another frame is needed.
+ */
+export function frameContinues(flying: boolean, dragging: boolean, pulsing: boolean): boolean {
+  return flying || dragging || pulsing;
+}
 
 /**
  * Pulse every pump that is on. The material is the one already on the mesh.
@@ -643,6 +686,21 @@ function pulseMaterial(rest: string, peak: string): THREE.MeshBasicMaterial {
   material.userData.rest = rest;
   material.userData.peak = peak;
   return material;
+}
+
+/**
+ * Ask the directional light to redraw its shadow on the next render.
+ *
+ * The light's own `autoUpdate` stays off, so a later camera move does not
+ * draw the map again.
+ *
+ * @param scene - Scene that may hold the sun.
+ */
+function markShadowDirty(scene: THREE.Scene): void {
+  const sun = scene.children.find((child) => child instanceof THREE.DirectionalLight);
+  if (sun instanceof THREE.DirectionalLight) {
+    sun.shadow.needsUpdate = true;
+  }
 }
 
 function disposeContents(scene: THREE.Scene): void {

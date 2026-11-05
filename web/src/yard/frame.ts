@@ -102,6 +102,35 @@ export function screenAxes(back: Vec3): { right: Vec3; up: Vec3 } {
 export const HOME_VIEW_BACK: Vec3 = [1, 1, 1];
 
 /**
+ * Unit offset from the look-at point toward the camera.
+ *
+ * Length is dropped. A zero offset is the home diagonal, which is the
+ * direction the yard uses before the view has been moved.
+ *
+ * @param toward - Offset from the look-at point to the camera.
+ * @returns A unit direction.
+ */
+export function cameraBack(toward: Vec3): Vec3 {
+  if (Math.hypot(toward[0], toward[1], toward[2]) < 1e-9) {
+    return normalize(HOME_VIEW_BACK);
+  }
+  return normalize(toward);
+}
+
+/**
+ * Identity of {@link cameraBack} for the compass and the sky.
+ *
+ * A zoom along one diagonal keeps this key. An orbit changes it.
+ *
+ * @param toward - Offset from the look-at point to the camera.
+ * @returns Three decimals of the unit direction.
+ */
+export function cameraBackKey(toward: Vec3): string {
+  const unit = cameraBack(toward);
+  return `${unit[0].toFixed(3)},${unit[1].toFixed(3)},${unit[2].toFixed(3)}`;
+}
+
+/**
  * Screen axes of the home camera.
  *
  * The camera sits along +X +Y +Z and looks back at the yard, with up +Y.

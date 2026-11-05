@@ -7,7 +7,9 @@ import { dragPosition } from "../editor/edit";
 import type { DesiredBit, ReportedChannel } from "../live/types";
 import { activeObjectIds } from "./activity";
 import { fieldBackground, type YardStyle } from "./appearance";
+import { shellViewKey } from "./building";
 import { LIVE_WEATHER } from "./daylight";
+import { cameraBack, cameraBackKey } from "./frame";
 import { drawYardLinks, type LinkSchedule } from "./links";
 import {
   emptyNavigation,
@@ -20,7 +22,16 @@ import {
 } from "./navigate";
 import { blocksFromLayout, focusPose, highlightedObjectIds, homePose, lerpPose, shiftAside } from "./poses";
 import { linkFootprints } from "./route";
-import { applyPose, buildYard, pulseLinks, pulsePumps, updateBuildingViews, type YardModel } from "./scene";
+import {
+  applyPose,
+  buildYard,
+  frameContinues,
+  pulseLinks,
+  pulsePumps,
+  sceneHasPulse,
+  updateBuildingViews,
+  type YardModel,
+} from "./scene";
 import type { BindingItem, CameraPose, GridPoint, SceneObject, YardLayout } from "./types";
 import { flightProgress } from "./walk";
 
@@ -95,7 +106,7 @@ export function YardView(props: {
   const [failed, setFailed] = useState(false);
   const model = useRef({ ...props, selected });
   model.current = { ...props, selected };
-  const view = useRef<{ rebuild: () => void } | null>(null);
+  const view = useRef<{ rebuild: () => void; poke: () => void } | null>(null);
 
   useLayoutEffect(() => {
     const host = hostRef.current;
@@ -137,7 +148,8 @@ export function YardView(props: {
           return;
         }
         drawing.setClearColor(0x000000, 0);
-        buildYard(scene, yardModel());
+        buildYard(scene, yardModel(true));
+        pulsing = sceneHasPulse(scene);
         if (model.current.editing === true && model.current.selected !== null) {
           const selectedBlock = blocksFromLayout(model.current.layout).find((item) => item.id === model.current.selected);
           if (selectedBlock !== undefined) {
@@ -145,8 +157,12 @@ export function YardView(props: {
           }
         }
         frameCamera();
+        syncShell();
         paintField();
         drawing.render(scene, camera);
+        if (frameContinues(flight !== null, cameraDrag !== null, pulsing)) {
+          schedule();
+        }
       };
       let flight: { from: CameraPose; to: CameraPose; start: number } | null = null;
       let shown: CameraPose | null = null;
@@ -155,9 +171,10 @@ export function YardView(props: {
       let cameraDrag: "pan" | "orbit" | null = null;
       let lastPointer = { x: 0, y: 0 };
       let towardCamera: [number, number, number] = [1, 1, 1];
-      let buildingKey = "";
+      let buildingKey = shellViewKey(towardCamera);
+      let pulsing = false;
       const heldWalls = new Map<string, number>();
-      const yardModel = (): YardModel => {
+      const yardModel = (routeLinks: boolean): YardModel => {
         const current = model.current;
         const blocks = blocksFromLayout(current.layout);
         const focus = current.editing === true ? null : current.focusId ?? null;
@@ -176,23 +193,46 @@ export function YardView(props: {
           editing: current.editing === true,
           towardCamera,
           heldWalls,
-          links: drawYardLinks(
-            {
-              blocks: blocks.map((block) => {
-                const source = current.layout.objects.find((object) => object.id === block.id);
-                const sourceTankIds = source?.source_tank_ids;
-                return sourceTankIds !== undefined && sourceTankIds.length > 0 ? { ...block, sourceTankIds } : block;
-              }),
-              schedules: current.schedules ?? [],
-              bindings: current.bindings,
-              reported: current.reported,
-              desired: current.desired ?? [],
-              focusId: focus,
-              focusScheduleId: current.editing === true ? null : current.focusScheduleId ?? null,
-            },
-            linkFootprints(blocks),
-          ),
+          ...(routeLinks
+            ? {
+                links: drawYardLinks(
+                  {
+                    blocks: blocks.map((block) => {
+                      const source = current.layout.objects.find((object) => object.id === block.id);
+                      const sourceTankIds = source?.source_tank_ids;
+                      return sourceTankIds !== undefined && sourceTankIds.length > 0
+                        ? { ...block, sourceTankIds }
+                        : block;
+                    }),
+                    schedules: current.schedules ?? [],
+                    bindings: current.bindings,
+                    reported: current.reported,
+                    desired: current.desired ?? [],
+                    focusId: focus,
+                    focusScheduleId: current.editing === true ? null : current.focusScheduleId ?? null,
+                  },
+                  linkFootprints(blocks),
+                ),
+              }
+            : {}),
         };
+      };
+      const syncShell = () => {
+        if (shown === null) {
+          return;
+        }
+        const nextToward: [number, number, number] = [
+          shown.position[0] - shown.target[0],
+          shown.position[1] - shown.target[1],
+          shown.position[2] - shown.target[2],
+        ];
+        const key = shellViewKey(nextToward);
+        if (key === buildingKey) {
+          return;
+        }
+        buildingKey = key;
+        towardCamera = nextToward;
+        updateBuildingViews(scene, yardModel(false));
       };
       const destination = (width: number, height: number): CameraPose => {
         const current = model.current;
@@ -291,42 +331,42 @@ export function YardView(props: {
           canvas.style.background = field;
           current.onField?.(field);
         }
-        const backKey = `${back[0].toFixed(3)},${back[1].toFixed(3)},${back[2].toFixed(3)}`;
+        const backKey = cameraBackKey(back);
         if (backKey !== reportedBack) {
           reportedBack = backKey;
-          current.onView?.(back);
+          current.onView?.(cameraBack(back));
         }
       };
-      view.current = { rebuild };
-      rebuild();
-      observer = new ResizeObserver(() => rebuild());
-      observer.observe(host);
-      const loop = () => {
+      let scheduled = false;
+      const schedule = () => {
+        if (!alive || scheduled) {
+          return;
+        }
+        scheduled = true;
+        frame = window.requestAnimationFrame(draw);
+      };
+      const draw = () => {
+        scheduled = false;
         if (!alive) {
           return;
         }
-        frame = window.requestAnimationFrame(loop);
         const seconds = clock.getElapsedTime();
-        pulsePumps(scene, seconds);
-        pulseLinks(scene, seconds);
-        frameCamera();
-        if (shown !== null) {
-          const nextToward: [number, number, number] = [
-            shown.position[0] - shown.target[0],
-            shown.position[1] - shown.target[1],
-            shown.position[2] - shown.target[2],
-          ];
-          const key = nextToward.map((value) => value.toFixed(3)).join(",");
-          if (key !== buildingKey) {
-            buildingKey = key;
-            towardCamera = nextToward;
-            updateBuildingViews(scene, yardModel());
-          }
+        if (pulsing) {
+          pulsePumps(scene, seconds);
+          pulseLinks(scene, seconds);
         }
+        frameCamera();
+        syncShell();
         paintField();
         drawing.render(scene, camera);
+        if (alive && frameContinues(flight !== null, cameraDrag !== null, pulsing)) {
+          schedule();
+        }
       };
-      loop();
+      view.current = { rebuild, poke: schedule };
+      rebuild();
+      observer = new ResizeObserver(() => rebuild());
+      observer.observe(host);
       const raycaster = new THREE.Raycaster();
       const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
       const pointer = new THREE.Vector2();
@@ -371,6 +411,7 @@ export function YardView(props: {
           lastPointer = { x: event.clientX, y: event.clientY };
           canvas.style.cursor = cameraDrag === "pan" ? "grabbing" : "move";
           canvas.setPointerCapture(event.pointerId);
+          schedule();
           return;
         }
         if (event.button !== 0 || !aim(event)) {
@@ -566,6 +607,12 @@ export function YardView(props: {
     props.focusScheduleId,
     selected,
   ]);
+
+  // A commit can move the camera without rebuilding the yard. One frame
+  // starts a flight, and the loop stops again when the picture is still.
+  useLayoutEffect(() => {
+    view.current?.poke();
+  });
 
   return (
     <section className="yard">

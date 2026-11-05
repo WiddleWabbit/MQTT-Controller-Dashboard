@@ -1,3 +1,4 @@
+import { HOME_VIEW_BACK } from "./frame";
 import type { BoxDescriptor, Facing, PlanCorner, RoofKind } from "./types";
 
 /** Wall thickness in yard units. Twice a fence sheet, still a shell. */
@@ -5,6 +6,12 @@ export const WALL_THICKNESS = 0.4;
 
 /** Gap kept between a view line and the top of a wall it crosses. */
 export const VIEW_GAP = 0.15;
+
+/**
+ * How far the camera must turn before the building shell is rebuilt.
+ * A close-up along one diagonal stays inside one step.
+ */
+export const SHELL_VIEW_STEP_DEGREES = 4;
 
 /**
  * A lowered wall stays down until the clearance rises by this much.
@@ -99,6 +106,63 @@ type Vec3 = [number, number, number];
  */
 export function sillHeight(wallHeight: number): number {
   return Math.min(0.6, wallHeight * 0.25);
+}
+
+/**
+ * Bucket for the direction from the look-at point toward the camera.
+ *
+ * Length is ignored, so a zoom along one diagonal stays in the bucket.
+ * Yaw is `atan2(x, z)` and pitch is the elevation of the unit vector.
+ * Each is rounded to {@link SHELL_VIEW_STEP_DEGREES}. A zero offset uses
+ * the home diagonal. The angles only decide when the shell is planned.
+ * The planner still receives the live offset.
+ *
+ * @param toward - Offset from the look-at point to the camera.
+ * @returns A stable bucket id, `yaw:pitch`.
+ */
+export function shellViewKey(toward: readonly [number, number, number]): string {
+  const [x, y, z] = shellDirection(toward);
+  const yaw = (Math.atan2(x, z) * 180) / Math.PI;
+  const pitch = (Math.asin(Math.min(1, Math.max(-1, y))) * 180) / Math.PI;
+  return `${yawBucket(yaw)}:${pitchBucket(pitch)}`;
+}
+
+/**
+ * Unit offset, or the home diagonal when the offset has no length.
+ *
+ * @param toward - Offset from the look-at point to the camera.
+ * @returns A unit direction.
+ */
+function shellDirection(toward: readonly [number, number, number]): [number, number, number] {
+  const length = Math.hypot(toward[0], toward[1], toward[2]);
+  const source = length < 1e-9 ? HOME_VIEW_BACK : toward;
+  const scale = length < 1e-9 ? Math.hypot(HOME_VIEW_BACK[0], HOME_VIEW_BACK[1], HOME_VIEW_BACK[2]) : length;
+  return [source[0] / scale, source[1] / scale, source[2] / scale];
+}
+
+/**
+ * Yaw bucket, wrapped so the two names of a half turn meet.
+ *
+ * @param degrees - `atan2(x, z)` in degrees.
+ * @returns The bucket index.
+ */
+function yawBucket(degrees: number): number {
+  const cycle = Math.round(360 / SHELL_VIEW_STEP_DEGREES);
+  let bucket = Math.round(degrees / SHELL_VIEW_STEP_DEGREES) % cycle;
+  if (bucket < 0) {
+    bucket += cycle;
+  }
+  return bucket;
+}
+
+/**
+ * Pitch bucket. Elevation stays inside a half turn, so it does not wrap.
+ *
+ * @param degrees - Elevation of the unit offset.
+ * @returns The bucket index.
+ */
+function pitchBucket(degrees: number): number {
+  return Math.round(degrees / SHELL_VIEW_STEP_DEGREES);
 }
 
 /**

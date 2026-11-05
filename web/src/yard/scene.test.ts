@@ -5,7 +5,7 @@ import { COLOURS } from "./colours";
 import { daylight } from "./daylight";
 import { SUN_DISTANCE, sunDirection } from "./frame";
 import { blocksFromLayout } from "./poses";
-import { buildYard, pulseLinks, pulsePumps } from "./scene";
+import { buildYard, frameContinues, pulseLinks, pulsePumps, sceneHasPulse, updateBuildingViews } from "./scene";
 import type { BoxDescriptor, YardLayout } from "./types";
 
 const layout: YardLayout = {
@@ -172,6 +172,10 @@ describe("buildYard", () => {
     }
     expect(sun?.castShadow).toBe(true);
     expect(sun?.position.y).toBe(28);
+    if (sun instanceof THREE.DirectionalLight) {
+      expect(sun.shadow.autoUpdate).toBe(false);
+      expect(sun.shadow.needsUpdate).toBe(true);
+    }
     expect(scene.background).toBeNull();
     const ground = scene.getObjectByName("ground");
     const groundMaterial = ground instanceof THREE.Mesh ? ground.material : null;
@@ -661,6 +665,49 @@ describe("buildYard", () => {
     expect(blue.color.getHexString()).toBe("2f5bff");
     expect(yellow.color.getHexString()).toBe("e6b325");
     expect(grey.color.getHexString()).toBe("8b93a1");
+  });
+
+  it("redraws the shadow after the building shell is replaced", () => {
+    const scene = new THREE.Scene();
+    const idle = {
+      blocks: blocks(),
+      fillById: new Map(),
+      activeIds: new Set<string>(),
+      highlightedIds: new Set<string>(),
+      selectedId: null,
+    };
+    buildYard(scene, idle);
+    const sun = scene.children.find((child) => child instanceof THREE.DirectionalLight);
+    if (!(sun instanceof THREE.DirectionalLight)) {
+      throw new Error("sun");
+    }
+    sun.shadow.needsUpdate = false;
+    updateBuildingViews(scene, { ...idle, towardCamera: [-1, 1, -1] });
+    expect(sun.shadow.needsUpdate).toBe(true);
+  });
+
+  it("wakes the canvas for a flight, a drag, or a pulse", () => {
+    const scene = new THREE.Scene();
+    buildYard(scene, {
+      blocks: blocks(),
+      fillById: new Map(),
+      activeIds: new Set(),
+      highlightedIds: new Set(),
+      selectedId: null,
+    });
+    expect(sceneHasPulse(scene)).toBe(false);
+    expect(frameContinues(false, false, false)).toBe(false);
+    expect(frameContinues(true, false, false)).toBe(true);
+    expect(frameContinues(false, true, false)).toBe(true);
+    expect(frameContinues(false, false, true)).toBe(true);
+    buildYard(scene, {
+      blocks: blocks(),
+      fillById: new Map(),
+      activeIds: new Set(["pump-house"]),
+      highlightedIds: new Set(),
+      selectedId: null,
+    });
+    expect(sceneHasPulse(scene)).toBe(true);
   });
 
   it("draws a building as its own shell", () => {

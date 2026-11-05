@@ -7,6 +7,7 @@ import {
   planBuilding,
   roofHeight,
   shellGeometry,
+  shellViewKey,
   viewPoints,
   worldFootprint,
   worldOfLocal,
@@ -18,6 +19,23 @@ import type { BoxDescriptor } from "./types";
 
 const GARDEN: readonly [number, number, number] = [1, 1, 1];
 const HOUSE_SIDE: readonly [number, number, number] = [-1, 1, -1];
+
+/**
+ * Camera offset at a yaw and a pitch.
+ *
+ * Yaw is degrees from +Z toward +X. Pitch is degrees above the ground.
+ *
+ * @param yaw - Degrees about +Y.
+ * @param pitch - Degrees above the horizon.
+ * @param length - Distance from the look-at point.
+ * @returns The offset from the look-at point to the camera.
+ */
+function aim(yaw: number, pitch: number, length = 1): [number, number, number] {
+  const yawRadians = (yaw * Math.PI) / 180;
+  const pitchRadians = (pitch * Math.PI) / 180;
+  const flat = Math.cos(pitchRadians) * length;
+  return [Math.sin(yawRadians) * flat, Math.sin(pitchRadians) * length, Math.cos(yawRadians) * flat];
+}
 
 function house(overrides: Partial<BuildingInput> = {}): BuildingInput {
   return {
@@ -69,6 +87,26 @@ describe("roofHeight", () => {
     const turned = house({ facing: 90, roof: { kind: "shed", rise: 2 }, position: [0, 0, 0], size: [6, 3, 4] });
     expect(roofHeight(turned, 0, 2)).toBeCloseTo(3, 5);
     expect(roofHeight(turned, 6, 2)).toBeCloseTo(5, 5);
+  });
+});
+
+describe("shellViewKey", () => {
+  it("stays put while the camera travels along one direction", () => {
+    expect(shellViewKey([1, 1, 1])).toBe(shellViewKey([12, 12, 12]));
+    expect(shellViewKey([0, 0, 0])).toBe(shellViewKey([1, 1, 1]));
+    expect(shellViewKey(aim(0, 36, 5))).toBe(shellViewKey(aim(0, 36, 1)));
+  });
+
+  it("keeps a one-degree nudge and steps after a few degrees", () => {
+    expect(shellViewKey(aim(0, 36))).toBe("0:9");
+    expect(shellViewKey(aim(1, 36))).toBe("0:9");
+    expect(shellViewKey(aim(0, 37))).toBe("0:9");
+    expect(shellViewKey(aim(3, 36))).toBe("1:9");
+    expect(shellViewKey(aim(0, 39))).toBe("0:10");
+  });
+
+  it("treats the two names of a half turn as one bucket", () => {
+    expect(shellViewKey(aim(180, 36))).toBe(shellViewKey(aim(-180, 36)));
   });
 });
 

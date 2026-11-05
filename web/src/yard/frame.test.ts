@@ -1,6 +1,15 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { compassNeedleDegrees, homeScreenAxes, northVector, rotateNorth, sunDirection, sunScreenDegrees } from "./frame";
+import {
+  cameraBack,
+  cameraBackKey,
+  compassNeedleDegrees,
+  homeScreenAxes,
+  northVector,
+  rotateNorth,
+  sunDirection,
+  sunScreenDegrees,
+} from "./frame";
 
 describe("yard north", () => {
   it("treats 0 as -Z and a clockwise quarter turn as +X", () => {
@@ -23,6 +32,22 @@ describe("yard north", () => {
     expect(raised[0]).toBeCloseTo(0);
     expect(raised[1]).toBeCloseTo(Math.sin(Math.PI / 4));
     expect(raised[2]).toBeCloseTo(-Math.cos(Math.PI / 4));
+  });
+});
+
+describe("cameraBack", () => {
+  it("drops the length, and a zero offset is the home diagonal", () => {
+    const home = cameraBack([1, 1, 1]);
+    const zoomed = cameraBack([6, 6, 6]);
+    expect(zoomed[0]).toBeCloseTo(home[0]);
+    expect(zoomed[1]).toBeCloseTo(home[1]);
+    expect(zoomed[2]).toBeCloseTo(home[2]);
+    const missing = cameraBack([0, 0, 0]);
+    expect(missing[0]).toBeCloseTo(home[0]);
+    expect(missing[1]).toBeCloseTo(home[1]);
+    expect(missing[2]).toBeCloseTo(home[2]);
+    expect(cameraBackKey([1, 1, 1])).toBe(cameraBackKey([9, 9, 9]));
+    expect(cameraBackKey([1, 1, 1])).not.toBe(cameraBackKey([1, 1, -1]));
   });
 });
 
