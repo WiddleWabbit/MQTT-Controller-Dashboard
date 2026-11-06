@@ -1,0 +1,1013 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Watering dashboard — reports draft</title>
+  <style>
+    :root {
+      color: #1b1d22;
+      font-family: "Segoe UI", sans-serif;
+      line-height: 1.4;
+      --ink: #1b1d22;
+      --muted: #8b909a;
+      --line: #e6e8ee;
+      --blue: #2f5bff;
+      --green: #178a4c;
+      --amber: #c47a24;
+      --teal: #0e7490;
+      --paper: rgba(255, 255, 255, 0.92);
+      --field: #f3f5f8;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #121418;
+    }
+
+    button, select { font: inherit; color: inherit; }
+
+    .picker {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 10px;
+      padding: 8px 16px;
+      color: #eceff4;
+      background: #121418;
+    }
+
+    .picker p { margin: 0; font-size: 13px; flex: 1; min-width: 280px; }
+    .picker p span, .picker a { color: #9aa3b2; }
+    .picker a:hover { color: #eceff4; }
+
+    .picker nav { display: flex; gap: 6px; }
+
+    .picker nav + nav {
+      padding-left: 8px;
+      border-left: 1px solid #2c313a;
+    }
+
+    .picker button {
+      border: 0;
+      border-radius: 999px;
+      padding: 6px 10px;
+      background: #2a2e36;
+      color: #eceff4;
+      cursor: pointer;
+    }
+
+    .picker button[aria-pressed="true"] {
+      background: #f4f6f8;
+      color: #121418;
+    }
+
+    .stage { height: calc(100% - 52px); min-height: 760px; }
+
+    .sample {
+      height: 100%;
+      min-width: 1180px;
+      position: relative;
+      overflow: hidden;
+      color: var(--ink);
+      background: linear-gradient(180deg, #1aa4e2 0%, #2d84d2 48%, #5564c6 100%);
+    }
+
+    body[data-look="pale"] .sample { background: #d5d8dc; }
+
+    .yard { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+    .rail {
+      position: absolute;
+      z-index: 3;
+      top: 16px;
+      left: 16px;
+      bottom: 16px;
+      width: 168px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 12px 10px;
+      background: #fff;
+      border-radius: 22px;
+      box-shadow: 0 16px 40px rgba(22, 24, 40, 0.08);
+    }
+
+    .rail button {
+      display: flex;
+      align-items: center;
+      height: 40px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 12px;
+      background: transparent;
+      text-align: left;
+    }
+
+    .rail button[aria-current="page"] {
+      background: var(--ink);
+      color: #fff;
+    }
+
+    .rail button:disabled { color: var(--muted); }
+
+    .rail .spacer { margin-top: auto; }
+
+    .rail .broker {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 28px;
+      padding: 0 12px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .rail .broker i {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+    }
+
+    .sheet {
+      position: absolute;
+      z-index: 3;
+      top: 16px;
+      bottom: 16px;
+      left: 200px;
+      right: 16px;
+      overflow: auto;
+      padding: 20px 22px 28px;
+      border-radius: 22px;
+      background: var(--paper);
+      box-shadow: 0 16px 40px rgba(22, 24, 40, 0.08);
+    }
+
+    .head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.5rem;
+      font-weight: 650;
+      letter-spacing: -0.03em;
+    }
+
+    h2 {
+      margin: 0 0 8px;
+      font-size: 0.95rem;
+      font-weight: 650;
+    }
+
+    .kicker { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+
+    .subject {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    body[data-option="objects"] .subject { display: none; }
+
+    select {
+      padding: 7px 10px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fff;
+      color: var(--ink);
+    }
+
+    .ranges { display: flex; flex-wrap: wrap; gap: 8px; }
+
+    .ranges button {
+      padding: 8px 12px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fff;
+      cursor: pointer;
+    }
+
+    .ranges button[aria-pressed="true"] {
+      background: var(--blue);
+      border-color: var(--blue);
+      color: #fff;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    .stat {
+      padding: 12px 14px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.72);
+    }
+
+    .stat b {
+      display: block;
+      font-size: 1.4rem;
+      font-weight: 650;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .stat span { color: var(--muted); font-size: 13px; }
+
+    .chart-block { margin-top: 18px; }
+
+    .chart { width: 100%; height: 168px; display: block; }
+
+    .axis, .legend {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .legend { justify-content: flex-start; flex-wrap: wrap; gap: 14px; margin-top: 8px; }
+
+    .legend b { font-weight: 650; }
+
+    .swatch {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      margin-right: 6px;
+      border-radius: 50%;
+    }
+
+    .report { margin-top: 18px; }
+
+    body[data-option="index"] .report {
+      display: grid;
+      grid-template-columns: 180px minmax(0, 1fr);
+      gap: 18px;
+      align-items: start;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 4px;
+      width: fit-content;
+      max-width: 100%;
+      padding: 4px;
+      border-radius: 14px;
+      background: var(--field);
+    }
+
+    body[data-option="index"] .tabs {
+      flex-direction: column;
+      width: auto;
+    }
+
+    .tabs button {
+      border: 0;
+      border-radius: 10px;
+      padding: 8px 14px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .tabs button[aria-selected="true"] {
+      background: #fff;
+      color: var(--ink);
+      box-shadow: 0 1px 3px rgba(22, 24, 40, 0.08);
+    }
+
+    .panel { min-width: 0; margin-top: 14px; }
+    body[data-option="index"] .panel { margin-top: 0; }
+
+    .table-wrap { overflow-x: auto; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      padding: 0 14px 8px 0;
+      background: #fbfcfe;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      text-align: left;
+    }
+
+    td {
+      padding: 9px 14px 9px 0;
+      border-top: 1px solid var(--line);
+      white-space: nowrap;
+    }
+
+    th.num, td.num { text-align: right; }
+
+    tbody tr { cursor: pointer; }
+    tbody tr.is-selected td { background: #f3f5f8; }
+
+    tfoot td {
+      border-top: 1px solid var(--ink);
+      font-weight: 650;
+    }
+
+    .pos { color: var(--teal); }
+    .ran { color: var(--blue); font-weight: 650; }
+    .ran.hand { color: var(--amber); }
+
+    .detail {
+      margin: 12px 0 0;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--field);
+      font-size: 14px;
+    }
+
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+
+    .chips span {
+      padding: 6px 10px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: #fff;
+      font-size: 13px;
+    }
+
+    .chips .royal {
+      color: var(--blue);
+      border-color: #d5defe;
+      background: #f4f7ff;
+    }
+
+    .subhead { margin: 16px 0 8px; font-size: 0.95rem; }
+
+    .empty {
+      margin: 0;
+      padding: 16px;
+      border: 1px dashed var(--line);
+      border-radius: 14px;
+      color: var(--muted);
+    }
+
+    .duty { width: 100%; height: 88px; display: block; margin: 0 0 12px; }
+
+    .current {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      margin: 14px 0 0;
+      padding-top: 12px;
+      border-top: 1px solid var(--line);
+    }
+
+    .current b { font-size: 1.1rem; }
+    .current span { color: var(--muted); font-size: 13px; }
+
+    .note { margin: 12px 0 0; color: var(--muted); font-size: 13px; }
+
+    body[data-width="phone"] .stage {
+      display: flex;
+      justify-content: center;
+      padding-top: 12px;
+    }
+
+    body[data-width="phone"] .sample {
+      width: 390px;
+      min-width: 0;
+      height: calc(100% - 12px);
+      border-radius: 28px 28px 0 0;
+    }
+
+    body[data-width="phone"] .rail,
+    body[data-width="phone"] .yard { display: none; }
+
+    body[data-width="phone"] .sheet {
+      left: 0;
+      right: 0;
+      top: 0;
+      bottom: 0;
+      border-radius: 28px 28px 0 0;
+      background: #f7f8fb;
+    }
+
+    body[data-width="phone"] .head { flex-direction: column; }
+    body[data-width="phone"] .stats { grid-template-columns: 1fr 1fr; }
+
+    body[data-width="phone"][data-option="index"] .report { grid-template-columns: 1fr; }
+
+    body[data-width="phone"] .tabs,
+    body[data-width="phone"][data-option="index"] .tabs {
+      flex-direction: row;
+      width: auto;
+      max-width: 100%;
+      overflow-x: auto;
+    }
+
+    body.shot .picker { display: none; }
+    body.shot .stage { height: 100%; }
+  </style>
+</head>
+<body data-look="infographic" data-width="desk" data-option="questions" data-range="30d">
+  <header class="picker">
+    <p id="blurb">Reports draft. <span id="blurb-text"></span></p>
+    <a href="index.html">Samples</a>
+    <nav aria-label="Layout">
+      <button type="button" data-option="questions">Below the chart</button>
+      <button type="button" data-option="objects">By object</button>
+      <button type="button" data-option="index">Side list</button>
+    </nav>
+    <nav aria-label="Style">
+      <button type="button" data-look="infographic">Infographic</button>
+      <button type="button" data-look="pale">Pale</button>
+    </nav>
+    <nav aria-label="Width">
+      <button type="button" data-width="desk">Desk</button>
+      <button type="button" data-width="phone">Phone</button>
+    </nav>
+  </header>
+  <main class="stage">
+    <section class="sample">
+      <svg class="yard" viewBox="0 0 1200 800" aria-hidden="true">
+        <polygon points="620,120 1080,330 620,560 160,330" fill="#c5ccd4" opacity="0.55"/>
+        <polygon points="430,300 520,250 560,275 470,328" fill="#d7d2c8"/>
+        <polygon points="700,250 820,190 870,220 750,285" fill="#b9c3ce"/>
+        <polygon points="760,360 900,290 960,330 820,405" fill="#c9b39a"/>
+        <polygon points="360,390 470,340 520,375 410,430" fill="#9aa7b4"/>
+      </svg>
+      <aside class="rail" aria-label="Watering">
+        <button type="button" disabled>Yard</button>
+        <button type="button" disabled>Tanks</button>
+        <button type="button" disabled>Zones</button>
+        <button type="button" disabled>Pumps</button>
+        <button type="button" disabled>Controllers</button>
+        <button type="button" disabled>Hardware</button>
+        <button type="button" disabled>Schedules</button>
+        <button type="button" aria-current="page">Reports</button>
+        <button type="button" disabled>Settings</button>
+        <div class="spacer"></div>
+        <div class="broker"><i></i> Broker</div>
+      </aside>
+      <article class="sheet">
+        <div class="head">
+          <div>
+            <h1>Reports</h1>
+            <p class="kicker" id="window-label">Last 30 days</p>
+            <label class="subject">Showing
+              <select id="subject" aria-label="Showing">
+                <option value="all">Whole yard</option>
+                <option value="t0">Main Tank #1</option>
+                <option value="t1">Main Tank #2</option>
+                <option value="t2">Main Tank #3</option>
+                <option value="garden">Garden</option>
+                <option value="pump">Pump</option>
+                <option value="schedule">Test Schedule</option>
+              </select>
+            </label>
+          </div>
+          <div class="ranges" id="ranges"></div>
+        </div>
+        <div class="stats" id="stats"></div>
+        <section class="chart-block">
+          <h2>Level</h2>
+          <svg class="chart" id="level-chart" viewBox="0 0 640 168" role="img" aria-label="Tank levels"></svg>
+          <div class="axis"><span id="axis-start">10 Oct</span><span>Now</span></div>
+          <div class="legend" id="legend"></div>
+        </section>
+        <div class="report">
+          <div class="tabs" id="tabs" role="tablist"></div>
+          <div class="panel" id="panel"></div>
+        </div>
+      </article>
+    </section>
+  </main>
+  <script>
+    const TANKS = [
+      { name: "Main Tank #1", color: "#7ea3cc" },
+      { name: "Main Tank #2", color: "#2f5bff" },
+      { name: "Main Tank #3", color: "#0e7490" },
+    ];
+
+    const TABS = {
+      questions: [["daily", "Each day"], ["schedules", "Schedules"], ["pump", "Pump"]],
+      objects: [["yard", "Yard"], ["tanks", "Tanks"], ["garden", "Garden"], ["pump", "Pump"], ["schedule", "Test Schedule"]],
+      index: [["daily", "Each day"], ["tanks", "Tanks"], ["schedules", "Schedules"], ["garden", "Garden"], ["pump", "Pump"]],
+    };
+
+    const BLURB = {
+      questions: "Cards and the level chart stay. Tabs under them are the daily table, Test Schedule, and the pump. The menu narrows the table.",
+      objects: "The tabs are the yard, the tanks, Garden, the pump, and Test Schedule. Each one is the full table for that subject.",
+      index: "The same sections sit down the side, so the table has the width of the page.",
+    };
+
+    /** Changes are litres since the previous row. Pump and zone are minutes. */
+    const DAYS = [
+      { date: "Sat 10 Oct", c: [-10, 0, 0], pump: 15, starts: 1, zone: 15, run: "Test Schedule", clock: "12:00–12:15" },
+      { date: "Sun 11 Oct", c: [-20, 0, -10], pump: 15, starts: 1, zone: 15, run: "Test Schedule", clock: "12:00–12:15" },
+      { date: "Sat 17 Oct", c: [-30, 160, -10], pump: 15, starts: 1, zone: 15, run: "Test Schedule", clock: "12:00–12:15" },
+      { date: "Sun 18 Oct", c: [-40, 0, -20], pump: 15, starts: 1, zone: 15, run: "Test Schedule", clock: "12:00–12:15" },
+      { date: "Sat 24 Oct", c: [-50, -10, -30], pump: 15, starts: 1, zone: 15, run: "Test Schedule", clock: "12:00–12:15" },
+      { date: "Sun 25 Oct", c: [-60, -20, -40], pump: 15, starts: 1, zone: 15, run: "Test Schedule", clock: "12:00–12:15" },
+      { date: "Wed 28 Oct", c: [-200, -40, -80], pump: 40, starts: 1, zone: 40, run: "Manual", clock: "16:05–16:45" },
+      { date: "Fri 30 Oct", c: [-20, 0, -10], pump: 0, starts: 0, zone: 0, run: "", clock: "" },
+      { date: "Sat 31 Oct", c: [-70, -20, -50], pump: 15, starts: 1, zone: 15, run: "Test Schedule", clock: "12:00–12:15" },
+      { date: "Sun 1 Nov", c: [-80, -30, -60], pump: 15, starts: 1, zone: 15, run: "Test Schedule", clock: "12:00–12:15" },
+      { date: "Mon 2 Nov", c: [0, 40, 0], pump: 0, starts: 0, zone: 0, run: "", clock: "" },
+      { date: "Tue 3 Nov", c: [-10, 0, 0], pump: 0, starts: 0, zone: 0, run: "", clock: "" },
+      { date: "Wed 4 Nov", c: [-40, 0, -20], pump: 0, starts: 0, zone: 0, run: "", clock: "" },
+      { date: "Thu 5 Nov", c: [-30, -10, 0], pump: 0, starts: 0, zone: 0, run: "", clock: "" },
+      { date: "Fri 6 Nov", c: [-20, 0, 0], pump: 0, starts: 0, zone: 0, run: "", clock: "" },
+    ];
+
+    const HOURS = [
+      { date: "00:00", c: [0, 0, 0], pump: 0, starts: 0, zone: 0, run: "", clock: "" },
+      { date: "04:00", c: [-5, 0, 0], pump: 0, starts: 0, zone: 0, run: "", clock: "" },
+      { date: "08:00", c: [-10, 0, 0], pump: 0, starts: 0, zone: 0, run: "", clock: "" },
+      { date: "12:00", c: [0, 0, 0], pump: 0, starts: 0, zone: 0, run: "", clock: "" },
+      { date: "16:00", c: [-5, 0, 0], pump: 0, starts: 0, zone: 0, run: "", clock: "" },
+      { date: "20:00", c: [0, 0, 0], pump: 0, starts: 0, zone: 0, run: "", clock: "" },
+    ];
+
+    const MONTHS = [
+      { date: "Nov 2025", c: [-300, -80, -220], pump: 120, starts: 8, zone: 120, runs: 8, fault: 0 },
+      { date: "Dec 2025", c: [-280, 200, -180], pump: 120, starts: 8, zone: 120, runs: 8, fault: 0 },
+      { date: "Jan 2026", c: [-260, -60, -160], pump: 165, starts: 11, zone: 120, runs: 8, fault: 1 },
+      { date: "Feb 2026", c: [-240, -40, -140], pump: 120, starts: 8, zone: 120, runs: 8, fault: 0 },
+      { date: "Mar 2026", c: [-320, 80, -200], pump: 150, starts: 10, zone: 135, runs: 8, fault: 0 },
+      { date: "Apr 2026", c: [-180, -20, -120], pump: 105, starts: 7, zone: 105, runs: 7, fault: 0 },
+      { date: "May 2026", c: [-220, -30, -150], pump: 120, starts: 8, zone: 120, runs: 8, fault: 0 },
+      { date: "Jun 2026", c: [-140, 60, -90], pump: 90, starts: 6, zone: 90, runs: 6, fault: 0 },
+      { date: "Jul 2026", c: [-160, -20, -110], pump: 105, starts: 7, zone: 105, runs: 7, fault: 0 },
+      { date: "Aug 2026", c: [-380, -90, -260], pump: 180, starts: 12, zone: 150, runs: 10, fault: 0 },
+      { date: "Sep 2026", c: [-300, 40, -210], pump: 150, starts: 10, zone: 135, runs: 9, fault: 0 },
+      { date: "Oct 2026", c: [-420, 120, -300], pump: 160, starts: 9, zone: 160, runs: 9, fault: 0 },
+    ];
+
+    const BASE_30 = [8880, 4030, 9730];
+    const BASE_YEAR = [9800, 4500, 11000];
+
+    const body = document.body;
+    let option = "questions";
+    let tab = "daily";
+    let subject = "all";
+    let selectedKey = "";
+    let builtTabs = "";
+
+    /**
+     * Walk level changes into an end-of-row level.
+     * @param {Array<Record<string, unknown>>} changes
+     * @param {number[]} baseline
+     * @returns {Array<Record<string, unknown>>}
+     */
+    function materialize(changes, baseline) {
+      let level = baseline.slice();
+      return changes.map((row) => {
+        level = level.map((value, index) => value + row.c[index]);
+        return { ...row, t: level.slice(), fault: row.fault || 0, runs: row.runs || 0 };
+      });
+    }
+
+    /** Rows for the selected window, oldest first, with levels filled in. */
+    function windowRows() {
+      const built = materialize(DAYS, BASE_30);
+      if (body.dataset.range === "24h") {
+        return { kind: "hours", axis: "Midnight", label: "Friday 6 Nov", rows: materialize(HOURS, built[built.length - 2].t) };
+      }
+      if (body.dataset.range === "7d") {
+        const prior = built.slice(0, -7);
+        return { kind: "days", axis: "31 Oct", label: "Last 7 days", rows: materialize(DAYS.slice(-7), prior[prior.length - 1].t) };
+      }
+      if (body.dataset.range === "1y") {
+        return { kind: "months", axis: "Nov 2025", label: "Last year", rows: materialize(MONTHS, BASE_YEAR) };
+      }
+      return { kind: "days", axis: "10 Oct", label: "Last 30 days", rows: built };
+    }
+
+    /**
+     * Narrow a window when the menu asks for Test Schedule.
+     * @param {Array<Record<string, unknown>>} rows
+     * @returns {Array<Record<string, unknown>>}
+     */
+    function filtered(rows) {
+      if (option === "objects" || subject !== "schedule") {
+        return rows;
+      }
+      return rows.filter((row) => row.run === "Test Schedule" || row.runs > 0);
+    }
+
+    /** @param {number} value */
+    function litres(value) {
+      return Math.round(value).toLocaleString("en-AU");
+    }
+
+    /** @param {number} value */
+    function delta(value) {
+      if (value === 0) {
+        return "0";
+      }
+      const text = litres(Math.abs(value));
+      return value < 0 ? `−${text}` : `+${text}`;
+    }
+
+    /** @param {number} value */
+    function minutes(value) {
+      if (!value) {
+        return "0 min";
+      }
+      const hours = Math.floor(value / 60);
+      const rest = value % 60;
+      if (hours === 0) {
+        return `${rest} min`;
+      }
+      if (rest === 0) {
+        return `${hours} h`;
+      }
+      return `${hours} h ${rest} m`;
+    }
+
+    /** @param {number} value */
+    function cellMinutes(value) {
+      return value ? minutes(value) : "—";
+    }
+
+    /** @param {string} name */
+    function runCell(name) {
+      if (name === "Test Schedule") {
+        return `<span class="ran">Test Schedule</span>`;
+      }
+      if (name === "Manual") {
+        return `<span class="ran hand">Manual</span>`;
+      }
+      return "—";
+    }
+
+    /**
+     * @param {number} value
+     * @returns {string}
+     */
+    function deltaCell(value) {
+      const tone = value > 0 ? " pos" : "";
+      return `<td class="num${tone}">${delta(value)}</td>`;
+    }
+
+    /**
+     * Sum one numeric field.
+     * @param {Array<Record<string, unknown>>} rows
+     * @param {string} key
+     */
+    function sum(rows, key) {
+      return rows.reduce((total, row) => total + Number(row[key] || 0), 0);
+    }
+
+    /**
+     * Sum one tank's changes.
+     * @param {Array<Record<string, unknown>>} rows
+     * @param {number} index
+     * @param {1|-1} sign Positive keeps rises, negative keeps falls as a positive total.
+     */
+    function tankMove(rows, index, sign) {
+      return rows.reduce((total, row) => {
+        const value = row.c[index];
+        if (sign > 0 && value > 0) {
+          return total + value;
+        }
+        if (sign < 0 && value < 0) {
+          return total - value;
+        }
+        return total;
+      }, 0);
+    }
+
+    /** Paint the level lines. One scale covers every tank. */
+    function drawLevels(rows) {
+      const svg = document.getElementById("level-chart");
+      const points = [rows.length ? startOf(rows) : BASE_30, ...rows.map((row) => row.t)];
+      const series = [0, 1, 2].map((index) => points.map((level) => level[index]));
+      const all = series.flat();
+      const min = Math.min(...all);
+      const max = Math.max(...all);
+      const span = max - min || 1;
+      const width = 640;
+      const height = 168;
+      const focus = option !== "objects" && subject.startsWith("t") ? Number(subject.slice(1)) : -1;
+      const paths = series.map((values, index) => {
+        const coords = values.map((value, i) => {
+          const x = 8 + (i / Math.max(values.length - 1, 1)) * (width - 72);
+          const y = 22 + (1 - (value - min) / span) * (height - 40);
+          return `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`;
+        }).join(" ");
+        const faded = focus !== -1 && focus !== index;
+        return `<path d="${coords}" fill="none" stroke="${TANKS[index].color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" opacity="${faded ? "0.25" : "1"}"/>`;
+      });
+      svg.innerHTML = `${paths.join("")}<text x="632" y="18" text-anchor="end" fill="#8b909a" font-size="11">${litres(max)}</text><text x="632" y="156" text-anchor="end" fill="#8b909a" font-size="11">${litres(min)}</text>`;
+    }
+
+    /**
+     * Level at the start of the first row.
+     * @param {Array<Record<string, unknown>>} rows
+     * @returns {number[]}
+     */
+    function startOf(rows) {
+      return rows[0].t.map((value, index) => value - rows[0].c[index]);
+    }
+
+    /**
+     * Daily minutes as bars.
+     * @param {string} id
+     * @param {Array<Record<string, unknown>>} rows
+     * @param {string} key
+     * @param {string} color
+     */
+    function drawBars(id, rows, key, color) {
+      const svg = document.getElementById(id);
+      if (svg === null) {
+        return;
+      }
+      const values = rows.map((row) => Number(row[key]));
+      const max = Math.max(...values, 1);
+      const width = 640;
+      const height = 88;
+      const slot = (width - 8) / Math.max(values.length, 1);
+      svg.innerHTML = values.map((value, index) => {
+        const bar = Math.max(value === 0 ? 3 : 6, (value / max) * (height - 16));
+        const x = 4 + index * slot;
+        return `<rect x="${x.toFixed(1)}" y="${(height - bar).toFixed(1)}" width="${Math.max(slot - 6, 2).toFixed(1)}" height="${bar.toFixed(1)}" rx="3" fill="${value === 0 ? "#e6e8ee" : color}"/>`;
+      }).join("");
+    }
+
+    /**
+     * @param {Array<Record<string, unknown>>} rows
+     * @param {Record<string, unknown>} row
+     */
+    function detail(rows, row) {
+      if (row === undefined) {
+        return "";
+      }
+      const tanks = TANKS.map((tank, index) => `${tank.name} ${delta(row.c[index])} L`).join(", ");
+      const when = row.clock ? `${row.date}, ${row.clock}` : row.date;
+      const pump = row.pump ? `Pump on ${minutes(row.pump)}` : "Pump off";
+      const how = row.run ? `. ${row.run}` : row.runs ? `. ${row.runs} runs` : "";
+      return `<p class="detail">${when}${how}. ${pump}. ${tanks}.</p>`;
+    }
+
+    /**
+     * @param {Array<Record<string, unknown>>} rows
+     * @param {string} key
+     */
+    function picked(rows, key) {
+      if (!rows.some((row) => row.date === key)) {
+        return rows.length === 0 ? "" : rows[rows.length - 1].date;
+      }
+      return key;
+    }
+
+    /**
+     * @param {Array<Record<string, unknown>>} rows
+     */
+    function dailyTable(rows) {
+      const mode = option !== "objects" && (subject === "pump" || subject === "garden") ? subject : (subject.startsWith("t") && option !== "objects" ? "tank" : "all");
+      const tankIndex = subject.startsWith("t") ? Number(subject.slice(1)) : 0;
+      const newest = rows.slice().reverse();
+      const key = picked(rows, selectedKey);
+      selectedKey = key;
+      let head = "";
+      let bodyRows = "";
+      let foot = "";
+      if (mode === "tank") {
+        head = `<th>${TANKS[tankIndex].name}</th><th class="num">Change</th><th class="num">Pump</th><th class="num">Starts</th><th>Ran</th>`;
+        bodyRows = newest.map((row) => `<tr data-key="${row.date}" class="${row.date === key ? "is-selected" : ""}"><td>${row.date}</td><td class="num">${litres(row.t[tankIndex])}</td>${deltaCell(row.c[tankIndex])}<td class="num">${cellMinutes(row.pump)}</td><td class="num">${row.starts || "—"}</td><td>${runCell(row.run)}</td></tr>`).join("");
+        foot = `<td>Window</td><td class="num">${newest.length ? litres(newest[0].t[tankIndex]) : "—"}</td>${deltaCell(sumChanges(rows, tankIndex))}<td class="num">${minutes(sum(rows, "pump"))}</td><td class="num">${sum(rows, "starts")}</td><td></td>`;
+      } else if (mode === "pump") {
+        head = `<th class="num">On</th><th class="num">Starts</th><th>Ran</th>`;
+        bodyRows = newest.map((row) => `<tr data-key="${row.date}" class="${row.date === key ? "is-selected" : ""}"><td>${row.date}</td><td class="num">${cellMinutes(row.pump)}</td><td class="num">${row.starts || "—"}</td><td>${runCell(row.run)}</td></tr>`).join("");
+        foot = `<td>Window</td><td class="num">${minutes(sum(rows, "pump"))}</td><td class="num">${sum(rows, "starts")}</td><td></td>`;
+      } else if (mode === "garden") {
+        head = `<th class="num">On</th><th>Ran</th>`;
+        bodyRows = newest.map((row) => `<tr data-key="${row.date}" class="${row.date === key ? "is-selected" : ""}"><td>${row.date}</td><td class="num">${cellMinutes(row.zone)}</td><td>${runCell(row.run)}</td></tr>`).join("");
+        foot = `<td>Window</td><td class="num">${minutes(sum(rows, "zone"))}</td><td></td>`;
+      } else {
+        head = TANKS.map((tank) => `<th class="num">${tank.name}</th><th class="num">Change</th>`).join("") + `<th class="num">Pump</th><th class="num">Starts</th><th>Ran</th>`;
+        bodyRows = newest.map((row) => {
+          const levels = TANKS.map((_, index) => `<td class="num">${litres(row.t[index])}</td>${deltaCell(row.c[index])}`).join("");
+          return `<tr data-key="${row.date}" class="${row.date === key ? "is-selected" : ""}"><td>${row.date}</td>${levels}<td class="num">${cellMinutes(row.pump)}</td><td class="num">${row.starts || "—"}</td><td>${runCell(row.run)}</td></tr>`;
+        }).join("");
+        const totals = TANKS.map((_, index) => `<td></td>${deltaCell(sumChanges(rows, index))}`).join("");
+        foot = `<td>Window</td>${totals}<td class="num">${minutes(sum(rows, "pump"))}</td><td class="num">${sum(rows, "starts")}</td><td></td>`;
+      }
+      const chosen = newest.find((row) => row.date === key);
+      if (newest.length === 0) {
+        return `<p class="empty">Nothing in this window for that choice.</p>`;
+      }
+      return `<div class="table-wrap"><table><thead><tr><th>${rows[0].clock === undefined ? "When" : "When"}</th>${head}</tr></thead><tbody>${bodyRows}</tbody><tfoot><tr>${foot}</tr></tfoot></table></div>${detail(rows, chosen)}`;
+    }
+
+    /**
+     * @param {Array<Record<string, unknown>>} rows
+     * @param {number} index
+     */
+    function sumChanges(rows, index) {
+      return rows.reduce((total, row) => total + row.c[index], 0);
+    }
+
+    /**
+     * @param {Array<Record<string, unknown>>} rows
+     * @param {string} kind
+     */
+    function scheduleTable(rows, kind) {
+      const scheduled = kind === "months" ? rows.filter((row) => row.runs > 0) : rows.filter((row) => row.run === "Test Schedule");
+      const manual = rows.filter((row) => row.run === "Manual");
+      const key = picked(scheduled, selectedKey);
+      selectedKey = key;
+      const chips = `<div class="chips"><span class="royal">Test Schedule</span><span>Sat, Sun</span><span>12:00</span><span>15 min</span><span>Garden</span><span>Pump</span></div>`;
+      if (scheduled.length === 0 && manual.length === 0) {
+        return `${chips}<p class="empty">No finished run in this window. Next is Saturday at 12:00.</p>`;
+      }
+      const monthTable = `<div class="table-wrap"><table><thead><tr><th>Month</th><th class="num">Runs</th><th class="num">Pump</th><th class="num">Garden</th><th class="num">Faults</th></tr></thead><tbody>${scheduled.slice().reverse().map((row) => `<tr data-key="${row.date}" class="${row.date === key ? "is-selected" : ""}"><td>${row.date}</td><td class="num">${row.runs}</td><td class="num">${minutes(row.pump)}</td><td class="num">${minutes(row.zone)}</td><td class="num">${row.fault || "—"}</td></tr>`).join("")}</tbody><tfoot><tr><td>Year</td><td class="num">${sum(scheduled, "runs")}</td><td class="num">${minutes(sum(scheduled, "pump"))}</td><td class="num">${minutes(sum(scheduled, "zone"))}</td><td class="num">${sum(scheduled, "fault") || "—"}</td></tr></tfoot></table></div>`;
+      const dayTable = `<div class="table-wrap"><table><thead><tr><th>When</th><th>Time</th><th class="num">Pump</th><th class="num">Garden</th></tr></thead><tbody>${scheduled.slice().reverse().map((row) => `<tr data-key="${row.date}" class="${row.date === key ? "is-selected" : ""}"><td>${row.date}</td><td>${row.clock}</td><td class="num">${minutes(row.pump)}</td><td class="num">${minutes(row.zone)}</td></tr>`).join("")}</tbody><tfoot><tr><td>Window</td><td class="num">${scheduled.length}</td><td class="num">${minutes(sum(scheduled, "pump"))}</td><td class="num">${minutes(sum(scheduled, "zone"))}</td></tr></tfoot></table></div>`;
+      const extra = manual.length === 0 ? "" : `<h2 class="subhead">Outside the schedule</h2><div class="table-wrap"><table><thead><tr><th>When</th><th>Time</th><th class="num">Pump</th><th class="num">Garden</th><th>How</th></tr></thead><tbody>${manual.slice().reverse().map((row) => `<tr data-key="${row.date}"><td>${row.date}</td><td>${row.clock}</td><td class="num">${minutes(row.pump)}</td><td class="num">${minutes(row.zone)}</td><td>${runCell(row.run)}</td></tr>`).join("")}</tbody></table></div>`;
+      const chosen = scheduled.find((row) => row.date === key);
+      const note = `<p class="note">A finished run would be stored when the schedule returns to idle. This list is that record.</p>`;
+      return `${chips}${kind === "months" ? monthTable : dayTable}${detail(scheduled, chosen)}${extra}${note}`;
+    }
+
+    /**
+     * @param {Array<Record<string, unknown>>} rows
+     */
+    function tankSummary(rows) {
+      const start = startOf(rows);
+      const head = `<tr><th>Tank</th><th class="num">Start</th><th class="num">End</th><th class="num">Low</th><th class="num">High</th><th class="num">Fell</th><th class="num">Rose</th></tr>`;
+      const bodyRows = TANKS.map((tank, index) => {
+        const levels = [start[index], ...rows.map((row) => row.t[index])];
+        const end = rows[rows.length - 1].t[index];
+        return `<tr><td><i class="swatch" style="background:${tank.color}"></i>${tank.name}</td><td class="num">${litres(start[index])}</td><td class="num">${litres(end)}</td><td class="num">${litres(Math.min(...levels))}</td><td class="num">${litres(Math.max(...levels))}</td><td class="num">${litres(tankMove(rows, index, -1))}</td><td class="num pos">${litres(tankMove(rows, index, 1))}</td></tr>`;
+      }).join("");
+      return `<div class="table-wrap"><table><thead>${head}</thead><tbody>${bodyRows}</tbody></table></div>`;
+    }
+
+    /**
+     * @param {Array<Record<string, unknown>>} rows
+     */
+    function pumpPanel(rows) {
+      const faults = sum(rows, "fault");
+      const longest = rows.reduce((best, row) => Math.max(best, row.pump), 0);
+      const newest = rows.slice().reverse();
+      const key = picked(rows, selectedKey);
+      selectedKey = key;
+      const table = newest.length === 0 ? `<p class="empty">No pump samples in this window.</p>` : `<div class="table-wrap"><table><thead><tr><th>When</th><th class="num">On</th><th class="num">Starts</th><th class="num">Faults</th><th>Ran</th></tr></thead><tbody>${newest.map((row) => `<tr data-key="${row.date}" class="${row.date === key ? "is-selected" : ""}"><td>${row.date}</td><td class="num">${cellMinutes(row.pump)}</td><td class="num">${row.starts || "—"}</td><td class="num">${row.fault || "—"}</td><td>${runCell(row.run)}</td></tr>`).join("")}</tbody><tfoot><tr><td>Window</td><td class="num">${minutes(sum(rows, "pump"))}</td><td class="num">${sum(rows, "starts")}</td><td class="num">${faults || "—"}</td><td></td></tr></tfoot></table></div>${detail(rows, newest.find((row) => row.date === key))}`;
+      return `<h2>Minutes on</h2><svg class="duty" id="duty-chart" viewBox="0 0 640 88" role="img" aria-label="Pump minutes"></svg><p class="kicker">Longest ${longest ? minutes(longest) : "—"} · Faults ${faults}</p>${table}<p class="current"><b>Current —</b><span>No reading yet. The pump report is on, off, fault, or unavailable.</span></p>`;
+    }
+
+    /**
+     * @param {Array<Record<string, unknown>>} rows
+     */
+    function gardenPanel(rows) {
+      const newest = rows.slice().reverse();
+      const key = picked(rows, selectedKey);
+      selectedKey = key;
+      const table = `<div class="table-wrap"><table><thead><tr><th>When</th><th class="num">On</th><th>Ran</th></tr></thead><tbody>${newest.map((row) => `<tr data-key="${row.date}" class="${row.date === key ? "is-selected" : ""}"><td>${row.date}</td><td class="num">${cellMinutes(row.zone)}</td><td>${runCell(row.run)}</td></tr>`).join("")}</tbody><tfoot><tr><td>Window</td><td class="num">${minutes(sum(rows, "zone"))}</td><td></td></tr></tfoot></table></div>${detail(rows, newest.find((row) => row.date === key))}`;
+      return `<h2>Garden on</h2><svg class="duty" id="garden-chart" viewBox="0 0 640 88" role="img" aria-label="Garden minutes"></svg>${table}<p class="note">Garden has no solenoid samples yet, so this table waits on the zone reporting on and off.</p>`;
+    }
+
+    /** Fill the cards, the chart, the tabs, and the open table. */
+    function render() {
+      const view = windowRows();
+      const names = TABS[option].map((item) => item[0]);
+      if (!names.includes(tab)) {
+        tab = names[0];
+      }
+      const rows = filtered(view.rows);
+      const fell = [0, 1, 2].reduce((total, index) => total + tankMove(view.rows, index, -1), 0);
+      const rose = [0, 1, 2].reduce((total, index) => total + tankMove(view.rows, index, 1), 0);
+      document.getElementById("window-label").textContent = view.label;
+      document.getElementById("axis-start").textContent = view.axis;
+      document.getElementById("stats").innerHTML = [
+        [`${litres(fell)} L`, "Tanks fell"],
+        [`${litres(rose)} L`, "Tanks rose"],
+        [minutes(sum(view.rows, "pump")), "Pump on"],
+        [String(sum(view.rows, "starts")), "Pump starts"],
+      ].map((item) => `<div class="stat"><b>${item[0]}</b><span>${item[1]}</span></div>`).join("");
+      drawLevels(view.rows);
+      document.getElementById("legend").innerHTML = TANKS.map((tank, index) => {
+        const end = view.rows[view.rows.length - 1].t[index];
+        const faded = option !== "objects" && subject.startsWith("t") && Number(subject.slice(1)) !== index;
+        return `<span style="opacity:${faded ? "0.4" : "1"}"><i class="swatch" style="background:${tank.color}"></i>${tank.name} <b>${litres(end)} L</b></span>`;
+      }).join("");
+      const tabs = document.getElementById("tabs");
+      const signature = `${option}:${body.dataset.width}`;
+      if (builtTabs !== signature) {
+        builtTabs = signature;
+        tabs.innerHTML = TABS[option].map((item) => `<button type="button" role="tab" data-tab="${item[0]}">${item[1]}</button>`).join("");
+      }
+      tabs.querySelectorAll("button").forEach((button) => {
+        button.setAttribute("aria-selected", button.dataset.tab === tab ? "true" : "false");
+      });
+      const panel = document.getElementById("panel");
+      const shown = option === "objects" && tab === "yard" ? "daily" : (option === "objects" && tab === "schedule" ? "schedules" : tab);
+      if (shown === "daily") {
+        panel.innerHTML = dailyTable(rows);
+      } else if (shown === "tanks") {
+        panel.innerHTML = tankSummary(view.rows);
+      } else if (shown === "schedules") {
+        const source = subject === "schedule" && option !== "objects" ? rows : view.rows;
+        panel.innerHTML = scheduleTable(source, view.kind);
+      } else if (shown === "pump") {
+        panel.innerHTML = pumpPanel(rows);
+        drawBars("duty-chart", rows, "pump", "#2f5bff");
+      } else if (shown === "garden") {
+        panel.innerHTML = gardenPanel(rows);
+        drawBars("garden-chart", rows, "zone", "#178a4c");
+      }
+      document.getElementById("blurb-text").textContent = BLURB[option];
+      document.querySelectorAll(".ranges button").forEach((button) => {
+        button.setAttribute("aria-pressed", button.dataset.range === body.dataset.range ? "true" : "false");
+      });
+    }
+
+    document.getElementById("ranges").innerHTML = [
+      ["24h", "24 hours"],
+      ["7d", "7 days"],
+      ["30d", "30 days"],
+      ["1y", "1 year"],
+    ].map((item) => `<button type="button" data-range="${item[0]}">${item[1]}</button>`).join("");
+
+    document.body.addEventListener("click", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const button = target === null ? null : target.closest("button");
+      if (button === null) {
+        return;
+      }
+      if (button.dataset.option) {
+        option = button.dataset.option;
+        body.dataset.option = option;
+        builtTabs = "";
+      }
+      if (button.dataset.look) {
+        body.dataset.look = button.dataset.look;
+      }
+      if (button.dataset.width) {
+        body.dataset.width = button.dataset.width;
+        builtTabs = "";
+      }
+      if (button.dataset.range) {
+        body.dataset.range = button.dataset.range;
+        selectedKey = "";
+      }
+      if (button.dataset.tab) {
+        tab = button.dataset.tab;
+        selectedKey = "";
+      }
+      document.querySelectorAll(".picker button").forEach((item) => {
+        const pressed = (item.dataset.option && item.dataset.option === option)
+          || (item.dataset.look && item.dataset.look === body.dataset.look)
+          || (item.dataset.width && item.dataset.width === body.dataset.width);
+        if (item.dataset.option || item.dataset.look || item.dataset.width) {
+          item.setAttribute("aria-pressed", pressed ? "true" : "false");
+        }
+      });
+      render();
+    });
+
+    document.getElementById("subject").addEventListener("change", (event) => {
+      subject = event.target.value;
+      selectedKey = "";
+      render();
+    });
+
+    document.getElementById("panel").addEventListener("click", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const row = target === null ? null : target.closest("tr[data-key]");
+      if (row === null || row.dataset.key === selectedKey) {
+        return;
+      }
+      selectedKey = row.dataset.key;
+      render();
+    });
+
+    document.querySelector('.picker [data-option="questions"]').setAttribute("aria-pressed", "true");
+    document.querySelector('.picker [data-look="infographic"]').setAttribute("aria-pressed", "true");
+    document.querySelector('.picker [data-width="desk"]').setAttribute("aria-pressed", "true");
+    render();
+  </script>
+</body>
+</html>

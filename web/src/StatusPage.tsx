@@ -15,6 +15,8 @@ import {
   slotLabel,
   slotShowsStale,
 } from "./live/applySnapshot";
+import { DirectionMarks } from "./live/LogMarks";
+import { logPlaceholder, type LogDirection } from "./live/mqttLog";
 import type { MqttLogLine, ReportedChannel, SlotView, WatchSnapshot } from "./live/types";
 import { assignHardware } from "./yard/poses";
 import type { BindingItem, SceneObject } from "./yard/types";
@@ -507,6 +509,8 @@ function ModuleCard(props: {
 /**
  * The right-hand message pane for one bay.
  *
+ * Side marks hide inbound or outbound lines in the list already loaded.
+ *
  * @param props - The bay and its messages, newest first.
  * @returns The pane.
  */
@@ -519,6 +523,8 @@ function LogPane(props: {
   objects: SceneObject[];
   onClose: () => void;
 }) {
+  const [direction, setDirection] = useState<LogDirection>("all");
+  const view = logPlaceholder(props.messages, direction, false, props.error);
   return (
     <section className="log-pane" aria-label="MQTT log">
       <div className="log-head">
@@ -528,14 +534,17 @@ function LogPane(props: {
           </h3>
           <p className="meta">{props.prefix} · newest first.</p>
         </div>
-        <button type="button" className="log-btn" aria-label="Close log" onClick={props.onClose}>
-          <CloseIcon />
-        </button>
+        <div className="log-tools">
+          <DirectionMarks direction={direction} onChange={setDirection} />
+          <button type="button" className="log-btn" aria-label="Close log" onClick={props.onClose}>
+            <CloseIcon />
+          </button>
+        </div>
       </div>
       <div className="rows">
         {props.error !== "" ? <p className="warn">{props.error}</p> : null}
-        {props.error === "" && props.messages.length === 0 ? <p className="meta">No messages.</p> : null}
-        {props.messages.map((message, index) => {
+        {view.empty !== null ? <p className="meta">{view.empty}</p> : null}
+        {view.shown.map((message, index) => {
           const note = objectNote(message.object_id, props.objects);
           return (
             <div key={`${message.received_at}-${message.topic}-${index}`} className="msg">

@@ -1,12 +1,24 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LOG_POLL_MS, controllerLogPath, nextLogView, objectLogPath, pollMqttLog, slotLogPath } from "./mqttLog";
+import {
+  LOG_POLL_MS,
+  controllerLogPath,
+  logEmptySentence,
+  nextLogView,
+  objectLogPath,
+  pollMqttLog,
+  logPlaceholder,
+  slotLogPath,
+  toggleLogDirection,
+  toggleLogSlot,
+  visibleLogLines,
+} from "./mqttLog";
 import type { MqttLogLine } from "./types";
 
 /** One stored line, with the payload as the only varying field. */
-function line(payload: string): MqttLogLine {
+function line(payload: string, direction: "in" | "out" = "in"): MqttLogLine {
   return {
     received_at: 1_700_000_000_000,
-    direction: "in",
+    direction,
     topic: "watering/slot/1/pump",
     payload,
     object_id: "pump-house",
@@ -26,6 +38,81 @@ describe("log paths", () => {
     expect(objectLogPath("pump house")).toBe("/api/objects/pump%20house/log");
     expect(controllerLogPath("watering", null)).toBe("/api/controllers/watering/log");
     expect(controllerLogPath("a b", 4)).toBe("/api/controllers/a%20b/log?slot=4");
+  });
+});
+
+describe("visibleLogLines", () => {
+  const lines = [line("on", "in"), line("1 on", "out"), line("off", "in")];
+
+  it("keeps every line, in order, when neither mark is lit", () => {
+    expect(visibleLogLines(lines, "all")).toEqual(lines);
+  });
+
+  it("keeps only inbound lines", () => {
+    expect(visibleLogLines(lines, "in").map((item) => item.payload)).toEqual(["on", "off"]);
+  });
+
+  it("keeps only outbound lines", () => {
+    expect(visibleLogLines(lines, "out").map((item) => item.payload)).toEqual(["1 on"]);
+  });
+
+  it("returns nothing when the loaded lines are the other direction", () => {
+    expect(visibleLogLines([line("on", "in")], "out")).toEqual([]);
+  });
+});
+
+describe("toggleLogDirection", () => {
+  it("lights a mark, and the same mark again clears it", () => {
+    expect(toggleLogDirection("all", "in")).toBe("in");
+    expect(toggleLogDirection("in", "in")).toBe("all");
+    expect(toggleLogDirection("all", "out")).toBe("out");
+    expect(toggleLogDirection("out", "out")).toBe("all");
+  });
+
+  it("switches from inbound to outbound", () => {
+    expect(toggleLogDirection("in", "out")).toBe("out");
+  });
+});
+
+describe("toggleLogSlot", () => {
+  it("opens a bay, and the same cell again returns to every bay", () => {
+    expect(toggleLogSlot(null, 2)).toBe(2);
+    expect(toggleLogSlot(2, 2)).toBeNull();
+    expect(toggleLogSlot(2, 4)).toBe(4);
+  });
+});
+
+describe("logPlaceholder", () => {
+  it("hides the empty sentence while an error is showing", () => {
+    const held = logPlaceholder([line("on")], "out", false, "The log could not be loaded.");
+    expect(held.shown).toEqual([]);
+    expect(held.empty).toBeNull();
+  });
+
+  it("names a direction only when the read succeeded and nothing matches", () => {
+    expect(logPlaceholder([line("on", "out")], "in", false, "").empty).toBe("No in messages.");
+  });
+});
+
+describe("logEmptySentence", () => {
+  it("says there are no messages when the read itself is empty", () => {
+    expect(logEmptySentence("all", false, 0)).toBe("No messages.");
+    expect(logEmptySentence("in", false, 0)).toBe("No messages.");
+  });
+
+  it("names the direction when the read has only the other way", () => {
+    expect(logEmptySentence("in", false, 3)).toBe("No in messages.");
+    expect(logEmptySentence("out", false, 3)).toBe("No out messages.");
+  });
+
+  it("names the slot when that bay's read is empty", () => {
+    expect(logEmptySentence("all", true, 0)).toBe("No messages for this slot.");
+    expect(logEmptySentence("out", true, 0)).toBe("No messages for this slot.");
+  });
+
+  it("names the direction and the slot when that bay has only the other way", () => {
+    expect(logEmptySentence("in", true, 2)).toBe("No in messages for this slot.");
+    expect(logEmptySentence("out", true, 2)).toBe("No out messages for this slot.");
   });
 });
 

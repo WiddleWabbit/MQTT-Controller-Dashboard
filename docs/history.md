@@ -58,7 +58,7 @@ A lost history row between the cache update and the insert is acceptable. A lost
 - `test_retention_deletes_rows_older_than_two_years` checks schema version 5, one old row removed, and a batch of two then one.
 - `test_history_read_returns_tank_litres_and_zone_on_time` ingests a zone, the starter tank (`connected 12000` is 500 L and fill 0.5), and a pump, and reads them back.
 
-`web/src/reports/chart.test.ts` plots a fixture's litres and a zone's on/off values, and checks that the report sources do not shorten the series again. `web/src/yard/ObjectPage.test.tsx` expects the range buttons after History is opened on a zone page. A controller page has no range buttons. Its history is the prefix MQTT log, opened from the document mark.
+`web/src/reports/chart.test.ts` plots a fixture's litres and a zone's on/off values, and checks that the report sources do not shorten the series again. `web/src/yard/ObjectPage.test.tsx` expects the range buttons after History is opened on a zone page. A controller page has no range buttons. Its history is the prefix MQTT log, opened from the document mark. A strip of 1 2 3 4 narrows that read to one bay. Side marks in the header hide inbound or outbound lines.
 
 ## Source
 

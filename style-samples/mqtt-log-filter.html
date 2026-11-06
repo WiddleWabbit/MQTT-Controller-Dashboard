@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MQTT log filter — preview</title>
+  <style>
+    :root {
+      color: #1b1d22;
+      font-family: "Segoe UI", sans-serif;
+      line-height: 1.4;
+      --ink: #1b1d22;
+      --muted: #8b909a;
+      --line: #e6e8ee;
+      --blue: #2f5bff;
+      --shadow: 0 16px 40px rgba(22, 24, 40, 0.08);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background: #121418;
+    }
+
+    button { font: inherit; color: inherit; cursor: pointer; }
+
+    h3, p { margin: 0; }
+
+    .picker {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      min-height: 52px;
+      padding: 8px 16px;
+      color: #eceff4;
+      background: #121418;
+    }
+
+    .picker p { font-size: 13px; }
+
+    .picker span, .picker a { color: #9aa3b2; }
+
+    .picker a:hover { color: #eceff4; }
+
+    .picker a.back { margin-left: auto; }
+
+    body.shot .picker { display: none; }
+
+    .stage {
+      display: flex;
+      align-items: flex-start;
+      gap: 20px;
+      min-height: calc(100vh - 52px);
+      padding: 28px;
+      overflow: auto;
+      background:
+        radial-gradient(900px 420px at 70% 30%, rgba(255, 255, 255, 0.55), transparent 70%),
+        linear-gradient(180deg, #cfe3f1 0%, #e4ebf1 46%, #d5e0e8 100%);
+    }
+
+    body.shot .stage { min-height: 100vh; }
+
+    .place { width: 420px; flex: 0 0 auto; }
+
+    .place > p {
+      margin: 0 0 8px 4px;
+      color: #3c4654;
+      font-size: 12px;
+      font-weight: 650;
+    }
+
+    .sheet {
+      padding: 18px 16px 16px;
+      color: var(--ink);
+      background: rgba(255, 255, 255, 0.86);
+      border-radius: 22px;
+      box-shadow: var(--shadow);
+    }
+
+    .log-pane {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      padding: 12px 12px 8px;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+    }
+
+    .log-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .titles { min-width: 0; }
+
+    .log-pane h3 { font-size: 14px; font-weight: 650; }
+
+    .prefix, .meta {
+      margin-top: 2px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .tools {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex: 0 0 auto;
+    }
+
+    .close {
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      margin-left: 4px;
+      padding: 0;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+      color: #5c6570;
+    }
+
+    .switch, .slots {
+      display: flex;
+      align-items: center;
+    }
+
+    .switch button, .slots button {
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .switch button svg { display: block; }
+
+    .switch .in { color: var(--muted); }
+
+    .switch .out { color: var(--blue); }
+
+    .switch.bare button, .slots button {
+      opacity: 0.45;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 650;
+    }
+
+    .switch.bare .out { color: var(--blue); }
+
+    .switch.bare button:hover, .slots button:hover { opacity: 0.85; }
+
+    .switch.bare button[aria-pressed="true"],
+    .slots button[aria-pressed="true"] {
+      opacity: 1;
+      background: #f2f4f7;
+      color: var(--ink);
+    }
+
+    .switch.bare button.out[aria-pressed="true"] { color: var(--blue); }
+
+    .tools .switch { margin-left: 8px; }
+
+    .slots.row { margin-top: 8px; }
+
+    .bays {
+      display: grid;
+      grid-template-columns: repeat(4, 36px);
+      width: max-content;
+      margin-top: 10px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+    }
+
+    .bays button {
+      height: 28px;
+      padding: 0;
+      border: 0;
+      border-right: 1px solid var(--line);
+      border-radius: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 650;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .bays button:last-child { border-right: 0; }
+
+    .bays button[aria-pressed="true"] {
+      background: #f2f4f7;
+      color: var(--ink);
+    }
+
+    .rows { margin-top: 4px; }
+
+    .msg {
+      display: grid;
+      grid-template-columns: 72px 34px 1fr;
+      gap: 2px 8px;
+      align-items: baseline;
+      padding: 8px 0;
+      border-top: 1px solid var(--line);
+      font-size: 13px;
+    }
+
+    .msg.is-hidden { display: none; }
+
+    .dir {
+      color: var(--muted);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .dir.out { color: var(--blue); }
+
+    .body {
+      grid-column: 1 / -1;
+      font-weight: 650;
+    }
+
+    .topic { color: var(--muted); }
+
+    .extra {
+      grid-column: 1 / -1;
+      color: var(--muted);
+    }
+
+    .empty { margin-top: 8px; }
+
+    .empty[hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <header class="picker">
+    <p>Slot filter <span>Preview only. Direction stays on the side marks. No number lit means every slot. Click the lit number again to clear.</span></p>
+    <a class="back" href="index.html">Style samples</a>
+  </header>
+
+  <main class="stage">
+    <section class="place">
+      <p>1 · Numbers in the header · slot 2, both directions</p>
+      <div class="sheet">
+        <section class="log-pane" data-slot="2" data-dir="all" data-slots="header" aria-label="History"></section>
+      </div>
+    </section>
+
+    <section class="place">
+      <p>2 · Numbers on their own line · slot 4, inbound</p>
+      <div class="sheet">
+        <section class="log-pane" data-slot="4" data-dir="in" data-slots="row" aria-label="History"></section>
+      </div>
+    </section>
+
+    <section class="place">
+      <p>3 · Four bays as one strip · every slot, outbound</p>
+      <div class="sheet">
+        <section class="log-pane" data-slot="all" data-dir="out" data-slots="strip" aria-label="History"></section>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const SIDE = {
+      in: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.4 3.2v9.6M12.8 8H6.4M8.8 5.2 6 8l2.8 2.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+      out: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.4 3.2v9.6M6.2 8h6.4M9.4 5.2 12.2 8l-2.8 2.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    };
+
+    const CLOSE = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+
+    const LINES = [
+      { t: "Sun 07:41", dir: "in", slot: "4", topic: "watering/slot/4/solenoid/1", payload: "on", extra: "Front lawn" },
+      { t: "Sun 07:41", dir: "in", slot: "4", topic: "watering/slot/4/solenoid/2", payload: "off", extra: "Veggie beds" },
+      { t: "Sun 07:40", dir: "out", slot: "4", topic: "watering/solenoids", payload: "4 on off off off" },
+      { t: "Sun 07:12", dir: "in", slot: "2", topic: "watering/slot/2/pump", payload: "on", extra: "House pump" },
+      { t: "Sun 07:12", dir: "out", slot: "2", topic: "watering/pump", payload: "2 on", extra: "House pump" },
+      { t: "Sun 06:40", dir: "in", slot: "1", topic: "watering/slot/1/sensor/2", payload: "connected 612", extra: "House tank" },
+      { t: "Sun 06:12", dir: "in", slot: "4", topic: "watering/slot/4/solenoids", payload: "4 1 2" },
+      { t: "Sun 06:12", dir: "out", slot: "4", topic: "watering/solenoids/connected", payload: "4" },
+      { t: "Sun 04:10", dir: "in", slot: "4", topic: "watering/slot/4", payload: "Online Solenoid addr=0x13" },
+      { t: "Sun 04:08", dir: "in", slot: "2", topic: "watering/slot/2", payload: "Online Pump addr=0x11" },
+      { t: "Sun 04:08", dir: "in", slot: "1", topic: "watering/slot/1", payload: "Online Sensor addr=0x10" },
+      { t: "Sat 21:02", dir: "in", slot: "3", topic: "watering/slot/3", payload: "Empty" },
+    ];
+
+    /**
+     * One element.
+     *
+     * @param {string} name - Tag name.
+     * @param {object} attrs - Attributes. `className` maps to class. `html` is inner markup.
+     * @param {...(Node|string|null)} kids - Children.
+     * @returns {HTMLElement} The element.
+     */
+    function el(name, attrs) {
+      const node = document.createElement(name);
+      Object.entries(attrs || {}).forEach(function (pair) {
+        const key = pair[0];
+        const value = pair[1];
+        if (key === "className") {
+          node.setAttribute("class", value);
+        } else if (key === "html") {
+          node.innerHTML = value;
+        } else {
+          node.setAttribute(key, value);
+        }
+      });
+      for (let i = 2; i < arguments.length; i += 1) {
+        const kid = arguments[i];
+        if (kid !== null && kid !== undefined) {
+          node.append(kid);
+        }
+      }
+      return node;
+    }
+
+    /**
+     * Empty-list sentence for the current marks.
+     *
+     * @param {string} dir - `all`, `in`, or `out`.
+     * @param {string} slot - `all` or a slot number.
+     * @returns {string} The sentence.
+     */
+    function emptyText(dir, slot) {
+      const scoped = slot !== "all";
+      if (dir === "all") {
+        return scoped ? "No messages for this slot." : "No messages.";
+      }
+      return scoped ? "No " + dir + " messages for this slot." : "No " + dir + " messages.";
+    }
+
+    /**
+     * One stored line, in the controller history layout.
+     *
+     * @param {object} line - Time, direction, slot, topic, payload, and an optional name.
+     * @returns {HTMLElement} The row.
+     */
+    function messageRow(line) {
+      const row = el("div", { className: "msg", "data-dir": line.dir, "data-slot": line.slot });
+      row.append(el("span", {}, line.t));
+      row.append(el("span", { className: line.dir === "out" ? "dir out" : "dir" }, line.dir));
+      row.append(el("span", { className: "topic" }, line.topic));
+      row.append(el("b", { className: "body" }, line.payload));
+      if (line.extra) {
+        row.append(el("span", { className: "extra" }, line.extra));
+      }
+      return row;
+    }
+
+    /**
+     * Which lines stay visible, and which marks are lit.
+     *
+     * @param {HTMLElement} pane - One history pane.
+     * @returns {void}
+     */
+    function apply(pane) {
+      const dir = pane.dataset.dir;
+      const slot = pane.dataset.slot;
+      let shown = 0;
+      pane.querySelectorAll(".msg").forEach(function (row) {
+        const hide = (dir !== "all" && row.dataset.dir !== dir) || (slot !== "all" && row.dataset.slot !== slot);
+        row.classList.toggle("is-hidden", hide);
+        if (!hide) {
+          shown += 1;
+        }
+      });
+      pane.querySelectorAll("[data-set-dir]").forEach(function (button) {
+        button.setAttribute("aria-pressed", button.dataset.setDir === dir ? "true" : "false");
+      });
+      pane.querySelectorAll("[data-set-slot]").forEach(function (button) {
+        button.setAttribute("aria-pressed", button.dataset.setSlot === slot ? "true" : "false");
+      });
+      const empty = pane.querySelector(".empty");
+      empty.hidden = shown > 0;
+      empty.textContent = emptyText(dir, slot);
+    }
+
+    /**
+     * Side marks for in and out.
+     *
+     * @param {HTMLElement} pane - One history pane.
+     * @returns {HTMLElement} The mark group.
+     */
+    function directionSwitch(pane) {
+      const group = el("div", { className: "switch bare", role: "group", "aria-label": "Direction" });
+      [
+        { id: "in", label: "Show inbound" },
+        { id: "out", label: "Show outbound" },
+      ].forEach(function (choice) {
+        const button = el("button", {
+          type: "button",
+          className: choice.id,
+          "data-set-dir": choice.id,
+          "aria-label": choice.label,
+          title: choice.label,
+          html: SIDE[choice.id],
+        });
+        button.addEventListener("click", function () {
+          pane.dataset.dir = pane.dataset.dir === choice.id ? "all" : choice.id;
+          apply(pane);
+        });
+        group.append(button);
+      });
+      return group;
+    }
+
+    /**
+     * Slot marks for one pane. Header and row use bare numerals. Strip uses four joined bays.
+     *
+     * @param {HTMLElement} pane - One history pane.
+     * @returns {HTMLElement} The slot control.
+     */
+    function slotControl(pane) {
+      const strip = pane.dataset.slots === "strip";
+      const group = el("div", {
+        className: strip ? "bays" : "slots" + (pane.dataset.slots === "row" ? " row" : ""),
+        role: "group",
+        "aria-label": "Slot",
+      });
+      ["1", "2", "3", "4"].forEach(function (id) {
+        const button = el("button", {
+          type: "button",
+          "data-set-slot": id,
+          "aria-label": "Slot " + id,
+          title: "Slot " + id,
+        }, id);
+        button.addEventListener("click", function () {
+          pane.dataset.slot = pane.dataset.slot === id ? "all" : id;
+          apply(pane);
+        });
+        group.append(button);
+      });
+      return group;
+    }
+
+    /**
+     * Build one history pane and apply its opening filter.
+     *
+     * @param {HTMLElement} pane - An empty pane with `data-slots`, `data-slot`, and `data-dir`.
+     * @returns {void}
+     */
+    function mount(pane) {
+      const tools = el("div", { className: "tools" });
+      if (pane.dataset.slots === "header") {
+        tools.append(slotControl(pane));
+      }
+      tools.append(directionSwitch(pane));
+      tools.append(el("button", { type: "button", className: "close", "aria-label": "Close history", html: CLOSE }));
+      const head = el(
+        "div",
+        { className: "log-head" },
+        el(
+          "div",
+          { className: "titles" },
+          el("h3", {}, "History"),
+          el("p", { className: "prefix" }, "Every line for watering. Newest first."),
+        ),
+        tools,
+      );
+      pane.append(head);
+      if (pane.dataset.slots !== "header") {
+        pane.append(slotControl(pane));
+      }
+      const list = el("div", { className: "rows" });
+      LINES.forEach(function (line) {
+        list.append(messageRow(line));
+      });
+      pane.append(list);
+      pane.append(el("p", { className: "meta empty", hidden: "hidden" }, "No messages."));
+      apply(pane);
+    }
+
+    document.querySelectorAll("[data-slots]").forEach(mount);
+
+    if (new URLSearchParams(location.search).get("shot") === "1") {
+      document.body.classList.add("shot");
+    }
+  </script>
+</body>
+</html>

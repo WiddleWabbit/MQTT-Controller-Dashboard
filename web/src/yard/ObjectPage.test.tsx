@@ -190,6 +190,8 @@ describe("ObjectPage", () => {
     expect(boardHtml).toContain("Link this block to a controller to read its MQTT history.");
     expect(boardHtml).not.toContain('aria-label="Log for Board"');
     expect(boardHtml).not.toContain("All");
+    expect(boardHtml).not.toContain('aria-label="Direction"');
+    expect(boardHtml).not.toContain('class="slot-strip"');
   });
 
   it("opens the MQTT log pane without waiting for a fetch", () => {
@@ -197,7 +199,10 @@ describe("ObjectPage", () => {
     expect(html).toContain('aria-label="MQTT log"');
     expect(html).toContain("No messages.");
     expect(html).toContain('aria-label="Close log"');
+    expect(html).toContain('aria-label="Show inbound"');
+    expect(html).toContain('aria-label="Show outbound"');
     expect(html).not.toContain("24 hours");
+    expect(html).not.toContain('class="slot-strip"');
   });
 
   it("shows a tank's level, fullness, and keeps calibration on the edit screen", () => {
@@ -516,7 +521,12 @@ describe("ObjectPage", () => {
     expect(html).toContain("M4.2 2.4h5.1L12.6 5.6V13.6H4.2V2.4Z");
     expect(html).not.toContain("M3.5 12.5V8");
     expect(html).toContain('aria-pressed="true"');
-    expect(html).toContain(">All<");
+    expect(html).toContain('class="slot-strip"');
+    expect(html).toContain('aria-label="Slot 1"');
+    expect(html).toContain('aria-label="Slot 4"');
+    expect(html).toContain('aria-label="Show inbound"');
+    expect(html).toContain('aria-label="Show outbound"');
+    expect(html).not.toContain(">All<");
     expect(html).toContain(">Slot 4<");
     expect(html).toContain("Every line for watering. Newest first.");
     expect(html).toContain("No messages.");

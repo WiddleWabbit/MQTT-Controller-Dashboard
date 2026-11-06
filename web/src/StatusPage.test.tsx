@@ -285,6 +285,11 @@ describe("StatusPage", () => {
     expect(html.indexOf("watering/pump")).toBeLessThan(html.indexOf("watering/slot/1/pump"));
     expect(html).toContain('aria-label="Close log"');
     expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain('aria-label="Direction"');
+    expect(html).toContain('aria-label="Show inbound"');
+    expect(html).toContain('aria-label="Show outbound"');
+    expect(html).toContain('class="dir-switch"');
+    expect(html).not.toContain('class="slot-strip"');
   });
 
   it("keeps the slot lines when a refresh fails", () => {

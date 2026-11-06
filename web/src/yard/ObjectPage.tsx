@@ -9,7 +9,8 @@ import {
   zoneCommandBody,
   zoneId,
 } from "../live/commands";
-import { controllerLogPath, objectLogPath, useMqttLog } from "../live/mqttLog";
+import { DirectionMarks, SlotStrip } from "../live/LogMarks";
+import { controllerLogPath, logPlaceholder, objectLogPath, useMqttLog, type LogDirection } from "../live/mqttLog";
 import type { DesiredBit, MqttLogLine, ReportedChannel, SlotView } from "../live/types";
 import { controllerBoard } from "./controllerBoard";
 import type { BindingItem, SceneObject } from "./types";
@@ -413,19 +414,13 @@ function ControllerBays(props: {
   );
 }
 
-const SLOT_FILTERS: { slot: number | null; label: string }[] = [
-  { slot: null, label: "All" },
-  { slot: 1, label: "Slot 1" },
-  { slot: 2, label: "Slot 2" },
-  { slot: 3, label: "Slot 3" },
-  { slot: 4, label: "Slot 4" },
-];
-
 /**
  * Every MQTT line for one controller, newest first.
  *
- * All reads the prefix. A slot chip reads that bay's newest lines.
- * The pane repeats the read every 30 seconds while it is open.
+ * No bay cell reads the prefix. A cell reads that bay's newest lines, and
+ * pressing it again clears it. Side marks hide inbound or outbound lines
+ * in the list already loaded. The pane repeats the read every 30 seconds
+ * while it is open.
  *
  * @param props - The linked prefix, or null when the block is not linked.
  * @returns The history pane.
@@ -436,8 +431,9 @@ function ControllerHistory(props: {
   onClose: () => void;
 }) {
   const [slot, setSlot] = useState<number | null>(null);
+  const [direction, setDirection] = useState<LogDirection>("all");
   const log = useMqttLog(props.prefix === null ? null : controllerLogPath(props.prefix, slot));
-  const empty = slot === null ? "No messages." : "No messages for this slot.";
+  const view = logPlaceholder(log.messages, direction, slot !== null, log.error);
   return (
     <section className="object-pane" aria-label="History">
       <div className="log-head">
@@ -449,29 +445,19 @@ function ControllerHistory(props: {
               : `Every line for ${props.prefix}. Newest first.`}
           </p>
         </div>
-        <button type="button" className="icon-btn" aria-label="Close history" onClick={props.onClose}>
-          <CloseIcon />
-        </button>
-      </div>
-      {props.prefix === null ? null : (
-        <div className="history-ranges">
-          {SLOT_FILTERS.map((filter) => (
-            <button
-              key={filter.label}
-              type="button"
-              aria-pressed={slot === filter.slot}
-              onClick={() => setSlot(filter.slot)}
-            >
-              {filter.label}
-            </button>
-          ))}
+        <div className="log-tools">
+          {props.prefix === null ? null : <DirectionMarks direction={direction} onChange={setDirection} />}
+          <button type="button" className="icon-btn" aria-label="Close history" onClick={props.onClose}>
+            <CloseIcon />
+          </button>
         </div>
-      )}
+      </div>
+      {props.prefix === null ? null : <SlotStrip slot={slot} onChange={setSlot} />}
       {props.prefix === null ? null : (
         <div className="rows">
           {log.error !== "" ? <p className="warn">{log.error}</p> : null}
-          {log.error === "" && log.messages.length === 0 ? <p className="meta">{empty}</p> : null}
-          {log.messages.map((message, index) => (
+          {view.empty !== null ? <p className="meta">{view.empty}</p> : null}
+          {view.shown.map((message, index) => (
             <ControllerLine
               key={`${message.received_at}-${message.topic}-${index}`}
               message={message}
@@ -777,13 +763,16 @@ function DetailForm(props: {
 /**
  * MQTT lines that named this yard object, newest first.
  *
+ * Side marks hide inbound or outbound lines in the list already loaded.
  * The pane reads on open and again every 30 seconds until it closes.
  *
  * @param props - The object id and a close handler.
  * @returns The log pane.
  */
 function ObjectLog(props: { objectId: string; name: string; onClose: () => void }) {
+  const [direction, setDirection] = useState<LogDirection>("all");
   const log = useMqttLog(objectLogPath(props.objectId));
+  const view = logPlaceholder(log.messages, direction, false, log.error);
   return (
     <section className="object-pane" aria-label="MQTT log">
       <div className="log-head">
@@ -791,14 +780,17 @@ function ObjectLog(props: { objectId: string; name: string; onClose: () => void 
           <h3>{props.name} · log</h3>
           <p className="prefix">Newest first. Follows this object across slots.</p>
         </div>
-        <button type="button" className="icon-btn" aria-label="Close log" onClick={props.onClose}>
-          <CloseIcon />
-        </button>
+        <div className="log-tools">
+          <DirectionMarks direction={direction} onChange={setDirection} />
+          <button type="button" className="icon-btn" aria-label="Close log" onClick={props.onClose}>
+            <CloseIcon />
+          </button>
+        </div>
       </div>
       <div className="rows">
         {log.error !== "" ? <p className="warn">{log.error}</p> : null}
-        {log.error === "" && log.messages.length === 0 ? <p className="meta">No messages.</p> : null}
-        {log.messages.map((message, index) => (
+        {view.empty !== null ? <p className="meta">{view.empty}</p> : null}
+        {view.shown.map((message, index) => (
           <div key={`${message.received_at}-${message.topic}-${index}`} className="msg">
             <span>{logClock.format(new Date(message.received_at))}</span>
             <span className={message.direction === "out" ? "dir out" : "dir"}>{message.direction}</span>

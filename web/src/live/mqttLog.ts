@@ -69,6 +69,95 @@ export function nextLogView(
   return { messages: result.messages, error: "" };
 }
 
+/** Which way the header marks are filtering. `all` leaves both directions. */
+export type LogDirection = "all" | "in" | "out";
+
+/**
+ * The direction after one mark is pressed.
+ *
+ * The same mark again returns to both directions.
+ *
+ * @param current - The mark that is lit, or `all`.
+ * @param choice - The mark that was pressed.
+ * @returns The next filter.
+ */
+export function toggleLogDirection(current: LogDirection, choice: "in" | "out"): LogDirection {
+  return current === choice ? "all" : choice;
+}
+
+/**
+ * The bay after one cell of the slot strip is pressed.
+ *
+ * The lit cell again returns to every bay.
+ *
+ * @param current - The open bay, or null for every bay.
+ * @param choice - The cell that was pressed, 1 to 4.
+ * @returns The next bay, or null for every bay.
+ */
+export function toggleLogSlot(current: number | null, choice: number): number | null {
+  return current === choice ? null : choice;
+}
+
+/**
+ * Lines that match the lit mark.
+ *
+ * `all` returns the same array. In and out keep the loaded order.
+ *
+ * @param lines - Newest first, as the read returned them.
+ * @param direction - The lit mark, or `all`.
+ * @returns The lines to draw.
+ */
+export function visibleLogLines(lines: MqttLogLine[], direction: LogDirection): MqttLogLine[] {
+  if (direction === "all") {
+    return lines;
+  }
+  return lines.filter((line) => line.direction === direction);
+}
+
+/**
+ * Sentence when the pane has nothing to draw.
+ *
+ * An empty read stays "No messages.", including when a mark is lit, because
+ * the read itself had neither direction. A slot read says so. A read that
+ * only has the other direction names the lit mark.
+ *
+ * @param direction - The lit mark, or `all`.
+ * @param slotScoped - True when the read is one bay of a controller.
+ * @param loaded - How many lines the read returned.
+ * @returns The empty sentence.
+ */
+export function logEmptySentence(direction: LogDirection, slotScoped: boolean, loaded: number): string {
+  if (loaded === 0 || direction === "all") {
+    return slotScoped ? "No messages for this slot." : "No messages.";
+  }
+  const way = direction === "in" ? "in" : "out";
+  return slotScoped ? `No ${way} messages for this slot.` : `No ${way} messages.`;
+}
+
+/**
+ * The lines to draw, and the empty sentence when a quiet read has none.
+ *
+ * A failed read keeps the error and does not add the empty sentence.
+ *
+ * @param lines - Newest first, as the read returned them.
+ * @param direction - The lit mark, or `all`.
+ * @param slotScoped - True when the read is one bay of a controller.
+ * @param error - The load sentence, or empty when the read succeeded.
+ * @returns The visible lines and the empty sentence, or null when lines or an error are shown.
+ */
+export function logPlaceholder(
+  lines: MqttLogLine[],
+  direction: LogDirection,
+  slotScoped: boolean,
+  error: string,
+): { shown: MqttLogLine[]; empty: string | null } {
+  const shown = visibleLogLines(lines, direction);
+  if (error !== "" || shown.length > 0) {
+    return { shown, empty: null };
+  }
+  return { shown, empty: logEmptySentence(direction, slotScoped, lines.length) };
+}
+
 /**
  * Read the log now, then every {@link LOG_POLL_MS}, until the caller stops.
  *

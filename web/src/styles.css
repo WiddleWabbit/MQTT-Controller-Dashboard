@@ -767,6 +767,83 @@ li > .warn {
   gap: 8px;
 }
 
+.log-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.dir-switch {
+  display: flex;
+  align-items: center;
+}
+
+.dir-switch button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  opacity: 0.45;
+}
+
+.dir-switch button.in {
+  color: var(--muted);
+}
+
+.dir-switch button.out {
+  color: var(--blue);
+}
+
+.dir-switch button:hover {
+  opacity: 0.85;
+}
+
+.dir-switch button[aria-pressed="true"] {
+  opacity: 1;
+  background: #f2f4f7;
+}
+
+.dir-switch button.out[aria-pressed="true"] {
+  color: var(--blue);
+}
+
+.slot-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 36px);
+  width: max-content;
+  margin: 10px 0 12px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.slot-strip button {
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.slot-strip button:last-child {
+  border-right: 0;
+}
+
+.slot-strip button[aria-pressed="true"] {
+  background: #f2f4f7;
+  color: var(--ink);
+}
+
 .hardware .log-pane h3 {
   margin: 0;
   font-size: 16px;
@@ -1450,6 +1527,10 @@ li > .warn {
   min-height: 0;
   margin-top: 4px;
   overflow: auto;
+}
+
+.object-page .slot-strip + .rows {
+  margin-top: 0;
 }
 
 .object-page .msg {
