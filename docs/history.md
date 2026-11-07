@@ -32,6 +32,8 @@ The body is the object id, its type, the window, `on_seconds`, and `points`. Eac
 
 An unknown object id is 404 `not_found`. A bad or missing window is 400 `bad_query`. An unbound object, or a decor, plant, or controller, is 200 with no points. A zone or pump with no samples has `on_seconds` 0.
 
+The Reports page does not read this route. A window longer than 24 hours is shortened here, and Reports walks every stored sample for its own window. See `docs/reports.md`.
+
 The chart lives on the tank, zone, and pump pages, in `web/src/reports/`. It mounts after the History icon is pressed. Buttons ask for 24 hours, 7 days, 30 days, and 1 year. uPlot draws the returned arrays: litres for a tank, and a step between 1 and 0 for `on` and anything else. A year view can show at most 500 points while `on_seconds` still uses every stored row. Empty history says "No samples yet. History starts from the next report." Bootstrap does not wait for this request. The log icon on the same card is MQTT, not this series. The controller page uses that document mark for its prefix history and has no chart icon.
 
 ## Errors

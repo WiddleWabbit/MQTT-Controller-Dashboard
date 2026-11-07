@@ -73,6 +73,7 @@ server/src/watering_dashboard/domain/repeater.py
 server/src/watering_dashboard/domain/schedule.py
 server/src/watering_dashboard/domain/advisors.py
 server/src/watering_dashboard/domain/history.py
+server/src/watering_dashboard/domain/report.py
 server/src/watering_dashboard/persistence/
 server/src/watering_dashboard/mqtt_adapter/
 server/src/watering_dashboard/api.py
@@ -89,6 +90,7 @@ docs/mqtt-adapter.md
 docs/web-ui.md
 docs/isometric-view.md
 docs/history.md
+docs/reports.md
 docs/site.md
 docs/deployment.md
 deploy/watering-dashboard.service
@@ -96,7 +98,7 @@ deploy/mosquitto.acl.example
 config.example.toml
 ```
 
-Those Python and React paths are the target layout. The yard slice adds `domain/yard.py`, `domain/bindings.py`, `domain/calibration.py`, the version 2 tables, and `web/src/yard/`. The editor slice adds `web/src/editor/` and `PUT /api/layout`. The walk-up slice adds the tank, zone, pump, and controller pages in `web/src/yard/`. A tank, zone, pump, or controller page keeps the home isometric. The Close-up button moves only the camera between that block and the yard overview, and each page remembers its own choice. The fade, the open tank, and the focus lines stay either way. Water is drawn only on a tank page, and only in that tank. The schedule slice adds `domain/schedule.py`, `schedule_service.py`, `schedule_routes.py`, the version 3 tables, and `web/src/schedules/`. The history slice adds `domain/history.py`, `history_routes.py`, the version 4 `series` and `sample` tables, and the chart in `web/src/reports/`. Schema version 6 adds a controller display name and `mqtt_log`. Every inbound status line and every outbound command handed to a live MQTT session is appended there, with the yard object linked to that channel at that moment. A bay log is `GET /api/controllers/{prefix}/slots/{slot}/log`. A controller page history is `GET /api/controllers/{prefix}/log`. An object page log is `GET /api/objects/{object_id}/log`. An open pane repeats its read every 30 seconds. Samples start when that code is running. Earlier reports are not backfilled. The site slice adds `domain/advisors.py` and the settings page. `AlwaysAllow` lets every occurrence start. `NoSun` remains the schedule stub. `domain/sun.py` fills the live snapshot from the stored coordinates, and the yard light follows that sun. North is a field on the yard document. No weather is fetched.
+Those Python and React paths are the target layout. The yard slice adds `domain/yard.py`, `domain/bindings.py`, `domain/calibration.py`, the version 2 tables, and `web/src/yard/`. The editor slice adds `web/src/editor/` and `PUT /api/layout`. The walk-up slice adds the tank, zone, pump, and controller pages in `web/src/yard/`. A tank, zone, pump, or controller page keeps the home isometric. The Close-up button moves only the camera between that block and the yard overview, and each page remembers its own choice. The fade, the open tank, and the focus lines stay either way. Water is drawn only on a tank page, and only in that tank. The schedule slice adds `domain/schedule.py`, `schedule_service.py`, `schedule_routes.py`, the version 3 tables, and `web/src/schedules/`. The history slice adds `domain/history.py`, `history_routes.py`, the version 4 `series` and `sample` tables, and the chart in `web/src/reports/`. The reports page adds `domain/report.py`, `report_routes.py`, and `GET /api/reports`. It walks the raw samples for each local day. The object chart stays on the shortened history series. Schema version 6 adds a controller display name and `mqtt_log`. Every inbound status line and every outbound command handed to a live MQTT session is appended there, with the yard object linked to that channel at that moment. A bay log is `GET /api/controllers/{prefix}/slots/{slot}/log`. A controller page history is `GET /api/controllers/{prefix}/log`. An object page log is `GET /api/objects/{object_id}/log`. An open pane repeats its read every 30 seconds. Samples start when that code is running. Earlier reports are not backfilled. The site slice adds `domain/advisors.py` and the settings page. `AlwaysAllow` lets every occurrence start. `NoSun` remains the schedule stub. `domain/sun.py` fills the live snapshot from the stored coordinates, and the yard light follows that sun. North is a field on the yard document. No weather is fetched.
 
 ## Runtime
 
@@ -118,6 +120,7 @@ The HTTP server may be up before MQTT connects. It does not publish, and it does
 | React pages | `docs/web-ui.md` |
 | Isometric yard | `docs/isometric-view.md` |
 | Samples and charts | `docs/history.md` |
+| Water and schedule reports | `docs/reports.md` |
 | Site, weather stub, sun | `docs/site.md` |
 | Running on the Pi | `docs/deployment.md` |
 

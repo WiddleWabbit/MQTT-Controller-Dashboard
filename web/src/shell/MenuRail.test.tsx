@@ -14,7 +14,7 @@ describe("MenuRail", () => {
     const html = renderToStaticMarkup(
       <MenuRail page="hardware" connected={true} authenticated={false} message="" {...handlers} />,
     );
-    for (const label of ["Yard", "Tanks", "Zones", "Pumps", "Controllers", "Hardware", "Schedules", "Settings"]) {
+    for (const label of ["Yard", "Tanks", "Zones", "Pumps", "Controllers", "Hardware", "Schedules", "Reports", "Settings"]) {
       expect(html).toContain(label);
     }
     expect(html).toContain('class="sidebar"');

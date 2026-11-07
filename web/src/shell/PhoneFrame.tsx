@@ -15,10 +15,11 @@ export function PhoneFrame(props: {
   page: string;
   clockLabel: string;
   onPage: (page: PhoneTab) => void;
+  onReports: () => void;
   onAccount: () => void;
   children: ReactNode;
 }) {
-  const tab = props.page === "schedules" ? "schedules" : props.page === "hardware" || props.page === "controller" ? "hardware" : "yard";
+  const tab = props.page === "reports" ? null : props.page === "schedules" ? "schedules" : props.page === "hardware" || props.page === "controller" ? "hardware" : "yard";
   return (
     <div className="phone">
       <header className="phone-top">
@@ -26,9 +27,14 @@ export function PhoneFrame(props: {
           <p className="phone-brand">Watering</p>
           {props.clockLabel === "" ? null : <p className="phone-meta">{props.clockLabel}</p>}
         </div>
-        <button type="button" className="phone-avatar" aria-label="Account" onClick={props.onAccount}>
-          <PersonIcon />
-        </button>
+        <div className="phone-tools">
+          <button type="button" className="phone-reports" aria-current={props.page === "reports" ? "page" : undefined} onClick={props.onReports}>
+            Reports
+          </button>
+          <button type="button" className="phone-avatar" aria-label="Account" onClick={props.onAccount}>
+            <PersonIcon />
+          </button>
+        </div>
       </header>
       <div className="phone-body">{props.children}</div>
       <nav className="phone-tabs" aria-label="Sections">

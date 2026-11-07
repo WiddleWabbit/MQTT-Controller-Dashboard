@@ -6,7 +6,7 @@ import { scheduleToggleVisible, zoomToggleVisible } from "./sheets";
  * fixed at the top right.
  *
  * The close-up toggle is mounted on a tank, zone, pump, or controller page.
- * The clock is omitted on the controller page, Hardware, and Schedules.
+ * The clock is omitted on the controller page, Hardware, Schedules, and Reports.
  * The compass is mounted only while the yard editor is open. The pencil is
  * mounted on the yard page, when the operator can edit and is not already editing.
  *

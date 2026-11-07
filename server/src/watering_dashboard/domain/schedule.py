@@ -376,6 +376,47 @@ def next_edge(schedule: Schedule, at: datetime, tz: ZoneInfo) -> datetime | None
     return None
 
 
+def occurrence_starts(
+    schedule: Schedule,
+    start: datetime,
+    end: datetime,
+    tz: ZoneInfo,
+) -> list[datetime]:
+    """List run starts that fall inside a half-open window.
+
+    Args:
+        schedule: Stored schedule. A disabled schedule has no starts.
+        start: Inclusive UTC instant.
+        end: Exclusive UTC instant.
+        tz: Site timezone. Wall times come from this zone.
+
+    Returns:
+        UTC starts, oldest first. A start that falls in a DST gap is
+        skipped. A wall time that happens twice contributes the first
+        occurrence only.
+
+    Raises:
+        ValueError: An instant is naive, or ``end`` is not after ``start``.
+    """
+    if start.tzinfo is None or end.tzinfo is None:
+        raise ValueError("instant")
+    if end <= start:
+        raise ValueError("range")
+    if not schedule.enabled:
+        return []
+    first = start.astimezone(tz).date()
+    last = (end.astimezone(tz) - timedelta(microseconds=1)).date()
+    found: list[datetime] = []
+    day = first
+    while day <= last:
+        if day.weekday() in schedule.days:
+            candidate = _civil_start(day, schedule.start_minute, tz)
+            if candidate is not None and start <= candidate < end:
+                found.append(candidate)
+        day += timedelta(days=1)
+    return found
+
+
 def schedule_document(
     schedule: Schedule,
     runtime: ScheduleRuntime | None,

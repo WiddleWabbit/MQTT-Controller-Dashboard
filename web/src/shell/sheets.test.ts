@@ -20,9 +20,10 @@ describe("phoneLayout", () => {
 });
 
 describe("widePage", () => {
-  it("gives Hardware and Schedules the full width beside the rail", () => {
+  it("gives Hardware, Schedules, and Reports the full width beside the rail", () => {
     expect(widePage("hardware")).toBe(true);
     expect(widePage("schedules")).toBe(true);
+    expect(widePage("reports")).toBe(true);
   });
 
   it("keeps the yard, the object pages, and settings on the narrow card", () => {
@@ -49,6 +50,8 @@ describe("scheduleListVisible", () => {
     expect(scheduleListVisible("settings", false)).toBe(false);
     expect(scheduleListVisible("hardware", true)).toBe(false);
     expect(scheduleListVisible("hardware", false)).toBe(false);
+    expect(scheduleListVisible("reports", true)).toBe(false);
+    expect(scheduleListVisible("reports", false)).toBe(false);
     expect(scheduleListVisible("controller", true)).toBe(false);
     expect(scheduleListVisible("controller", false)).toBe(false);
   });
@@ -59,6 +62,7 @@ describe("scheduleToggleVisible", () => {
     expect(scheduleToggleVisible("controller")).toBe(false);
     expect(scheduleToggleVisible("schedules")).toBe(false);
     expect(scheduleToggleVisible("hardware")).toBe(false);
+    expect(scheduleToggleVisible("reports")).toBe(false);
   });
 
   it("keeps the clock on the yard, the other object pages, and settings", () => {
@@ -76,6 +80,7 @@ describe("scheduleSummaryVisible", () => {
     expect(scheduleSummaryVisible("controller", true)).toBe(false);
     expect(scheduleSummaryVisible("hardware", true)).toBe(false);
     expect(scheduleSummaryVisible("schedules", true)).toBe(false);
+    expect(scheduleSummaryVisible("reports", true)).toBe(false);
   });
 });
 
@@ -84,7 +89,7 @@ describe("zoomToggleVisible", () => {
     for (const page of ["tank", "zone", "pump", "controller"]) {
       expect(zoomToggleVisible(page)).toBe(true);
     }
-    for (const page of ["yard", "hardware", "schedules", "settings"]) {
+    for (const page of ["yard", "hardware", "schedules", "reports", "settings"]) {
       expect(zoomToggleVisible(page)).toBe(false);
     }
   });
@@ -140,6 +145,7 @@ describe("yardScheduleFocus", () => {
   it("ignores the summary on pages that hide it", () => {
     expect(yardScheduleFocus("controller", null, true, "soak")).toBeNull();
     expect(yardScheduleFocus("hardware", null, true, "soak")).toBeNull();
+    expect(yardScheduleFocus("reports", null, true, "soak")).toBeNull();
   });
 
   it("uses the Schedules page choice and ignores the summary", () => {

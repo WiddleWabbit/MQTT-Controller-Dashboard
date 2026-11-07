@@ -9,6 +9,7 @@ describe("PhoneFrame", () => {
         page="yard"
         clockLabel="Sunday 06:12"
         onPage={() => undefined}
+        onReports={() => undefined}
         onAccount={() => undefined}
       >
         <p>Rows home</p>
@@ -24,5 +25,18 @@ describe("PhoneFrame", () => {
     expect(html).toContain('aria-current="page"');
     expect(html).not.toContain("<canvas");
     expect(html).not.toContain("class=\"yard\"");
+    expect(html).toContain("phone-reports");
+  });
+
+  it("marks the header Reports control and leaves the tabs unselected", () => {
+    const html = renderToStaticMarkup(
+      <PhoneFrame page="reports" clockLabel="" onPage={() => undefined} onReports={() => undefined} onAccount={() => undefined}>
+        <p>Report body</p>
+      </PhoneFrame>,
+    );
+    expect(html).toContain("Report body");
+    expect(html).toContain("phone-reports");
+    expect(html.split('aria-current="page"').length - 1).toBe(1);
+    expect(html).toContain('class="phone-reports" aria-current="page"');
   });
 });

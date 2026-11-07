@@ -3,7 +3,7 @@ import { AccountPanel } from "../AccountPanel";
 import type { WalkType } from "../yard/walk";
 
 /** One destination on the icon rail. */
-const ITEMS: readonly { id: "yard" | WalkType | "hardware" | "schedules" | "settings"; label: string }[] = [
+const ITEMS: readonly { id: "yard" | WalkType | "hardware" | "schedules" | "reports" | "settings"; label: string }[] = [
   { id: "yard", label: "Yard" },
   { id: "tank", label: "Tanks" },
   { id: "zone", label: "Zones" },
@@ -11,6 +11,7 @@ const ITEMS: readonly { id: "yard" | WalkType | "hardware" | "schedules" | "sett
   { id: "controller", label: "Controllers" },
   { id: "hardware", label: "Hardware" },
   { id: "schedules", label: "Schedules" },
+  { id: "reports", label: "Reports" },
   { id: "settings", label: "Settings" },
 ];
 
@@ -31,7 +32,7 @@ export function MenuRail(props: {
   connected: boolean | null;
   authenticated: boolean;
   message: string;
-  onSelect: (page: "yard" | WalkType | "hardware" | "schedules" | "settings") => void;
+  onSelect: (page: "yard" | WalkType | "hardware" | "schedules" | "reports" | "settings") => void;
   onLogin: (password: string) => void;
   onSetup: (password: string, setupToken: string) => void;
   onLogout: () => void;
@@ -148,6 +149,13 @@ function ItemIcon(props: { id: (typeof ITEMS)[number]["id"] }) {
       <svg {...common}>
         <circle cx="9" cy="9" r="6" stroke="currentColor" strokeWidth="1.6" />
         <path d="M9 6v3.2L11.2 11" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
+    ),
+    reports: (
+      <svg {...common}>
+        <path d="M3.5 14.5V4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        <path d="M3.5 14.5H15" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        <path d="M6.2 14.5V9.2M9.2 14.5V6.4M12.2 14.5v-3.2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
       </svg>
     ),
     settings: (

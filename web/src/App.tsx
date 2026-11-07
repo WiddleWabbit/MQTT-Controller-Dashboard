@@ -17,6 +17,7 @@ import type { CommandSender } from "./StatusPage";
 import { StatusPage } from "./StatusPage";
 import { slotLogPath, useMqttLog } from "./live/mqttLog";
 import type { WatchSnapshot } from "./live/types";
+import { ReportsPage } from "./reports/ReportsPage";
 import { SchedulesPage } from "./schedules/SchedulesPage";
 import type { ScheduleRequest, ScheduleRow, SiteSettings } from "./schedules/form";
 import { SettingsPage } from "./settings/SettingsPage";
@@ -47,7 +48,7 @@ import type { BindingItem, BindingSet, GridPoint, ObjectType, SceneObject, YardL
  * @returns The yard and the hardware page.
  */
 export function App() {
-  const [page, setPage] = useState<"yard" | "hardware" | "schedules" | "settings" | WalkType>("yard");
+  const [page, setPage] = useState<"yard" | "hardware" | "schedules" | "reports" | "settings" | WalkType>("yard");
   const [focusId, setFocusId] = useState<string | null>(null);
   const [scheduleFocusId, setScheduleFocusId] = useState<string | null>(null);
   const [summaryFocusId, setSummaryFocusId] = useState<string | null>(null);
@@ -656,6 +657,7 @@ export function App() {
             setFocusId(null);
           }
         }}
+        onReports={() => setPage("reports")}
         onAccount={() => setPage("settings")}
       >
         {notice === "" ? null : <p className="notice">{notice}</p>}
@@ -795,6 +797,14 @@ export function App() {
             onFocus={setScheduleFocusId}
           />
         ) : null}
+        {page === "reports" ? (
+          <div className="phone-page">
+            <button type="button" className="phone-crumb" onClick={() => setPage("yard")}>
+              Now
+            </button>
+            <ReportsPage timeZone={site.timezone} now={clock} schedules={schedules} />
+          </div>
+        ) : null}
         {page === "settings" ? (
           <div className="phone-page">
             <button type="button" className="phone-crumb" onClick={() => setPage("yard")}>
@@ -890,7 +900,7 @@ export function App() {
         north={shownLayout?.north ?? layout?.north ?? 0}
         back={viewBack}
         notice={
-          editing || page === "hardware" || page === "schedules" || page === "settings" ? "" : notice
+          editing || page === "hardware" || page === "schedules" || page === "reports" || page === "settings" ? "" : notice
         }
         onRotateNorth={turnNorth}
         onToggleZoom={toggleZoom}
@@ -1016,6 +1026,11 @@ export function App() {
             onSite={saveTimezone}
             onFocus={setScheduleFocusId}
           />
+        </div>
+      ) : null}
+      {page === "reports" ? (
+        <div className={widePage(page) ? "sheet sheet-wide frost" : "sheet frost"}>
+          <ReportsPage timeZone={site.timezone} now={clock} schedules={schedules} />
         </div>
       ) : null}
       {page === "settings" ? (
