@@ -58,6 +58,28 @@ describe("blocksFromLayout", () => {
     expect(JSON.stringify(blocks)).not.toContain("http");
     expect(blocks[1]?.position).toEqual([6, 0, 0]);
   });
+
+  it("copies a thin-pot grid onto the block the scene draws", () => {
+    const blocks = blocksFromLayout({
+      revision: 1,
+      objects: [
+        {
+          id: "pots",
+          type: "zone",
+          name: "Pots",
+          position: { x: 0, y: 0, z: 0 },
+          size: { x: 4, y: 2, z: 1 },
+          facing: 0,
+          colour: "green",
+          shape: "thin-pots",
+          pots_across: 8,
+          pot_rows: 5,
+        },
+      ],
+    });
+    expect(blocks[0]?.potsAcross).toBe(8);
+    expect(blocks[0]?.potRows).toBe(5);
+  });
 });
 
 describe("homePose", () => {

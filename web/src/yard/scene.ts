@@ -9,7 +9,7 @@ import {
   shellGeometry,
   viewPoints,
 } from "./building";
-import { buildBody, isFinishedShape, openVessel } from "./body";
+import { buildBody, isFinishedShape, openVessel, type PotGrid } from "./body";
 import {
   COLOURS,
   FILL_COLOUR,
@@ -207,7 +207,16 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
     const subject = model.focusId ?? model.openId ?? null;
     const openTank = subject === block.id && block.type === "tank";
     const bodyMesh = new THREE.Mesh(
-      bodyGeometry(boxGeometry, cylinderGeometry, openCylinderGeometry, shape, [sx, sy, sz], profile, openTank),
+      bodyGeometry(
+        boxGeometry,
+        cylinderGeometry,
+        openCylinderGeometry,
+        shape,
+        [sx, sy, sz],
+        profile,
+        openTank,
+        { across: block.potsAcross ?? 4, rows: block.potRows ?? 3 },
+      ),
       blockMaterial(
         materialFor(block, model, tokenMaterial, highlightMaterial, openZoneMaterial, pumpMaterial),
         block.id === model.selectedId,
@@ -533,6 +542,7 @@ export function applyPose(
  * @param size - Edge lengths.
  * @param profile - Surface treatment.
  * @param open - Whether this block is the open tank.
+ * @param grid - Tray counts for a thin-pot set.
  * @returns Geometry for the body mesh.
  */
 function bodyGeometry(
@@ -543,8 +553,9 @@ function bodyGeometry(
   size: [number, number, number],
   profile: SurfaceProfile,
   open: boolean,
+  grid: PotGrid,
 ): THREE.BufferGeometry {
-  const plan = open ? openVessel(shape, size, profile) : buildBody(shape, size, profile);
+  const plan = open ? openVessel(shape, size, profile, grid) : buildBody(shape, size, profile, grid);
   if (plan.mode === "box") {
     return box;
   }

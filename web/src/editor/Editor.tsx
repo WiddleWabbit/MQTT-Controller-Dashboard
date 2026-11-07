@@ -25,6 +25,7 @@ import {
   setEdgeOpen,
   setExtendsYard,
   setPosition,
+  setPotGrid,
   setRoofRise,
 } from "./edit";
 import { resizeFromAxisDrag } from "./handles";
@@ -61,8 +62,8 @@ const ROUNDED: { shape: BlockShape; label: string } = {
  * Solids the appearance tab offers for one block.
  *
  * A pump lists the rectangle, the cylinder, and the pump body. A zone
- * also lists the garden bed and the pot. Every other block lists the
- * rectangle, the cylinder, and the rounded cylinder.
+ * also lists the garden bed, the pot, and the thin-pot set. Every other
+ * block lists the rectangle, the cylinder, and the rounded cylinder.
  *
  * @param type - Block type.
  * @returns Shape buttons in display order.
@@ -72,7 +73,13 @@ function shapesFor(type: ObjectType): { shape: BlockShape; label: string }[] {
     return [...SOLIDS, { shape: "pump", label: "Pump" }];
   }
   if (type === "zone") {
-    return [...SOLIDS, ROUNDED, { shape: "garden-bed", label: "Garden bed" }, { shape: "pot", label: "Pot" }];
+    return [
+      ...SOLIDS,
+      ROUNDED,
+      { shape: "garden-bed", label: "Garden bed" },
+      { shape: "pot", label: "Pot" },
+      { shape: "thin-pots", label: "Thin pots" },
+    ];
   }
   return [...SOLIDS, ROUNDED];
 }
@@ -390,6 +397,35 @@ function AppearanceFields(props: { object: SceneObject; onChange: (object: Scene
           ) : null}
         </div>
       )}
+      {shape === "thin-pots" ? (
+        <div className="section">
+          <p className="eyebrow">Pots</p>
+          <div className="trio">
+            <label>
+              Across
+              <input
+                aria-label="Across"
+                type="number"
+                min={1}
+                max={16}
+                value={object.pots_across ?? 4}
+                onChange={(event) => props.onChange(setPotGrid(object, Number(event.target.value), object.pot_rows ?? 3))}
+              />
+            </label>
+            <label>
+              Rows
+              <input
+                aria-label="Rows"
+                type="number"
+                min={1}
+                max={12}
+                value={object.pot_rows ?? 3}
+                onChange={(event) => props.onChange(setPotGrid(object, object.pots_across ?? 4, Number(event.target.value)))}
+              />
+            </label>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -783,6 +819,16 @@ function ShapeIcon(props: { shape: BlockShape }): ReactNode {
       <>
         <path d="M7 5h14l-2 14H9L7 5Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
         <path d="M6 5h16" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      </>
+    ),
+    "thin-pots": (
+      <>
+        <rect x="2" y="3" width="7" height="6" rx="1" fill="none" stroke="currentColor" strokeWidth="1.4" />
+        <rect x="10.5" y="3" width="7" height="6" rx="1" fill="none" stroke="currentColor" strokeWidth="1.4" />
+        <rect x="19" y="3" width="7" height="6" rx="1" fill="none" stroke="currentColor" strokeWidth="1.4" />
+        <rect x="2" y="12" width="7" height="6" rx="1" fill="none" stroke="currentColor" strokeWidth="1.4" />
+        <rect x="10.5" y="12" width="7" height="6" rx="1" fill="none" stroke="currentColor" strokeWidth="1.4" />
+        <rect x="19" y="12" width="7" height="6" rx="1" fill="none" stroke="currentColor" strokeWidth="1.4" />
       </>
     ),
     pump: (

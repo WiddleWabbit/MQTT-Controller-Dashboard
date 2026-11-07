@@ -230,6 +230,49 @@ def test_zone_bed_and_pot_are_only_legal_on_a_zone() -> None:
     assert pump.objects[0].shape == "rounded-cylinder"
 
 
+def test_thin_pots_round_trip_and_reject_a_bad_grid() -> None:
+    """A thin-pot set stores its counts on a zone and rejects any other use."""
+    loaded = layout_from_document(
+        {"revision": 1, "objects": [_zone(shape="thin-pots", pots_across=8, pot_rows=5)]}
+    )
+    stored = loaded.objects[0]
+    assert stored.shape == "thin-pots"
+    assert stored.pots_across == 8
+    assert stored.pot_rows == 5
+    assert stored.profile.kind == "flat"
+    document = layout_document(loaded)["objects"][0]
+    assert document["shape"] == "thin-pots"
+    assert document["pots_across"] == 8
+    assert document["pot_rows"] == 5
+    assert "profile" not in document
+    implied = layout_from_document({"revision": 0, "objects": [_zone(shape="thin-pots")]})
+    assert implied.objects[0].pots_across == 4
+    assert implied.objects[0].pot_rows == 3
+    written = layout_document(implied)["objects"][0]
+    assert written["pots_across"] == 4
+    assert written["pot_rows"] == 3
+    plain = layout_from_document({"revision": 0, "objects": [_zone()]})
+    assert plain.objects[0].pots_across == 0
+    assert "pots_across" not in layout_document(plain)["objects"][0]
+    rejected = [
+        _zone(shape="thin-pots", pots_across=0, pot_rows=3),
+        _zone(shape="thin-pots", pots_across=17, pot_rows=3),
+        _zone(shape="thin-pots", pots_across=4, pot_rows=0),
+        _zone(shape="thin-pots", pots_across=4, pot_rows=13),
+        _zone(shape="thin-pots", pots_across=True, pot_rows=3),
+        _zone(shape="thin-pots", pots_across=4.5, pot_rows=3),
+        _zone(pots_across=4, pot_rows=3),
+        _zone(shape="pot", pots_across=4),
+        _zone(shape="garden-bed", pot_rows=3),
+        _zone(type="pump", shape="pump", pots_across=4, pot_rows=3),
+        _zone(type="tank", shape="thin-pots", pots_across=4, pot_rows=3),
+        _zone(shape="thin-pots", profile={"kind": "grooves", "form": "rectangle", "depth": 0.08, "width": 0.1, "spacing": 0.4}),
+    ]
+    for item in rejected:
+        with pytest.raises(ValueError):
+            layout_from_document({"revision": 0, "objects": [item]})
+
+
 def test_pump_source_tanks_round_trip_and_reject_a_bad_list() -> None:
     """A pump stores tank ids. A bad list, and the field on any other type, is rejected."""
     tank = _zone(id="t1", type="tank", name="Main", colour="blue")

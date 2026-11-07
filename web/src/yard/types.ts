@@ -14,9 +14,9 @@ export type RoofKind = "shed" | "gable";
  * Solid the block fills.
  *
  * A missing value means a rectangle. `pump` is a centrifugal pump stored on a pump block.
- * `garden-bed` and `pot` are stored on a zone.
+ * `garden-bed`, `pot`, and `thin-pots` are stored on a zone.
  */
-export type BlockShape = "box" | "cylinder" | "rounded-cylinder" | "pump" | "garden-bed" | "pot";
+export type BlockShape = "box" | "cylinder" | "rounded-cylinder" | "pump" | "garden-bed" | "pot" | "thin-pots";
 
 /** Fence rib. */
 export type FenceFlute = "trapezoid" | "square" | "sawtooth";
@@ -62,6 +62,10 @@ export interface SceneObject {
   shape?: BlockShape;
   /** Omitted on an older block, which means a flat face. */
   profile?: SurfaceProfile;
+  /** Pots along the width. Present on a thin-pot set. */
+  pots_across?: number;
+  /** Pot rows up the height. Present on a thin-pot set. */
+  pot_rows?: number;
   capacity_litres?: number | null;
   raw_empty?: number | null;
   raw_full?: number | null;
@@ -122,6 +126,10 @@ export interface BoxDescriptor {
   shape?: BlockShape;
   /** Omitted when the caller only needs the size box. */
   profile?: SurfaceProfile;
+  /** Pots along the width. Present on a thin-pot set. */
+  potsAcross?: number;
+  /** Pot rows up the height. Present on a thin-pot set. */
+  potRows?: number;
   /** Present on a building. */
   roof?: { kind: RoofKind; rise: number };
   /** True when a building joins the lawn. Omitted means it does not. */

@@ -5,14 +5,24 @@ import { FENCE_PITCH, FENCE_RIB, SHEET_THICKNESS, profileOffset } from "./profil
  * Whether this solid is a finished body.
  *
  * A finished body is drawn as its own mesh and keeps a flat face.
- * The pump, the garden bed, and the pot are finished bodies.
+ * The pump, the garden bed, the pot, and a thin-pot set are finished bodies.
  *
  * @param shape - Solid named on the block.
- * @returns True for a pump, a garden bed, or a pot.
+ * @returns True for a pump, a garden bed, a pot, or a thin-pot set.
  */
 export function isFinishedShape(shape: BlockShape): boolean {
-  return shape === "pump" || shape === "garden-bed" || shape === "pot";
+  return shape === "pump" || shape === "garden-bed" || shape === "pot" || shape === "thin-pots";
 }
+
+/** How many trays a thin-pot set draws. Omitted counts mean 4 by 3. */
+export interface PotGrid {
+  /** Pots along the block width. */
+  across: number;
+  /** Pot rows up the block height. */
+  rows: number;
+}
+
+const DEFAULT_POT_GRID: PotGrid = { across: 4, rows: 3 };
 
 /** A groove or a cross. Both cut with the same measurements. */
 type CutProfile = Extract<SurfaceProfile, { kind: "grooves" | "cross" }>;
@@ -30,20 +40,27 @@ type Vec3 = [number, number, number];
  * Build the body of one block in local space, centred on the origin.
  *
  * A flat rectangle and a flat cylinder name a shared mesh. The scene
- * scales that mesh by the block size. A pump, a garden bed, and a pot are
- * finished bodies already sized to the block, and each ignores the surface.
- * A fence is a thin sheet across the width and height, centred in the depth.
+ * scales that mesh by the block size. A pump, a garden bed, a pot, and a
+ * thin-pot set are finished bodies already sized to the block, and each
+ * ignores the surface. A thin-pot set is a grid of shallow trays on the
+ * front face, sized from the width. A fence is a thin sheet across the width and height, centred in the depth.
  * Grooves keep the solid and cut every vertical face. Cross cuts a grid on
  * each vertical face. The top and bottom stay free of grooves along them,
  * though a side cut may notch their edges. A rounded cap stays smooth.
  * A rounded cylinder stays inside its size box.
  *
- * @param shape - Rectangle, cylinder, rounded cylinder, pump, garden bed, or pot.
+ * @param shape - Rectangle, cylinder, rounded cylinder, pump, garden bed, pot, or thin-pot set.
  * @param size - Edge lengths in yard units.
  * @param profile - Surface treatment. A sheet ignores the solid shape. A finished body ignores the treatment.
+ * @param grid - Tray counts for a thin-pot set. Other shapes ignore it.
  * @returns A plan the scene can turn into a mesh.
  */
-export function buildBody(shape: BlockShape, size: [number, number, number], profile: SurfaceProfile): BodyPlan {
+export function buildBody(
+  shape: BlockShape,
+  size: [number, number, number],
+  profile: SurfaceProfile,
+  grid: PotGrid = DEFAULT_POT_GRID,
+): BodyPlan {
   const [sx, sy, sz] = size;
   if (shape === "pump") {
     return buildPump(sx, sy, sz);
@@ -53,6 +70,9 @@ export function buildBody(shape: BlockShape, size: [number, number, number], pro
   }
   if (shape === "pot") {
     return buildPot(sx, sy, sz);
+  }
+  if (shape === "thin-pots") {
+    return buildThinPots(sx, sy, sz, grid);
   }
   if (profile.kind === "fence") {
     return buildSheet(sx, sy, profile);
@@ -95,11 +115,17 @@ export function buildBody(shape: BlockShape, size: [number, number, number], pro
  * @param shape - Solid named on the block.
  * @param size - Edge lengths.
  * @param profile - Surface treatment.
+ * @param grid - Tray counts for a thin-pot set. Other shapes ignore it.
  * @returns A plan with no top cap, or the finished body when that is the shape.
  */
-export function openVessel(shape: BlockShape, size: [number, number, number], profile: SurfaceProfile): BodyPlan {
+export function openVessel(
+  shape: BlockShape,
+  size: [number, number, number],
+  profile: SurfaceProfile,
+  grid: PotGrid = DEFAULT_POT_GRID,
+): BodyPlan {
   if (isFinishedShape(shape)) {
-    return buildBody(shape, size, profile);
+    return buildBody(shape, size, profile, grid);
   }
   if (profile.kind === "fence") {
     return buildBody(shape, size, profile);
@@ -749,6 +775,230 @@ function buildPot(sx: number, sy: number, sz: number): BodyPlan {
   const wallR = footR + (shoulderR - footR) * along;
   addDisc(builder, [0, soilY, 0], wallR);
   return { mode: "custom", ...builder.build() };
+}
+
+/**
+ * A grid of shallow trays on the front face.
+ *
+ * Tray width is 75% of the column, so the horizontal gap stays 25% of
+ * that column. Depth follows a Series 2 ThinPot, 9/23 of the width.
+ * The drawn height is 80% of that pot's 20 cm, so 16/23 of the width.
+ * The lowest row sits on the bottom of the block and the highest row
+ * sits on the top. Rows between those two are spaced evenly, so three
+ * rows put one at the bottom, one in the middle, and one at the top.
+ * A single row stays centred. A taller block or fewer rows moves the
+ * trays and leaves the tray size alone. The lip toward the centre of
+ * the block is 15% lower than the outer lip. The front is local -Z.
+ *
+ * @param sx - Width.
+ * @param sy - Height.
+ * @param sz - Depth.
+ * @param grid - Columns and rows. A bad count falls back to 4 by 3.
+ * @returns A custom mesh.
+ */
+function buildThinPots(sx: number, sy: number, sz: number, grid: PotGrid): BodyPlan {
+  const across = potCount(grid.across, DEFAULT_POT_GRID.across);
+  const rows = potCount(grid.rows, DEFAULT_POT_GRID.rows);
+  const builder = new Builder();
+  const cellW = sx / across;
+  const potW = cellW * 0.75;
+  const potH = potW * (16 / 23);
+  const potD = Math.min(sz, potW * (9 / 23));
+  const step = rows <= 1 ? 0 : (sy - potH) / (rows - 1);
+  for (let col = 0; col < across; col += 1) {
+    for (let row = 0; row < rows; row += 1) {
+      const lipX0 = -sx / 2 + col * cellW + cellW * 0.125;
+      const footY = rows <= 1 ? -potH / 2 : -sy / 2 + row * step;
+      addThinPot(builder, lipX0, footY, potW, potH, potD, sz);
+    }
+  }
+  return { mode: "custom", ...builder.build() };
+}
+
+/**
+ * One open tray, wider at the lip, sitting on local -Z.
+ *
+ * The lip toward the centre of the block is 15% lower than the outer lip.
+ *
+ * @param builder - Mesh being filled.
+ * @param lipX0 - Left of the lip.
+ * @param footY - Bottom of the tray.
+ * @param potW - Lip width.
+ * @param potH - Tray height at the outer lip.
+ * @param potD - Tray depth.
+ * @param sz - Block depth. The tray starts on the front face.
+ */
+function addThinPot(
+  builder: Builder,
+  lipX0: number,
+  footY: number,
+  potW: number,
+  potH: number,
+  potD: number,
+  sz: number,
+): void {
+  const lipX1 = lipX0 + potW;
+  const zFront = -sz / 2;
+  const zBack = zFront + potD;
+  const lipOut = footY + potH;
+  const lipIn = footY + potH * 0.85;
+  const lipAt = (z: number): number => {
+    const along = potD <= 0 ? 0 : (z - zFront) / potD;
+    return lipOut + (lipIn - lipOut) * along;
+  };
+  const midX = (lipX0 + lipX1) / 2;
+  const footW = potW * 0.82;
+  const footX0 = midX - footW / 2;
+  const footX1 = midX + footW / 2;
+  builder.addQuad(
+    [
+      [footX0, footY, zBack],
+      [footX0, footY, zFront],
+      [footX1, footY, zFront],
+      [footX1, footY, zBack],
+    ],
+    [0, -1, 0],
+  );
+  builder.addQuad(
+    [
+      [footX0, footY, zFront],
+      [lipX0, lipOut, zFront],
+      [lipX1, lipOut, zFront],
+      [footX1, footY, zFront],
+    ],
+    [0, 0, -1],
+  );
+  builder.addQuad(
+    [
+      [footX0, footY, zBack],
+      [footX1, footY, zBack],
+      [lipX1, lipIn, zBack],
+      [lipX0, lipIn, zBack],
+    ],
+    [0, 0, 1],
+  );
+  builder.addQuad(
+    [
+      [footX0, footY, zFront],
+      [footX0, footY, zBack],
+      [lipX0, lipIn, zBack],
+      [lipX0, lipOut, zFront],
+    ],
+    [-1, 0, 0],
+  );
+  builder.addQuad(
+    [
+      [footX1, footY, zBack],
+      [footX1, footY, zFront],
+      [lipX1, lipOut, zFront],
+      [lipX1, lipIn, zBack],
+    ],
+    [1, 0, 0],
+  );
+  const wall = Math.min(0.14 * Math.min(potW, potH), potD * 0.35, potW * 0.2);
+  const ix0 = lipX0 + wall;
+  const ix1 = lipX1 - wall;
+  const iz0 = zFront + wall;
+  const iz1 = zBack - wall;
+  const soilY = footY + 0.55 * potH;
+  builder.addQuad(
+    [
+      [lipX0, lipOut, zFront],
+      [lipX0, lipAt(iz0), iz0],
+      [lipX1, lipAt(iz0), iz0],
+      [lipX1, lipOut, zFront],
+    ],
+    [0, 1, 0],
+  );
+  builder.addQuad(
+    [
+      [lipX0, lipAt(iz1), iz1],
+      [lipX0, lipIn, zBack],
+      [lipX1, lipIn, zBack],
+      [lipX1, lipAt(iz1), iz1],
+    ],
+    [0, 1, 0],
+  );
+  builder.addQuad(
+    [
+      [lipX0, lipAt(iz0), iz0],
+      [lipX0, lipAt(iz1), iz1],
+      [ix0, lipAt(iz1), iz1],
+      [ix0, lipAt(iz0), iz0],
+    ],
+    [0, 1, 0],
+  );
+  builder.addQuad(
+    [
+      [ix1, lipAt(iz0), iz0],
+      [ix1, lipAt(iz1), iz1],
+      [lipX1, lipAt(iz1), iz1],
+      [lipX1, lipAt(iz0), iz0],
+    ],
+    [0, 1, 0],
+  );
+  builder.addQuad(
+    [
+      [ix0, soilY, iz0],
+      [ix1, soilY, iz0],
+      [ix1, lipAt(iz0), iz0],
+      [ix0, lipAt(iz0), iz0],
+    ],
+    [0, 0, 1],
+  );
+  builder.addQuad(
+    [
+      [ix0, soilY, iz1],
+      [ix0, lipAt(iz1), iz1],
+      [ix1, lipAt(iz1), iz1],
+      [ix1, soilY, iz1],
+    ],
+    [0, 0, -1],
+  );
+  builder.addQuad(
+    [
+      [ix0, soilY, iz1],
+      [ix0, soilY, iz0],
+      [ix0, lipAt(iz0), iz0],
+      [ix0, lipAt(iz1), iz1],
+    ],
+    [1, 0, 0],
+  );
+  builder.addQuad(
+    [
+      [ix1, soilY, iz0],
+      [ix1, soilY, iz1],
+      [ix1, lipAt(iz1), iz1],
+      [ix1, lipAt(iz0), iz0],
+    ],
+    [-1, 0, 0],
+  );
+  const center: Vec3 = [midX, soilY, (zFront + zBack) / 2];
+  const soil: Vec3[] = [
+    [ix0, soilY, iz0],
+    [ix1, soilY, iz0],
+    [ix1, soilY, iz1],
+    [ix0, soilY, iz1],
+  ];
+  for (let index = 0; index < soil.length; index += 1) {
+    const corner = soil[index] ?? center;
+    const next = soil[(index + 1) % soil.length] ?? center;
+    builder.addQuad([center, next, corner, corner], [0, 1, 0]);
+  }
+}
+
+/**
+ * A usable tray count.
+ *
+ * @param value - Requested count.
+ * @param fallback - Count used when `value` is not finite.
+ * @returns At least one tray.
+ */
+function potCount(value: number, fallback: number): number {
+  if (!Number.isFinite(value)) {
+    return fallback;
+  }
+  return Math.max(1, Math.round(value));
 }
 
 /**

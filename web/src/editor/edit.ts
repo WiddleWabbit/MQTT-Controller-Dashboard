@@ -175,9 +175,9 @@ export function rotateQuarterBack(object: SceneObject): SceneObject {
  * Name, colour, place, size, and facing stay. A block that is no longer
  * a tank loses its calibration fields, because the layout rejects those
  * keys on any other type. A pump shape is cleared when the block is no
- * longer a pump, and so is its source-tank list. A garden bed or a pot
- * is cleared when the block is no longer a zone. Choosing the type it
- * already has returns the same block.
+ * longer a pump, and so is its source-tank list. A garden bed, a pot, or
+ * a thin-pot set is cleared when the block is no longer a zone. Choosing
+ * the type it already has returns the same block.
  *
  * @param object - Block being edited.
  * @param type - Type chosen in the inspector.
@@ -199,8 +199,10 @@ export function changeObjectType(object: SceneObject, type: ObjectType): SceneOb
       delete next.shape;
     }
   }
-  if (type !== "zone" && (next.shape === "garden-bed" || next.shape === "pot")) {
+  if (type !== "zone" && (next.shape === "garden-bed" || next.shape === "pot" || next.shape === "thin-pots")) {
     delete next.shape;
+    delete next.pots_across;
+    delete next.pot_rows;
   }
   if (type === "building") {
     delete next.shape;
@@ -738,19 +740,51 @@ export function setExtendsYard(object: SceneObject, extendsYard: boolean): Scene
  * Set the solid on one block.
  *
  * A finished body drops the surface. A rectangle, a cylinder, and a
- * rounded cylinder keep it.
+ * rounded cylinder keep it. Choosing a thin-pot set stores 4 across
+ * and 3 rows when those counts are missing, and any other shape drops
+ * the counts.
  *
  * @param object - Block being edited.
  * @param shape - Solid the operator picked.
  * @returns The block with that shape.
  */
 export function chooseShape(object: SceneObject, shape: BlockShape): SceneObject {
-  if (!isFinishedShape(shape)) {
-    return { ...object, shape };
-  }
   const next: SceneObject = { ...object, shape };
+  if (shape === "thin-pots") {
+    next.pots_across = object.pots_across ?? 4;
+    next.pot_rows = object.pot_rows ?? 3;
+  } else {
+    delete next.pots_across;
+    delete next.pot_rows;
+  }
+  if (!isFinishedShape(shape)) {
+    return next;
+  }
   delete next.profile;
   return next;
+}
+
+/**
+ * Set how many trays a thin-pot set draws.
+ *
+ * Counts snap to integers. Across is 1..16 and rows are 1..12. A block
+ * that is not a thin-pot set is returned unchanged, as is a count that
+ * is not finite.
+ *
+ * @param object - Block being edited.
+ * @param across - Pots along the width.
+ * @param rows - Pot rows up the height.
+ * @returns The block with that grid.
+ */
+export function setPotGrid(object: SceneObject, across: number, rows: number): SceneObject {
+  if (object.shape !== "thin-pots" || !Number.isFinite(across) || !Number.isFinite(rows)) {
+    return object;
+  }
+  return {
+    ...object,
+    pots_across: Math.min(16, Math.max(1, Math.round(across))),
+    pot_rows: Math.min(12, Math.max(1, Math.round(rows))),
+  };
 }
 
 /**

@@ -538,13 +538,14 @@ describe("buildYard", () => {
       blocks: [
         { ...zone, id: "bed", shape: "garden-bed" },
         { ...zone, id: "pot", shape: "pot", position: [8, 0, 0] },
+        { ...zone, id: "pots", shape: "thin-pots", potsAcross: 4, potRows: 3, position: [12, 0, 0] },
       ],
       fillById: new Map(),
       activeIds: new Set(),
       highlightedIds: new Set(),
       selectedId: null,
     });
-    for (const id of ["bed", "pot"]) {
+    for (const id of ["bed", "pot", "pots"]) {
       const group = scene.getObjectByName(`block:${id}`);
       const body = group?.children.find((child) => child.name === "body");
       const hit = group?.getObjectByName("hit");
@@ -564,7 +565,7 @@ describe("buildYard", () => {
     if (zone === undefined) {
       throw new Error("zone");
     }
-    for (const shape of ["garden-bed", "pot", "pump"] as const) {
+    for (const shape of ["garden-bed", "pot", "thin-pots", "pump"] as const) {
       const scene = new THREE.Scene();
       buildYard(scene, {
         blocks: [{ ...zone, id: "picked", shape }],

@@ -17,6 +17,7 @@ import {
   rotateQuarter,
   rotateQuarterBack,
   setExtendsYard,
+  setPotGrid,
   setRoofRise,
 } from "./edit";
 import type { HardwareChoice } from "./edit";
@@ -183,6 +184,11 @@ describe("changeObjectType", () => {
     const stillRound = changeObjectType({ ...zone, shape: "cylinder" }, "tank");
     expect(stillRound.shape).toBe("cylinder");
     expect(changeObjectType(bed, "zone")).toBe(bed);
+    const pots = changeObjectType({ ...zone, shape: "thin-pots", pots_across: 8, pot_rows: 5 }, "tank");
+    expect(pots.type).toBe("tank");
+    expect(pots).not.toHaveProperty("shape");
+    expect(pots).not.toHaveProperty("pots_across");
+    expect(pots).not.toHaveProperty("pot_rows");
   });
 
   it("gives a building a shed roof and drops the roof when the type changes", () => {
@@ -346,6 +352,35 @@ describe("chooseShape", () => {
     const round = chooseShape(grooved, "rounded-cylinder");
     expect(round.shape).toBe("rounded-cylinder");
     expect(round.profile).toEqual(grooved.profile);
+  });
+
+  it("sets a thin-pot grid and drops it with the shape", () => {
+    const grooved: SceneObject = {
+      ...zone,
+      profile: { kind: "grooves", form: "trapezoid", depth: 0.06, width: 0.12, spacing: 0.4 },
+    };
+    const chosen = chooseShape(grooved, "thin-pots");
+    expect(chosen.shape).toBe("thin-pots");
+    expect(chosen.pots_across).toBe(4);
+    expect(chosen.pot_rows).toBe(3);
+    expect(chosen).not.toHaveProperty("profile");
+    const kept = chooseShape({ ...chosen, pots_across: 8, pot_rows: 5 }, "thin-pots");
+    expect(kept.pots_across).toBe(8);
+    expect(kept.pot_rows).toBe(5);
+    const cleared = chooseShape(kept, "box");
+    expect(cleared.shape).toBe("box");
+    expect(cleared).not.toHaveProperty("pots_across");
+    expect(cleared).not.toHaveProperty("pot_rows");
+    const pot = chooseShape(kept, "pot");
+    expect(pot.shape).toBe("pot");
+    expect(pot).not.toHaveProperty("pots_across");
+    expect(pot).not.toHaveProperty("pot_rows");
+    const grid = setPotGrid(kept, 8.6, 0);
+    expect(grid.pots_across).toBe(9);
+    expect(grid.pot_rows).toBe(1);
+    expect(setPotGrid(kept, 20, 13)).toEqual({ ...kept, pots_across: 16, pot_rows: 12 });
+    expect(setPotGrid(kept, Number.NaN, 2)).toBe(kept);
+    expect(setPotGrid(zone, 6, 2)).toBe(zone);
   });
 });
 

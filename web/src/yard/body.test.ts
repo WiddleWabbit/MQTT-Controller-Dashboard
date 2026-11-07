@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBody } from "./body";
+import { buildBody, openVessel } from "./body";
 import { FENCE_RIB, SHEET_THICKNESS } from "./profile";
 
 function extent(positions: Float32Array): { min: number[]; max: number[] } {
@@ -193,6 +193,124 @@ describe("buildBody", () => {
     }
     const round = extent(fenced.positions);
     expect((round.max[0] ?? 0) - (round.min[0] ?? 0)).toBeGreaterThan(1);
+  });
+
+  it("draws a thin-pot set as shallow trays on the front face", () => {
+    const size: [number, number, number] = [4, 6, 4];
+    const potW = 4 * 0.75;
+    const potH = potW * (16 / 23);
+    const potD = potW * (9 / 23);
+    const gap = (6 - potH) / 2;
+    const footY = -3 + gap;
+    const lipY = footY + potH;
+    const one = buildBody("thin-pots", size, { kind: "flat" }, { across: 1, rows: 1 });
+    expect(one.mode).toBe("custom");
+    if (one.mode !== "custom") {
+      return;
+    }
+    expect(insideBox(one.positions, size)).toBe(true);
+    const box = extent(one.positions);
+    expect(box.min[2] ?? 0).toBeCloseTo(-2, 3);
+    expect(box.max[2] ?? 0).toBeCloseTo(-2 + potD, 3);
+    expect(box.max[2] ?? 0).toBeLessThan(0);
+    expect((box.max[1] ?? 0) - (box.min[1] ?? 0)).toBeCloseTo(potH, 3);
+    expect((box.max[1] ?? 0) + (box.min[1] ?? 0)).toBeCloseTo(0, 3);
+    const lip = band(one.positions, (y) => Math.abs(y - lipY) < 0.02);
+    const foot = band(one.positions, (y) => Math.abs(y - footY) < 0.02);
+    expect(lip.xSpan).toBeCloseTo(potW, 3);
+    expect(foot.xSpan).toBeCloseTo(potW * 0.82, 3);
+    expect(lip.xSpan).toBeGreaterThan(foot.xSpan);
+    const inwardLip = footY + potH * 0.85;
+    expect(hasVertex(one.positions, (_x, y, z) => Math.abs(z + 2) < 0.02 && Math.abs(y - lipY) < 0.02)).toBe(true);
+    expect(hasVertex(one.positions, (_x, y, z) => Math.abs(z - (-2 + potD)) < 0.02 && Math.abs(y - inwardLip) < 0.02)).toBe(true);
+    expect(hasVertex(one.positions, (_x, y, z) => Math.abs(z - (-2 + potD)) < 0.02 && y > inwardLip + 0.02)).toBe(false);
+    const soilY = footY + 0.55 * potH;
+    expect(soilY).toBeGreaterThan(footY);
+    expect(soilY).toBeLessThan(lipY);
+    expect(hasVertex(one.positions, (x, y, z) => Math.abs(x) < 0.02 && Math.abs(y - soilY) < 0.02 && Math.abs(z - (-2 + potD / 2)) < 0.02)).toBe(true);
+    const soil = band(one.positions, (y) => Math.abs(y - soilY) < 0.02);
+    expect(soil.xSpan).toBeLessThan(lip.xSpan);
+    expect(frontFacesOut(one.positions, one.normals)).toBe(true);
+    expect(unitNormals(one.normals)).toBe(true);
+    expect(indicesInRange(one.indices, one.positions.length / 3)).toBe(true);
+
+    const taller = buildBody("thin-pots", [4, 10, 4], { kind: "flat" }, { across: 1, rows: 1 });
+    expect(taller.mode).toBe("custom");
+    if (taller.mode !== "custom") {
+      return;
+    }
+    const tallerBox = extent(taller.positions);
+    expect((tallerBox.max[0] ?? 0) - (tallerBox.min[0] ?? 0)).toBeCloseTo((box.max[0] ?? 0) - (box.min[0] ?? 0), 3);
+    expect((tallerBox.max[1] ?? 0) - (tallerBox.min[1] ?? 0)).toBeCloseTo(potH, 3);
+    expect((tallerBox.max[2] ?? 0) - (tallerBox.min[2] ?? 0)).toBeCloseTo(potD, 3);
+
+    const twoRows = buildBody("thin-pots", [4, 12, 4], { kind: "flat" }, { across: 1, rows: 2 });
+    const threeRows = buildBody("thin-pots", [4, 12, 4], { kind: "flat" }, { across: 1, rows: 3 });
+    expect(twoRows.mode).toBe("custom");
+    expect(threeRows.mode).toBe("custom");
+    if (twoRows.mode !== "custom" || threeRows.mode !== "custom") {
+      return;
+    }
+    const twoBox = extent(twoRows.positions);
+    const threeBox = extent(threeRows.positions);
+    expect(twoBox.min[1] ?? 0).toBeCloseTo(-6, 3);
+    expect(twoBox.max[1] ?? 0).toBeCloseTo(6, 3);
+    expect(threeBox.min[1] ?? 0).toBeCloseTo(-6, 3);
+    expect(threeBox.max[1] ?? 0).toBeCloseTo(6, 3);
+    expect((twoBox.max[0] ?? 0) - (twoBox.min[0] ?? 0)).toBeCloseTo(potW, 3);
+    expect((threeBox.max[0] ?? 0) - (threeBox.min[0] ?? 0)).toBeCloseTo(potW, 3);
+    expect(hasVertex(threeRows.positions, (_x, y) => Math.abs(y + potH / 2) < 0.02)).toBe(true);
+    expect(hasVertex(threeRows.positions, (_x, y) => Math.abs(y - potH / 2) < 0.02)).toBe(true);
+    const between = (-6 + potH - potH / 2) / 2;
+    expect(hasVertex(threeRows.positions, (_x, y) => Math.abs(y - between) < 0.05)).toBe(false);
+    expect(hasVertex(twoRows.positions, (_x, y) => Math.abs(y) < 0.05)).toBe(false);
+
+    const grid = buildBody("thin-pots", [4, 8, 4], { kind: "flat" }, { across: 2, rows: 2 });
+    expect(grid.mode).toBe("custom");
+    if (grid.mode !== "custom") {
+      return;
+    }
+    expect(grid.indices.length).toBe(one.indices.length * 4);
+    expect(insideBox(grid.positions, [4, 8, 4])).toBe(true);
+    const gridBox = extent(grid.positions);
+    const gridPotW = 2 * 0.75;
+    expect(gridBox.max[2] ?? 0).toBeCloseTo(-2 + gridPotW * (9 / 23), 3);
+    expect(hasVertex(grid.positions, (x, y) => x < -0.2 && y < -0.2)).toBe(true);
+    expect(hasVertex(grid.positions, (x, y) => x > 0.2 && y < -0.2)).toBe(true);
+    expect(hasVertex(grid.positions, (x, y) => x < -0.2 && y > 0.2)).toBe(true);
+    expect(hasVertex(grid.positions, (x, y) => x > 0.2 && y > 0.2)).toBe(true);
+
+    const thin = buildBody("thin-pots", [2, 6, 0.2], { kind: "flat" }, { across: 1, rows: 1 });
+    expect(thin.mode).toBe("custom");
+    if (thin.mode !== "custom") {
+      return;
+    }
+    const thinBox = extent(thin.positions);
+    expect(thinBox.min[2] ?? 0).toBeCloseTo(-0.1, 3);
+    expect(thinBox.max[2] ?? 0).toBeCloseTo(0.1, 3);
+
+    const assumed = buildBody("thin-pots", [4, 6, 4], { kind: "flat" });
+    const explicit = buildBody("thin-pots", [4, 6, 4], { kind: "flat" }, { across: 4, rows: 3 });
+    expect(assumed.mode).toBe("custom");
+    expect(explicit.mode).toBe("custom");
+    if (assumed.mode !== "custom" || explicit.mode !== "custom") {
+      return;
+    }
+    expect(assumed.indices.length).toBe(explicit.indices.length);
+    expect(assumed.indices.length).toBe(one.indices.length * 12);
+
+    const fenced = buildBody("thin-pots", [4, 6, 4], { kind: "fence", flute: "square" }, { across: 1, rows: 1 });
+    expect(fenced.mode).toBe("custom");
+    if (fenced.mode !== "custom") {
+      return;
+    }
+    expect(Array.from(fenced.positions)).toEqual(Array.from(one.positions));
+    const opened = openVessel("thin-pots", [4, 6, 4], { kind: "flat" }, { across: 1, rows: 1 });
+    expect(opened.mode).toBe("custom");
+    if (opened.mode !== "custom") {
+      return;
+    }
+    expect(Array.from(opened.positions)).toEqual(Array.from(one.positions));
   });
 
   it("cuts a cross pattern along the height as well as the width", () => {
@@ -428,6 +546,40 @@ function radiiNear(positions: Float32Array, y: number, tolerance: number): numbe
     }
   }
   return radii;
+}
+
+/**
+ * Whether the front wall points out along local -Z.
+ *
+ * Vertices on the minimum Z include the front wall and the lip or side
+ * that shares that edge. The front wall points toward -Z. A lip that
+ * drops toward the inside of the block points mostly up, so a smaller
+ * +Z component is the slope. A normal that points into the block fails.
+ *
+ * @param positions - Packed xyz triples.
+ * @param normals - Packed xyz triples, one per vertex.
+ * @returns True when the front wall faces out.
+ */
+function frontFacesOut(positions: Float32Array, normals: Float32Array): boolean {
+  let minZ = Infinity;
+  for (let index = 2; index < positions.length; index += 3) {
+    minZ = Math.min(minZ, positions[index] ?? 0);
+  }
+  let outward = false;
+  for (let index = 0; index < positions.length; index += 3) {
+    if (Math.abs((positions[index + 2] ?? 0) - minZ) > 1e-3) {
+      continue;
+    }
+    const facing = normals[index + 2] ?? 0;
+    const up = normals[index + 1] ?? 0;
+    if (facing > 0.1 && facing >= up) {
+      return false;
+    }
+    if (facing < -0.9) {
+      outward = true;
+    }
+  }
+  return outward;
 }
 
 function hasVertex(

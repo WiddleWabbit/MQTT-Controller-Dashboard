@@ -76,11 +76,13 @@ class SurfaceProfile:
 
 
 _FLAT = SurfaceProfile("flat")
-_SHAPES = frozenset({"box", "cylinder", "rounded-cylinder", "pump", "garden-bed", "pot"})
+_SHAPES = frozenset({"box", "cylinder", "rounded-cylinder", "pump", "garden-bed", "pot", "thin-pots"})
 _ROOFS = frozenset({"shed", "gable"})
 _MAX_RISE = 16
-_FINISHED = frozenset({"pump", "garden-bed", "pot"})
-_SHAPE_OWNER = {"pump": "pump", "garden-bed": "zone", "pot": "zone"}
+_FINISHED = frozenset({"pump", "garden-bed", "pot", "thin-pots"})
+_SHAPE_OWNER = {"pump": "pump", "garden-bed": "zone", "pot": "zone", "thin-pots": "zone"}
+_POTS_ACROSS = 16
+_POT_ROWS = 12
 _FLUTES = frozenset({"trapezoid", "square", "sawtooth"})
 _GROOVE_FORMS = frozenset({"rectangle", "trapezoid"})
 
@@ -103,12 +105,16 @@ class SceneObject:
         raw_full: Raw count that means full. Tanks only. May be below
             ``raw_empty``.
         shape: ``box``, ``cylinder``, ``rounded-cylinder``, ``pump``,
-            ``garden-bed``, or ``pot``. ``pump`` is legal only on a pump.
-            ``garden-bed`` and ``pot`` are legal only on a zone. Those
-            three keep a flat face. An older object that omits the field
-            means ``box``.
+            ``garden-bed``, ``pot``, or ``thin-pots``. ``pump`` is legal
+            only on a pump. ``garden-bed``, ``pot``, and ``thin-pots``
+            are legal only on a zone. Those four keep a flat face. An
+            older object that omits the field means ``box``.
         profile: Surface treatment. An older object that omits it means
             a flat face.
+        pots_across: Trays along the width of a thin-pot set, 1..16.
+            Zero unless the shape is ``thin-pots``. A missing field is 4.
+        pot_rows: Tray rows up the height of a thin-pot set, 1..12.
+            Zero unless the shape is ``thin-pots``. A missing field is 3.
         source_tank_ids: Tank ids this pump draws from, in stored order.
             Empty when the pump lists none. Only a pump may carry any.
         roof_kind: ``shed`` or ``gable`` on a building. Empty on every
@@ -136,6 +142,8 @@ class SceneObject:
     raw_full: int | None = None
     shape: str = "box"
     profile: SurfaceProfile = _FLAT
+    pots_across: int = 0
+    pot_rows: int = 0
     source_tank_ids: tuple[str, ...] = ()
     roof_kind: str = ""
     roof_rise: int = 0
@@ -443,6 +451,7 @@ def _object(raw: Mapping[str, object]) -> SceneObject:
     profile = _profile(raw)
     if shape in _FINISHED and profile.kind != "flat":
         raise ValueError("bad shape")
+    pots_across, pot_rows = _pot_grid(shape, raw)
     if kind == "building" and (shape != "box" or profile.kind != "flat"):
         raise ValueError("bad shape")
     roof_kind, roof_rise = _roof(kind, raw)
@@ -460,6 +469,8 @@ def _object(raw: Mapping[str, object]) -> SceneObject:
         raw_full=raw_full,
         shape=shape,
         profile=profile,
+        pots_across=pots_across,
+        pot_rows=pot_rows,
         source_tank_ids=_sources(kind, raw),
         roof_kind=roof_kind,
         roof_rise=roof_rise,
@@ -489,6 +500,9 @@ def _object_document(item: SceneObject) -> dict:
     }
     if item.shape != "box":
         document["shape"] = item.shape
+    if item.shape == "thin-pots":
+        document["pots_across"] = item.pots_across
+        document["pot_rows"] = item.pot_rows
     if item.profile.kind == "fence":
         document["profile"] = {"kind": "fence", "flute": item.profile.flute}
     elif item.profile.kind in ("grooves", "cross"):
@@ -770,11 +784,12 @@ def _shape(raw: Mapping[str, object], kind: str) -> str:
     Args:
         raw: One object mapping.
         kind: Object type. ``pump`` is legal only on a pump.
-            ``garden-bed`` and ``pot`` are legal only on a zone.
+            ``garden-bed``, ``pot``, and ``thin-pots`` are legal only
+            on a zone.
 
     Returns:
         ``box``, ``cylinder``, ``rounded-cylinder``, ``pump``,
-        ``garden-bed``, or ``pot``.
+        ``garden-bed``, ``pot``, or ``thin-pots``.
 
     Raises:
         ValueError: The field is present and not one of those solids,
@@ -787,6 +802,55 @@ def _shape(raw: Mapping[str, object], kind: str) -> str:
         raise ValueError("bad shape")
     owner = _SHAPE_OWNER.get(value)
     if owner is not None and kind != owner:
+        raise ValueError("bad shape")
+    return value
+
+
+def _pot_grid(shape: str, raw: Mapping[str, object]) -> tuple[int, int]:
+    """Read the tray counts for a thin-pot set.
+
+    Args:
+        shape: Solid named on the block.
+        raw: One object mapping. Another shape rejects either count.
+            A missing count on a thin-pot set is 4 across and 3 rows.
+
+    Returns:
+        The across count and the row count. Both are zero when the
+        shape is not ``thin-pots``.
+
+    Raises:
+        ValueError: A count is present on the wrong shape, or a
+            thin-pot count is not an integer in range.
+    """
+    if shape != "thin-pots":
+        if "pots_across" in raw or "pot_rows" in raw:
+            raise ValueError("bad shape")
+        return 0, 0
+    return (
+        _pot_count(raw, "pots_across", 4, _POTS_ACROSS),
+        _pot_count(raw, "pot_rows", 3, _POT_ROWS),
+    )
+
+
+def _pot_count(raw: Mapping[str, object], key: str, default: int, high: int) -> int:
+    """Read one thin-pot count.
+
+    Args:
+        raw: One object mapping.
+        key: Field name.
+        default: Value used when the field is absent.
+        high: Largest allowed count.
+
+    Returns:
+        The count.
+
+    Raises:
+        ValueError: The field is present and is not an integer from 1 to ``high``.
+    """
+    if key not in raw:
+        return default
+    value = raw.get(key)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1 or value > high:
         raise ValueError("bad shape")
     return value
 

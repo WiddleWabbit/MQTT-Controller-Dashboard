@@ -156,6 +156,7 @@ describe("Editor", () => {
     expect(look).toContain("Cylinder");
     expect(look).toContain("Rounded cylinder");
     expect(look).not.toContain("Garden bed");
+    expect(look).not.toContain("Thin pots");
     expect(look).not.toContain("Pot");
     expect(look).toContain("Fence");
     expect(look).toContain("Cross");
@@ -173,6 +174,7 @@ describe("Editor", () => {
     expect(pumpLook.indexOf("Pump")).toBeGreaterThan(pumpLook.indexOf("Cylinder"));
     expect(pumpLook).not.toContain("Rounded cylinder");
     expect(pumpLook).not.toContain("Garden bed");
+    expect(pumpLook).not.toContain("Thin pots");
     expect(pumpLook).not.toContain("Pot");
     expect(pumpLook).toContain("Fence");
     const zone: SceneObject = { ...tank, id: "bed", type: "zone", name: "Bed", colour: "green" };
@@ -181,6 +183,7 @@ describe("Editor", () => {
     expect(zoneLook).toContain("Rounded cylinder");
     expect(zoneLook).toContain("Garden bed");
     expect(zoneLook).toContain("Pot");
+    expect(zoneLook).toContain("Thin pots");
     expect(zoneLook).not.toContain("Pump");
     const chosen = panel(
       editor({ draft: { revision: 1, objects: [{ ...pump, shape: "pump" }] }, selectedId: "pump-1" }),
@@ -197,6 +200,24 @@ describe("Editor", () => {
       expect(plantedLook).not.toContain("Fence");
       expect(plantedLook).not.toContain("Flat");
     }
+    const potsLook = panel(
+      editor({
+        draft: {
+          revision: 1,
+          objects: [{ ...zone, shape: "thin-pots", pots_across: 8, pot_rows: 5 }],
+        },
+        selectedId: "bed",
+      }),
+      "appearance",
+    );
+    expect(potsLook).toContain("Thin pots");
+    expect(potsLook.indexOf(">Pots<")).toBeGreaterThan(potsLook.indexOf('aria-label="Shape"'));
+    expect(potsLook).toContain('aria-label="Across"');
+    expect(potsLook).toContain('aria-label="Rows"');
+    expect(potsLook).toContain('value="8"');
+    expect(potsLook).toContain('value="5"');
+    expect(potsLook).not.toContain("Fence");
+    expect(potsLook).not.toContain("Flat");
   });
 
   it("shows fence flutes and groove measurements below the surface", () => {
