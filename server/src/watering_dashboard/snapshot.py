@@ -114,7 +114,14 @@ def tank_levels(
                 else:
                     status = sample.status
                     raw = sample.value
-        level = tank_level(raw, status, obj.capacity_litres, obj.raw_empty, obj.raw_full)
+        level = tank_level(
+            raw,
+            status,
+            obj.capacity_litres,
+            obj.raw_empty,
+            obj.raw_full,
+            obj.zero_litres,
+        )
         levels.append(
             {
                 "object_id": obj.id,

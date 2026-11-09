@@ -1,6 +1,6 @@
 # History
 
-Stored MQTT text for tanks, zones, pumps, and slot lines, and the chart that reads it. Litres are computed when the chart is read, from the tank's current calibration. Samples start when this process is running. Nothing is backfilled.
+Stored MQTT text for tanks, zones, pumps, and slot lines, and the chart that reads it. Litres are computed when the chart is read, from the tank's current calibration, after subtracting `zero_litres`. Samples start when this process is running. Nothing is backfilled.
 
 ## Purpose
 
@@ -28,7 +28,7 @@ An accepted MQTT report updates the in-memory cache, then `remember_sample` in t
 
 `GET /api/history` is unauthenticated and `async`, so SQLite stays on the event-loop thread. Query names are `object_id`, `from`, and `to`. Both instants must be timezone-aware ISO; a trailing `Z` is UTC. `to` must be after `from`.
 
-The body is the object id, its type, the window, `on_seconds`, and `points`. Each point has `received_at`, `payload`, `litres`, and `fill_fraction`. Zone and pump numbers are null. A tank point uses `tank_level` on the current capacity and raw points. A sample with no level (disconnected, unavailable, uncalibrated, or not a reading) sends null litres and null fill, so the line gaps. Editing the two raw points reinterprets old samples. The UI does not recompute litres.
+The body is the object id, its type, the window, `on_seconds`, and `points`. Each point has `received_at`, `payload`, `litres`, and `fill_fraction`. Zone and pump numbers are null. A tank point uses `tank_level` on the current capacity, raw points, and zero offset. A sample with no level (disconnected, unavailable, off, fault, uncalibrated, or not a reading) sends null litres and null fill, so the line gaps. Editing the two raw points or the zero offset reinterprets old samples. The UI does not recompute litres.
 
 An unknown object id is 404 `not_found`. A bad or missing window is 400 `bad_query`. An unbound object, or a decor, plant, or controller, is 200 with no points. A zone or pump with no samples has `on_seconds` 0.
 
@@ -57,7 +57,7 @@ A lost history row between the cache update and the insert is acceptable. A lost
 - `test_should_store_sample_on_change_and_at_5_minutes_not_sooner` covers a change, a duplicate one microsecond early, and a duplicate at exactly 5 minutes.
 - `test_bucket_samples_keeps_edges_until_cap_then_bucket_ends_only` keeps a change while it fits, returns bucket ends once it does not, returns a 24-hour read unchanged, and buckets a range one second longer.
 - `test_on_seconds_counts_time_the_channel_reported_on` counts an in-window `on` and an earlier `on` with no in-window points.
-- `test_retention_deletes_rows_older_than_two_years` checks schema version 5, one old row removed, and a batch of two then one.
+- `test_retention_deletes_rows_older_than_two_years` checks schema version 7, one old row removed, and a batch of two then one.
 - `test_history_read_returns_tank_litres_and_zone_on_time` ingests a zone, the starter tank (`connected 12000` is 500 L and fill 0.5), and a pump, and reads them back.
 
 `web/src/reports/chart.test.ts` plots a fixture's litres and a zone's on/off values, and checks that the report sources do not shorten the series again. `web/src/yard/ObjectPage.test.tsx` expects the range buttons after History is opened on a zone page. A controller page has no range buttons. Its history is the prefix MQTT log, opened from the document mark. A strip of 1 2 3 4 narrows that read to one bay. Side marks in the header hide inbound or outbound lines.

@@ -3,6 +3,8 @@
 Version 1 is created by the repository. Version 2 adds the yard tables.
 Version 3 adds the site, schedules, and schedule runtime. Version 4 adds
 the history series and samples. Version 5 adds ``schedule.colour``.
+Version 6 adds the controller name and the MQTT log. Version 7 adds
+``desired_sensor``.
 """
 
 from __future__ import annotations
@@ -181,4 +183,28 @@ def migrate_to_6(connection: sqlite3.Connection) -> None:
     connection.execute("UPDATE controller SET name = prefix WHERE name = ''")
     connection.executescript(_MQTT_LOG)
     connection.execute("UPDATE schema_version SET version = 6")
+    connection.commit()
+
+
+_DESIRED_SENSOR = """
+CREATE TABLE IF NOT EXISTS desired_sensor (
+    prefix TEXT NOT NULL REFERENCES controller(prefix) ON DELETE CASCADE,
+    slot INTEGER NOT NULL,
+    channel INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (prefix, slot, channel)
+);
+"""
+
+
+def migrate_to_7(connection: sqlite3.Connection) -> None:
+    """Add the sensor override table.
+
+    Args:
+        connection: Open dashboard database on version 6. A row means
+            that input is held off. A missing row means default on.
+            History samples are not touched.
+    """
+    connection.executescript(_DESIRED_SENSOR)
+    connection.execute("UPDATE schema_version SET version = 7")
     connection.commit()

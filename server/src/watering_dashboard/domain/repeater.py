@@ -15,9 +15,13 @@ from datetime import datetime, timedelta
 
 from watering_dashboard.domain.codec import (
     format_pump_command,
+    format_sensor_command,
+    format_sensor_read,
     format_solenoid_mask,
     parse_device_topic,
     parse_pump_payload,
+    parse_sensor_inventory,
+    parse_sensor_payload,
     parse_slot_line,
     parse_solenoid_inventory,
     parse_solenoid_payload,
@@ -72,6 +76,7 @@ class _SlotPoll:
     kind: str | None = None
     online_solenoid: bool = False
     online_pump: bool = False
+    online_sensor: bool = False
     open_cycle: _Cycle | None = None
     assembled: frozenset[int] | None = None
     confirmed: int | None = None
@@ -79,6 +84,9 @@ class _SlotPoll:
     connected: frozenset[int] | None = None
     payloads: dict[int, str] = field(default_factory=dict)
     pump_payload: str | None = None
+    sensor_count: int | None = None
+    sensor_connected: frozenset[int] | None = None
+    sensor_payloads: dict[int, str] = field(default_factory=dict)
 
 
 def periodic_due(last_periodic: datetime | None, now: datetime) -> bool:
@@ -211,6 +219,7 @@ class Discovery:
             poll.connected = None
         poll.online_solenoid = online_solenoid
         poll.online_pump = state == "online" and kind == "Pump"
+        _set_online_sensor(poll, state == "online" and kind == "Sensor")
 
     def restore_payload(
         self,
@@ -225,8 +234,8 @@ class Discovery:
         Args:
             prefix: Controller topic prefix.
             slot: Motherboard slot.
-            kind: ``solenoid`` or ``pump``. Sensor rows are ignored.
-            channel: Solenoid index. None for a pump.
+            kind: ``solenoid``, ``pump``, or ``sensor``.
+            channel: Solenoid or sensor index. None for a pump.
             payload: Canonical payload text.
         """
         poll = self._slot(prefix, slot)
@@ -234,6 +243,10 @@ class Discovery:
             poll.pump_payload = payload
         elif kind == "solenoid" and channel is not None:
             poll.payloads[channel] = payload
+        elif kind == "sensor" and channel is not None and poll.online_sensor:
+            sample = parse_sensor_payload(payload)
+            if sample is not None:
+                poll.sensor_payloads[channel] = sample.status
 
     def drop_prefix(self, prefix: str) -> None:
         """Forget one controller's discovery.
@@ -321,6 +334,15 @@ class Discovery:
                 return
             self._note_delivery((prefix, device.slot, "pump", None), retained)
             slot.pump_payload = text
+            return
+        if device.kind == "sensor" and device.channel is not None:
+            sample = parse_sensor_payload(payload)
+            if sample is None or not slot.online_sensor:
+                return
+            slot.sensor_payloads[device.channel] = sample.status
+            return
+        if device.kind == "sensor_inventory":
+            self._note_sensor_inventory(slot, payload)
             return
         if device.kind == "inventory":
             self._note_inventory(slot, payload)
@@ -442,6 +464,52 @@ class Discovery:
         ]
         return sorted(found)
 
+    def online_sensors(self) -> list[tuple[str, int]]:
+        """List slots whose latest line is Online Sensor.
+
+        Returns:
+            ``(prefix, slot)`` pairs in prefix then slot order.
+        """
+        found = [key for key, poll in self._slots.items() if poll.online_sensor]
+        return sorted(found)
+
+    def sensor_count(self, prefix: str, slot: int) -> int | None:
+        """Return the input count from ``P/slot/N/sensors``, or None.
+
+        Args:
+            prefix: Controller prefix.
+            slot: Motherboard slot.
+
+        Returns:
+            The count, including 0, while the slot is an online sensor
+            and a list has been accepted. None when the list has not
+            arrived, was ``unavailable``, or the slot is not an online
+            sensor. The count is not kept across a restart.
+        """
+        poll = self._slots.get((prefix, slot))
+        if poll is None or not poll.online_sensor:
+            return None
+        return poll.sensor_count
+
+    def sensor_status(self, prefix: str, slot: int, channel: int) -> str | None:
+        """Return the latest sensor status word.
+
+        Args:
+            prefix: Controller prefix.
+            slot: Motherboard slot.
+            channel: Sensor index.
+
+        Returns:
+            ``connected``, ``disconnected``, ``off``, ``fault``,
+            ``unavailable``, or None when that input has not reported
+            during this visit. A connected sample is stored as the word
+            ``connected`` without its raw value.
+        """
+        poll = self._slots.get((prefix, slot))
+        if poll is None or not poll.online_sensor:
+            return None
+        return poll.sensor_payloads.get(channel)
+
     def online_pumps(self) -> list[tuple[str, int]]:
         """List slots whose latest line is Online Pump.
 
@@ -504,6 +572,7 @@ class Discovery:
             poll.connected = None
         poll.online_solenoid = online_solenoid
         poll.online_pump = online_pump
+        _set_online_sensor(poll, parsed.state == "online" and parsed.kind == "Sensor")
 
     def _note_solenoid(
         self,
@@ -569,6 +638,27 @@ class Discovery:
             return
         poll.inventory_count = parsed.count
         poll.connected = parsed.connected
+
+    def _note_sensor_inventory(self, poll: _SlotPoll, payload: str) -> None:
+        """Store a sensor input count while the slot is an online sensor.
+
+        Args:
+            poll: Poll memory for the slot.
+            payload: Raw inventory text, or ``unavailable``. The later
+                numbers are inputs already on. They are stored and are
+                not the list the dashboard turns on.
+        """
+        if not poll.online_sensor:
+            return
+        if payload.strip() == "unavailable":
+            poll.sensor_count = None
+            poll.sensor_connected = None
+            return
+        parsed = parse_sensor_inventory(payload)
+        if parsed is None:
+            return
+        poll.sensor_count = parsed.count
+        poll.sensor_connected = parsed.connected
 
     def _present(self, poll: _SlotPoll) -> set[int]:
         """Return channels whose latest payload still occupies an output.
@@ -670,6 +760,115 @@ def pump_heartbeats_due(
     return outbounds
 
 
+def sensor_commands_due(
+    discovery: Discovery,
+    overrides: set[tuple[str, int, int]],
+) -> list[Outbound]:
+    """Build sensor on/off publishes that the latest report still needs.
+
+    Args:
+        discovery: Online sensor slots, input counts, and status words.
+        overrides: ``(prefix, slot, channel)`` inputs held off. A missing
+            row means the input should be on.
+
+    Returns:
+        One QoS-1 retain-false ``P/sensor`` publish per input that
+        disagrees. Desired on publishes ``on`` when the report is missing
+        or ``off``. Desired off publishes ``off`` when the report is
+        missing, ``connected``, or ``disconnected``. ``fault`` and
+        ``unavailable`` publish nothing. ``disconnected`` satisfies
+        desired on, so an empty jack stays powered. A count of 0 or an
+        unknown count publishes nothing.
+    """
+    outbounds: list[Outbound] = []
+    for prefix, slot in discovery.online_sensors():
+        count = discovery.sensor_count(prefix, slot)
+        if count is None or count < 1:
+            continue
+        for channel in range(1, count + 1):
+            report = discovery.sensor_status(prefix, slot, channel)
+            if (prefix, slot, channel) in overrides:
+                if report is None or report in ("connected", "disconnected"):
+                    outbounds.append(sensor_command(prefix, slot, channel, "off"))
+                continue
+            if report is None or report == "off":
+                outbounds.append(sensor_command(prefix, slot, channel, "on"))
+    return outbounds
+
+
+def sensor_queries_due(
+    discovery: Discovery,
+    asked: dict[tuple[str, int], datetime],
+    now: datetime,
+) -> list[Outbound]:
+    """Ask online sensor slots for their input count.
+
+    Args:
+        discovery: Slot lines and sensor inventory replies.
+        asked: When this process last asked each slot. Updated for every
+            query this call returns. Entries for slots that are no longer
+            waiting are removed, so a module that returns is asked at once.
+            This dict is not the solenoid inventory clock.
+        now: Comparison instant.
+
+    Returns:
+        One QoS-1 retain-false publish on ``prefix/sensor/connected``
+        per slot that is Online Sensor, has no input count, and was last
+        asked at least 180 seconds ago or never. The payload is the slot
+        number. A count of 0 is an answer and is not asked again.
+    """
+    online = set(discovery.online_sensors())
+    for key in list(asked):
+        if key not in online or discovery.sensor_count(*key) is not None:
+            del asked[key]
+    outbounds: list[Outbound] = []
+    for prefix, slot in discovery.online_sensors():
+        if discovery.sensor_count(prefix, slot) is not None:
+            continue
+        last = asked.get((prefix, slot))
+        if last is not None and now - last < _INVENTORY_INTERVAL:
+            continue
+        asked[(prefix, slot)] = now
+        outbounds.append(Outbound(topic=f"{prefix}/sensor/connected", payload=str(slot)))
+    return outbounds
+
+
+def sensor_command(prefix: str, slot: int, channel: int, verb: str) -> Outbound:
+    """Build one sensor on, off, or reset publish.
+
+    Args:
+        prefix: Controller topic prefix.
+        slot: Motherboard slot, 1..4.
+        channel: Sensor index, 1..16.
+        verb: ``on``, ``off``, or ``reset``.
+
+    Returns:
+        A QoS-1 retain-false publish on ``prefix/sensor``.
+    """
+    return Outbound(
+        topic=f"{prefix}/sensor",
+        payload=format_sensor_command(slot, channel, verb),
+    )
+
+
+def sensor_read(prefix: str, slot: int, channel: int) -> Outbound:
+    """Build one immediate sensor read.
+
+    Args:
+        prefix: Controller topic prefix.
+        slot: Motherboard slot, 1..4.
+        channel: Sensor index, 1..16.
+
+    Returns:
+        A QoS-1 retain-false publish on ``prefix/sensor/read``. The
+        dashboard does not track the firmware queue of four.
+    """
+    return Outbound(
+        topic=f"{prefix}/sensor/read",
+        payload=format_sensor_read(slot, channel),
+    )
+
+
 def inventory_queries_due(
     discovery: Discovery,
     asked: dict[tuple[str, int], datetime],
@@ -734,6 +933,25 @@ def cutoff_unprotected(
         for prefix, slot in discovery.online_solenoids()
         if (prefix, slot) not in sent
     ]
+
+
+def _set_online_sensor(poll: _SlotPoll, online: bool) -> None:
+    """Remember whether the slot is an online sensor module.
+
+    Args:
+        poll: Poll memory for the slot.
+        online: True when the latest line is Online Sensor.
+
+    Leaving that state drops the input count and the cached sensor
+    words, so the next visit commands on as soon as the count returns.
+    Becoming online does not drop words restored for a slot that was
+    already a sensor.
+    """
+    if poll.online_sensor and not online:
+        poll.sensor_count = None
+        poll.sensor_connected = None
+        poll.sensor_payloads.clear()
+    poll.online_sensor = online
 
 
 def _ends_cycle(cycle: _Cycle, channel: int) -> bool:

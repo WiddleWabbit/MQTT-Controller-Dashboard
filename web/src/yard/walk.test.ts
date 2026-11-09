@@ -107,6 +107,42 @@ describe("applyObjectDetails", () => {
     });
   });
 
+  it("stores a zero offset, clears blank or zero, and keeps it on a rename", () => {
+    const offset = applyObjectDetails(tank, {
+      name: "Main",
+      capacity: "1000",
+      rawEmpty: "",
+      rawFull: "",
+      zero: "500",
+    });
+    expect(offset).toEqual({
+      object: { ...tank, capacity_litres: 1000, raw_empty: null, raw_full: null, zero_litres: 500 },
+    });
+    const negative = applyObjectDetails(tank, {
+      name: "Main",
+      capacity: "",
+      rawEmpty: "",
+      rawFull: "",
+      zero: "-12.5",
+    });
+    expect(negative).toEqual({
+      object: { ...tank, capacity_litres: null, raw_empty: null, raw_full: null, zero_litres: -12.5 },
+    });
+    const held = { ...tank, zero_litres: 200 };
+    expect(applyObjectDetails(held, { name: "House", capacity: "", rawEmpty: "", rawFull: "" })).toEqual({
+      object: { ...held, name: "House", capacity_litres: null, raw_empty: null, raw_full: null },
+    });
+    expect(applyObjectDetails(held, { name: "Main", capacity: "", rawEmpty: "", rawFull: "", zero: "" })).toEqual({
+      object: { ...tank, capacity_litres: null, raw_empty: null, raw_full: null },
+    });
+    expect(applyObjectDetails(held, { name: "Main", capacity: "", rawEmpty: "", rawFull: "", zero: "0" })).toEqual({
+      object: { ...tank, capacity_litres: null, raw_empty: null, raw_full: null },
+    });
+    expect(applyObjectDetails(tank, { name: "Main", capacity: "", rawEmpty: "", rawFull: "", zero: "nope" })).toEqual({
+      error: "Zero must be a number, or blank.",
+    });
+  });
+
   it("renames a zone and does not add calibration", () => {
     const zone = block("zone-garden", "Garden");
     expect(applyObjectDetails(zone, { name: "Front", capacity: "5", rawEmpty: "1", rawFull: "2" })).toEqual({

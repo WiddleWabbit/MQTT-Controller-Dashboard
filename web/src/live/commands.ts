@@ -6,6 +6,15 @@ export type ZoneState = "on" | "off" | "schedule";
 /** Pump command states the status page sends. */
 export type PumpState = "on" | "off" | "reset" | "schedule";
 
+/** Sensor command states the tank page sends. `read` is the read route. */
+export type SensorState = "on" | "off" | "reset" | "read";
+
+/** Words the tank page shows for a sensor report. */
+export interface SensorStatusWord {
+  word: "On" | "Off" | "Fault" | "Disconnected" | "Unavailable";
+  tone: "on" | "fault" | "plain";
+}
+
 /**
  * Build the JSON body for a zone command.
  *
@@ -26,6 +35,95 @@ export function zoneCommandBody(state: ZoneState): { state: ZoneState } {
  */
 export function pumpCommandBody(state: PumpState): { state: PumpState } {
   return { state };
+}
+
+/**
+ * Build the JSON body for a sensor command or a one-shot read.
+ *
+ * The read route ignores the body. The page still sends `state` so every
+ * command uses the same shape.
+ *
+ * @param state - `on`, `off`, `reset`, or `read`.
+ * @returns The request body.
+ */
+export function sensorCommandBody(state: SensorState): { state: SensorState } {
+  return { state };
+}
+
+/**
+ * Build the JSON body for zeroing a tank.
+ *
+ * The route ignores the body and stores the current unclamped litres.
+ *
+ * @returns `{state: "zero"}`.
+ */
+export function tankZeroBody(): { state: "zero" } {
+  return { state: "zero" };
+}
+
+/**
+ * Map a sensor report to the tank page's status word.
+ *
+ * `connected` with a raw count is On. `disconnected` stays its own word.
+ * Anything else has no chip.
+ *
+ * @param payload - Latest sensor payload.
+ * @returns The word and its tone, or null.
+ */
+export function sensorStatusWord(payload: string): SensorStatusWord | null {
+  const head = payload.trim().split(" ")[0] ?? "";
+  if (head === "connected") {
+    return { word: "On", tone: "on" };
+  }
+  if (head === "off") {
+    return { word: "Off", tone: "plain" };
+  }
+  if (head === "fault") {
+    return { word: "Fault", tone: "fault" };
+  }
+  if (head === "disconnected") {
+    return { word: "Disconnected", tone: "plain" };
+  }
+  if (head === "unavailable") {
+    return { word: "Unavailable", tone: "plain" };
+  }
+  return null;
+}
+
+/**
+ * Sentence for a command that was stored and not published.
+ *
+ * @param path - Request path.
+ * @returns The notice. A sensor path names the module. Any other path
+ *   names the solenoid output count.
+ */
+export function pendingNotice(path: string): string {
+  if (path.startsWith("/api/sensors/")) {
+    return "Stored. The sensor module is not online, so nothing was published.";
+  }
+  return "Stored. The output count is not confirmed, so nothing was published.";
+}
+
+/**
+ * Turn an error code into a short sentence.
+ *
+ * @param error - `error` field from the API.
+ * @returns Text for the notice line.
+ */
+export function commandNotice(error: string): string {
+  if (error === "pump_fault") {
+    return "The pump is faulted. Reset it before turning it on.";
+  }
+  if (error === "sensor_fault") {
+    return "The sensor is faulted. Reset it before turning it on.";
+  }
+  if (error === "not_fault") {
+    return "Reset is only available while it reports a fault.";
+  }
+  if (error === "no_level") {
+    return "Zero needs a calibrated reading.";
+  }
+  return "The command was not accepted.";
 }
 
 /**
@@ -57,8 +155,8 @@ export function pumpId(prefix: string, slot: number): string {
  * @param desired - Desired rows from the snapshot.
  * @param prefix - Controller topic prefix.
  * @param slot - Motherboard slot.
- * @param kind - `solenoid` or `pump`.
- * @param channel - Solenoid index, or null for a pump.
+ * @param kind - `solenoid`, `pump`, or `sensor`.
+ * @param channel - Solenoid or sensor index, or null for a pump.
  * @returns The matching row, or undefined.
  */
 export function desiredFor(
@@ -78,9 +176,9 @@ export function desiredFor(
 }
 
 /**
- * Whether Reset is offered for a pump payload.
+ * Whether Reset is offered for a pump or sensor payload.
  *
- * @param payload - Latest pump payload.
+ * @param payload - Latest pump or sensor payload.
  * @returns True only when the controller reports `fault`.
  */
 export function resetAvailable(payload: string): boolean {

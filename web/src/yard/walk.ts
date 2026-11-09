@@ -17,6 +17,11 @@ export interface DetailFields {
   rawFull: string;
   /** Tanks a pump draws from. Omitted on a rename that does not edit them. */
   sourceTankIds?: readonly string[];
+  /**
+   * Zero offset in litres. Omitted keeps the tank's current offset.
+   * Blank or 0 clears it.
+   */
+  zero?: string;
 }
 
 /**
@@ -95,7 +100,9 @@ export function flightProgress(elapsedMs: number): number {
  * calibration fields. A pump stores `sourceTankIds` when that list is
  * passed, and omits the field when the list is empty. The name is
  * trimmed and must be 1 to 80 characters. Capacity must be a positive
- * finite number. Raw points must be integers.
+ * finite number. Raw points must be integers. A zero field that is
+ * omitted keeps the current offset. Blank or 0 removes it. Any other
+ * finite number, including a negative one, is stored.
  *
  * @param object - Block being edited.
  * @param fields - Current form text.
@@ -135,15 +142,25 @@ export function applyObjectDetails(
   if (typeof rawFull === "string") {
     return { error: rawFull };
   }
-  return {
-    object: {
-      ...object,
-      name,
-      capacity_litres: capacity,
-      raw_empty: rawEmpty,
-      raw_full: rawFull,
-    },
+  const next: SceneObject = {
+    ...object,
+    name,
+    capacity_litres: capacity,
+    raw_empty: rawEmpty,
+    raw_full: rawFull,
   };
+  if (fields.zero !== undefined) {
+    const zero = readZero(fields.zero);
+    if (typeof zero === "string") {
+      return { error: zero };
+    }
+    if (zero === null) {
+      delete next.zero_litres;
+    } else {
+      next.zero_litres = zero;
+    }
+  }
+  return { object: next };
 }
 
 function readCapacity(value: string): number | null | string {
@@ -169,6 +186,21 @@ function readRaw(value: string): number | null | string {
   const parsed = Number(text);
   if (!Number.isSafeInteger(parsed)) {
     return "A raw point must be a whole number, or blank.";
+  }
+  return parsed;
+}
+
+function readZero(value: string): number | null | string {
+  const text = value.trim();
+  if (text === "") {
+    return null;
+  }
+  const parsed = Number(text);
+  if (!Number.isFinite(parsed)) {
+    return "Zero must be a number, or blank.";
+  }
+  if (parsed === 0) {
+    return null;
   }
   return parsed;
 }

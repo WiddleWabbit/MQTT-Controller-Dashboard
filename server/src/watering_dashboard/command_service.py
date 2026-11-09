@@ -1,6 +1,7 @@
-"""Apply a zone or pump command to desired state and build publishes.
+"""Apply a zone, pump, or sensor command and build publishes.
 
-The caller persists the desired rows before handing the outbounds to MQTT.
+The caller persists a solenoid, pump, or sensor override before handing
+the outbounds to MQTT. A sensor read or reset does not change the override.
 """
 
 from __future__ import annotations
@@ -14,6 +15,8 @@ from watering_dashboard.domain.repeater import (
     Outbound,
     pump_heartbeats_due,
     reset_sequence,
+    sensor_command,
+    sensor_read,
     solenoid_masks_due,
 )
 
@@ -128,3 +131,75 @@ def command_pump(
         if item.topic == f"{prefix}/pump" and item.payload.startswith(f"{slot} ")
     )
     return CommandOutcome(204, None, mine)
+
+
+def command_sensor(
+    desired: DesiredState,
+    discovery: Discovery,
+    prefix: str,
+    slot: int,
+    channel: int,
+    state: str,
+    now: datetime,
+) -> CommandOutcome:
+    """Turn a sensor input on or off, or reset a fault.
+
+    Args:
+        desired: Sensor overrides. A row means held off. On removes it.
+            Reset does not change it. On during a fault changes nothing.
+        discovery: Online sensor slots, the input count, and status words.
+        prefix: Controller topic prefix.
+        slot: Motherboard slot.
+        channel: Sensor index, 1..16.
+        state: ``on``, ``off``, or ``reset``.
+        now: Command time.
+
+    Returns:
+        400 ``bad_state`` or ``bad_channel`` when the input is above a
+        known count. 409 ``sensor_fault`` for On while faulted. 409
+        ``not_fault`` for Reset otherwise. 202 when the slot is not an
+        online sensor, after an on or off has been stored. 204 and one
+        ``N M on|off|reset`` publish otherwise. Off during a fault still
+        stores the override and publishes ``off``. Reset publishes
+        ``reset`` alone.
+    """
+    if state not in ("on", "off", "reset"):
+        return CommandOutcome(400, {"error": "bad_state"}, ())
+    count = discovery.sensor_count(prefix, slot)
+    if count is not None and channel > count:
+        return CommandOutcome(400, {"error": "bad_channel"}, ())
+    reported = discovery.sensor_status(prefix, slot, channel)
+    online = (prefix, slot) in set(discovery.online_sensors())
+    if state == "reset":
+        if reported != "fault":
+            return CommandOutcome(409, {"error": "not_fault"}, ())
+        if not online:
+            return CommandOutcome(202, {"pending_hardware": True}, ())
+        return CommandOutcome(204, None, (sensor_command(prefix, slot, channel, "reset"),))
+    if state == "on" and reported == "fault":
+        return CommandOutcome(409, {"error": "sensor_fault"}, ())
+    if state == "off":
+        desired.override_sensor_off(prefix, slot, channel, now)
+        verb = "off"
+    else:
+        desired.clear_sensor_override(prefix, slot, channel)
+        verb = "on"
+    if not online:
+        return CommandOutcome(202, {"pending_hardware": True}, ())
+    return CommandOutcome(204, None, (sensor_command(prefix, slot, channel, verb),))
+
+
+def command_sensor_read(prefix: str, slot: int, channel: int) -> CommandOutcome:
+    """Request one sensor sample.
+
+    Args:
+        prefix: Controller topic prefix.
+        slot: Motherboard slot.
+        channel: Sensor index, 1..16.
+
+    Returns:
+        204 and one ``P/sensor/read`` publish. The override is not
+        changed. The slot does not have to be online. The firmware
+        queues the read.
+    """
+    return CommandOutcome(204, None, (sensor_read(prefix, slot, channel),))

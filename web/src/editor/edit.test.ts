@@ -17,7 +17,9 @@ import {
   rotateQuarter,
   rotateQuarterBack,
   setExtendsYard,
+  setGrowth,
   setPotGrid,
+  setUprights,
   setRoofRise,
 } from "./edit";
 import type { HardwareChoice } from "./edit";
@@ -132,6 +134,7 @@ describe("changeObjectType", () => {
         capacity_litres: 1000,
         raw_empty: 4000,
         raw_full: 20000,
+        zero_litres: 40,
       },
       "decor",
     );
@@ -143,6 +146,7 @@ describe("changeObjectType", () => {
     expect(tank).not.toHaveProperty("capacity_litres");
     expect(tank).not.toHaveProperty("raw_empty");
     expect(tank).not.toHaveProperty("raw_full");
+    expect(tank).not.toHaveProperty("zero_litres");
     expect(changeObjectType(zone, "zone")).toBe(zone);
   });
 
@@ -189,6 +193,31 @@ describe("changeObjectType", () => {
     expect(pots).not.toHaveProperty("shape");
     expect(pots).not.toHaveProperty("pots_across");
     expect(pots).not.toHaveProperty("pot_rows");
+  });
+
+  it("keeps a tree on a plant or a zone and drops it on any other type", () => {
+    const tree: SceneObject = { ...zone, shape: "tree", growth: "mid" };
+    const plant = changeObjectType(tree, "plant");
+    expect(plant.type).toBe("plant");
+    expect(plant.shape).toBe("tree");
+    expect(plant.growth).toBe("mid");
+    const back = changeObjectType(plant, "zone");
+    expect(back.shape).toBe("tree");
+    expect(back.growth).toBe("mid");
+    const tank = changeObjectType(tree, "tank");
+    expect(tank.type).toBe("tank");
+    expect(tank).not.toHaveProperty("shape");
+    expect(tank).not.toHaveProperty("growth");
+    const decor = changeObjectType(plant, "decor");
+    expect(decor).not.toHaveProperty("shape");
+    expect(decor).not.toHaveProperty("growth");
+    const vine: SceneObject = { ...zone, shape: "trellis", growth: "mid", uprights: 11 };
+    const keptVine = changeObjectType(vine, "plant");
+    expect(keptVine.uprights).toBe(11);
+    expect(changeObjectType(keptVine, "zone").uprights).toBe(11);
+    const dropped = changeObjectType(vine, "tank");
+    expect(dropped).not.toHaveProperty("uprights");
+    expect(dropped).not.toHaveProperty("growth");
   });
 
   it("gives a building a shed roof and drops the roof when the type changes", () => {
@@ -381,6 +410,40 @@ describe("chooseShape", () => {
     expect(setPotGrid(kept, 20, 13)).toEqual({ ...kept, pots_across: 16, pot_rows: 12 });
     expect(setPotGrid(kept, Number.NaN, 2)).toBe(kept);
     expect(setPotGrid(zone, 6, 2)).toBe(zone);
+  });
+
+  it("stores full growth on a trellis and drops the stage with the shape", () => {
+    const grooved: SceneObject = {
+      ...zone,
+      profile: { kind: "grooves", form: "trapezoid", depth: 0.06, width: 0.12, spacing: 0.4 },
+    };
+    const chosen = chooseShape(grooved, "trellis");
+    expect(chosen.shape).toBe("trellis");
+    expect(chosen.growth).toBe("full");
+    expect(chosen.uprights).toBe(8);
+    expect(chosen).not.toHaveProperty("profile");
+    expect(chosen).not.toHaveProperty("pots_across");
+    const kept = chooseShape({ ...chosen, growth: "small", uprights: 11 }, "tree");
+    expect(kept.shape).toBe("tree");
+    expect(kept.growth).toBe("small");
+    expect(kept).not.toHaveProperty("uprights");
+    expect(setGrowth(kept, "mid").growth).toBe("mid");
+    const again = chooseShape(kept, "trellis");
+    expect(again.uprights).toBe(8);
+    expect(setUprights(again, 8.6).uprights).toBe(9);
+    expect(setUprights(again, 20).uprights).toBe(16);
+    expect(setUprights(again, 0).uprights).toBe(2);
+    expect(setUprights(again, Number.NaN)).toBe(again);
+    expect(setUprights(kept, 6)).toBe(kept);
+    expect(setGrowth(zone, "small")).toBe(zone);
+    const cleared = chooseShape(kept, "box");
+    expect(cleared.shape).toBe("box");
+    expect(cleared).not.toHaveProperty("growth");
+    const fromPots = chooseShape({ ...zone, shape: "thin-pots", pots_across: 8, pot_rows: 5 }, "shrub");
+    expect(fromPots.shape).toBe("shrub");
+    expect(fromPots.growth).toBe("full");
+    expect(fromPots).not.toHaveProperty("pots_across");
+    expect(fromPots).not.toHaveProperty("pot_rows");
   });
 });
 

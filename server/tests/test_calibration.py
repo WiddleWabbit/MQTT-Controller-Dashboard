@@ -1,6 +1,6 @@
 """Tank litres follow the two raw points, including an inverted span."""
 
-from watering_dashboard.domain.calibration import tank_level
+from watering_dashboard.domain.calibration import tank_level, zero_offset
 
 
 def test_calibration_linear() -> None:
@@ -23,7 +23,7 @@ def test_calibration_inverted_span() -> None:
 
 def test_calibration_disconnected_and_unavailable_have_no_level() -> None:
     """Those statuses have no litres and an empty fill."""
-    for status in ("disconnected", "unavailable"):
+    for status in ("disconnected", "unavailable", "off", "fault"):
         level = tank_level(None, status, 1000, 0, 1000)
         assert level.litres is None
         assert level.fill_fraction == 0
@@ -44,3 +44,17 @@ def test_calibration_uncalibrated_shows_raw_and_empty_fill() -> None:
     assert no_raw.litres is None
     assert no_raw.raw is None
     assert no_raw.fill_fraction == 0
+
+
+def test_zero_offset_subtracts_before_the_clamp() -> None:
+    """500 L of offset turns an 800 L reading into 300 L. Above capacity still zeroes."""
+    shown = tank_level(800, "connected", 1000, 0, 1000, 500)
+    assert shown.litres == 300
+    assert shown.fill_fraction == 0.3
+    assert tank_level(800, "connected", 1000, 0, 1000).litres == 800
+    assert zero_offset(1500, "connected", 1000, 0, 1000) == 1500
+    zeroed = tank_level(1500, "connected", 1000, 0, 1000, 1500)
+    assert zeroed.litres == 0
+    assert tank_level(1500, "connected", 1000, 0, 1000).litres == 1000
+    assert zero_offset(None, "off", 1000, 0, 1000) is None
+    assert zero_offset(None, "fault", 1000, 0, 1000) is None

@@ -36,6 +36,8 @@ from watering_dashboard.domain.repeater import (
     inventory_queries_due,
     periodic_due,
     pump_heartbeats_due,
+    sensor_commands_due,
+    sensor_queries_due,
     solenoid_masks_due,
 )
 from watering_dashboard.domain.subscriptions import matching_prefix
@@ -157,8 +159,8 @@ class _PublisherGate:
             parsed = outbound_command(topic, payload)
             if parsed is None:
                 continue
-            prefix, slot, kind = parsed
-            object_id = object_for_message(bindings, prefix, slot, kind, None)
+            prefix, slot, kind, channel = parsed
+            object_id = object_for_message(bindings, prefix, slot, kind, channel)
             repository.append_mqtt_log(prefix, slot, "out", topic, payload, object_id, when)
 
     def subscribe_prefix(self, prefix: str) -> None:
@@ -233,6 +235,7 @@ def create_app(
     recorder = RecordingPublisher()
     cadence = _Cadence()
     inventory_asked: dict[tuple[str, int], datetime] = {}
+    sensor_asked: dict[tuple[str, int], datetime] = {}
     password_hasher = hasher if hasher is not None else ArgonHasher()
     delay = login_delay if login_delay is not None else asyncio.sleep
     loop_box: dict[str, asyncio.AbstractEventLoop] = {}
@@ -314,8 +317,11 @@ def create_app(
     app = build_api(cache, now, connection.get, hub, document)
 
     def publish_inventory() -> None:
-        """Ask slots that have not reported an output list."""
-        due = inventory_queries_due(discovery, inventory_asked, now())
+        """Ask slots that have not reported an output list or a sensor count."""
+        due = [
+            *inventory_queries_due(discovery, inventory_asked, now()),
+            *sensor_queries_due(discovery, sensor_asked, now()),
+        ]
         if due:
             publisher.submit(due)
 
@@ -339,9 +345,39 @@ def create_app(
                 desired.suppress_auto_on(),
                 pump_kind_conflicts(items, discovery),
             ),
+            *sensor_commands_due(discovery, desired.sensor_overrides()),
         ]
         if outbounds:
             publisher.submit(outbounds)
+
+    def _follow_sensor(topic: str) -> None:
+        """Publish a sensor query or command the moment a report disagrees.
+
+        Args:
+            topic: The status topic just applied. Solenoid and pump lines
+                do not publish sensor commands.
+        """
+        prefix = matching_prefix(cache.prefixes(), topic)
+        if prefix is None:
+            return
+        device = parse_device_topic(prefix, topic)
+        if device is None:
+            return
+        if device.kind == "slot":
+            if discovery.module_kind(prefix, device.slot) != "Sensor":
+                return
+            due = sensor_queries_due(discovery, sensor_asked, now())
+            if due:
+                publisher.submit(due)
+            return
+        if device.kind not in ("sensor", "sensor_inventory"):
+            return
+        due = [
+            *sensor_queries_due(discovery, sensor_asked, now()),
+            *sensor_commands_due(discovery, desired.sensor_overrides()),
+        ]
+        if due:
+            publisher.submit(due)
 
     def _binding_items() -> list:
         """Return the binding rows kept in memory.
@@ -546,6 +582,7 @@ def create_app(
                 )
             if released:
                 refresh_yard()
+            _follow_sensor(topic)
             if changed:
                 advance(when)
                 hub.notify()
@@ -763,6 +800,8 @@ def _load_store(
             row.suppress_auto_on,
             row.updated_at,
         )
+    for row in repository.load_sensors():
+        desired.restore_sensor(row.prefix, row.slot, row.channel, row.updated_at)
     _reconcile_online_modules(repository, live, desired)
     _reconcile_empty_slots(repository, live, desired)
 

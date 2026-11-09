@@ -4,7 +4,7 @@ Daily water change and the schedule runs that can be seen in stored samples. The
 
 ## Purpose
 
-Show how much water the tanks gained and used over a chosen window, how much they held at the end, and what each schedule run did. Litres are computed when the report is read, from the tank's current calibration. Samples start when this process is running. Nothing is backfilled. There is no stored list of finished runs. A run is inferred from the schedule clock and the pump and tank samples.
+Show how much water the tanks gained and used over a chosen window, how much they held at the end, and what each schedule run did. Litres are computed when the report is read, from the tank's current calibration, after subtracting `zero_litres`. Samples start when this process is running. Nothing is backfilled. There is no stored list of finished runs. A run is inferred from the schedule clock and the pump and tank samples.
 
 ## Classes
 
@@ -16,7 +16,7 @@ The route in `report_routes.py` loads the sample before the window and the sampl
 
 ## States
 
-A day with no sample keeps the last numeric level. A day before the first numeric level has no end level. A reading with no litres (disconnected, unavailable, or uncalibrated) adds no gain and no use, and it clears the carried level until the next number. Current is the end level of the ticked tanks. It is unknown when any ticked tank's end level is unknown.
+A day with no sample keeps the last numeric level. A day before the first numeric level has no end level. A reading with no litres (disconnected, unavailable, off, fault, or uncalibrated) adds no gain and no use, and it clears the carried level until the next number. Current is the end level of the ticked tanks. It is unknown when any ticked tank's end level is unknown.
 
 A finished run is an enabled occurrence whose start is inside the window and whose pump was on for at least one second, or whose measured tanks fell. A planned slot that never ran is left out. A run that started before the window is in the tank totals. It is not a finished run and it is not called manual.
 

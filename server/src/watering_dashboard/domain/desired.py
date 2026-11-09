@@ -74,6 +74,7 @@ class DesiredState:
         """Start with no stored bits."""
         self._solenoids: dict[tuple[str, int, int], _SolenoidRow] = {}
         self._pumps: dict[tuple[str, int], _PumpRow] = {}
+        self._sensors: dict[tuple[str, int, int], datetime] = {}
 
     def set_solenoid_hold(
         self,
@@ -118,6 +119,66 @@ class DesiredState:
             updated_at=at,
         )
 
+    def override_sensor_off(self, prefix: str, slot: int, channel: int, at: datetime) -> None:
+        """Hold one sensor input off until the operator turns it on.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            channel: Sensor index, 1..16.
+            at: When the operator commanded off.
+        """
+        self._sensors[(prefix, slot, channel)] = at
+
+    def clear_sensor_override(self, prefix: str, slot: int, channel: int) -> None:
+        """Forget a manual off so the input returns to default on.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            channel: Sensor index.
+        """
+        self._sensors.pop((prefix, slot, channel), None)
+
+    def sensor_override_at(self, prefix: str, slot: int, channel: int) -> datetime | None:
+        """Return when a sensor override was stored.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            channel: Sensor index.
+
+        Returns:
+            The command time, or None when that input is not held off.
+        """
+        return self._sensors.get((prefix, slot, channel))
+
+    def sensor_overrides(self) -> set[tuple[str, int, int]]:
+        """Return inputs held off.
+
+        Returns:
+            ``(prefix, slot, channel)`` triples. A missing input is
+            default on and is not included.
+        """
+        return set(self._sensors)
+
+    def restore_sensor(
+        self,
+        prefix: str,
+        slot: int,
+        channel: int,
+        updated_at: datetime,
+    ) -> None:
+        """Load one overridden-off sensor from the database.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            channel: Sensor index.
+            updated_at: When the operator turned it off.
+        """
+        self._sensors[(prefix, slot, channel)] = updated_at
+
     def apply_reset(self, prefix: str, slot: int, at: datetime) -> None:
         """Latch a pump off after a fault reset.
 
@@ -148,6 +209,7 @@ class DesiredState:
             key: _PumpRow(row.on, row.manual_hold, row.suppress_auto_on, row.updated_at)
             for key, row in self._pumps.items()
         }
+        other._sensors = dict(self._sensors)
         return other
 
     def adopt(self, other: DesiredState) -> None:
@@ -159,6 +221,7 @@ class DesiredState:
         copied = other.copy()
         self._solenoids = copied._solenoids
         self._pumps = copied._pumps
+        self._sensors = copied._sensors
 
     def clear_solenoid(self, prefix: str, slot: int, channel: int) -> None:
         """Store one solenoid off with no manual hold.
@@ -259,6 +322,11 @@ class DesiredState:
             if key[0] != prefix or key[1] != slot
         }
         self._pumps.pop((prefix, slot), None)
+        self._sensors = {
+            key: when
+            for key, when in self._sensors.items()
+            if key[0] != prefix or key[1] != slot
+        }
 
     def forget_other_kinds(self, prefix: str, slot: int, keep: str) -> None:
         """Remove desired rows for module kinds this slot is not.
@@ -278,6 +346,12 @@ class DesiredState:
             }
         if keep != "pump":
             self._pumps.pop((prefix, slot), None)
+        if keep != "sensor":
+            self._sensors = {
+                key: when
+                for key, when in self._sensors.items()
+                if key[0] != prefix or key[1] != slot
+            }
 
     def drop_prefix(self, prefix: str) -> None:
         """Forget desired bits for one controller.
@@ -290,6 +364,9 @@ class DesiredState:
         }
         self._pumps = {
             key: row for key, row in self._pumps.items() if key[0] != prefix
+        }
+        self._sensors = {
+            key: when for key, when in self._sensors.items() if key[0] != prefix
         }
 
     def solenoid_bits(self) -> dict[tuple[str, int, int], bool]:
@@ -391,6 +468,17 @@ class DesiredState:
                     "channel": None,
                     "on": row.on,
                     "manual_hold": row.manual_hold,
+                }
+            )
+        for (prefix, slot, channel) in self._sensors:
+            rows.append(
+                {
+                    "prefix": prefix,
+                    "slot": slot,
+                    "kind": "sensor",
+                    "channel": channel,
+                    "on": False,
+                    "manual_hold": True,
                 }
             )
         rows.sort(key=lambda item: (item["prefix"], item["slot"], item["kind"], item["channel"] or 0))

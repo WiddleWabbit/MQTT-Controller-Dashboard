@@ -65,6 +65,10 @@ export function blocksFromLayout(layout: YardLayout): BoxDescriptor[] {
     ...(object.shape === "thin-pots"
       ? { potsAcross: object.pots_across ?? 4, potRows: object.pot_rows ?? 3 }
       : {}),
+    ...(object.shape === "trellis" || object.shape === "tree" || object.shape === "shrub"
+      ? { growth: object.growth ?? "full" }
+      : {}),
+    ...(object.shape === "trellis" ? { uprights: object.uprights ?? 8 } : {}),
     ...(object.roof === undefined ? {} : { roof: object.roof }),
     ...(object.extends_yard === true ? { extendsYard: true } : {}),
     ...(object.outline === undefined ? {} : { outline: object.outline }),

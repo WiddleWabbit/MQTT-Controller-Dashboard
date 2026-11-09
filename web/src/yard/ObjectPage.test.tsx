@@ -280,7 +280,10 @@ describe("ObjectPage", () => {
     expect(editing).toContain('aria-label="Full raw"');
     expect(editing).toContain(">Cancel<");
     expect(editing).toContain(">Save<");
+    expect(editing).toContain('aria-label="Zero offset"');
     expect(editing).not.toContain("tank-hero");
+    expect(editing).not.toContain('aria-label="On"');
+    expect(editing).not.toContain('aria-label="Read"');
     expect(editing).not.toContain("24 hours");
 
     const bare = markup({
@@ -293,6 +296,109 @@ describe("ObjectPage", () => {
     expect(bare).toContain("Not calibrated.");
     expect(bare).toContain("480");
     expect(bare).toContain("Not linked.");
+    expect(bare).not.toContain('aria-label="On"');
+    expect(bare).not.toContain('aria-label="Zero"');
+  });
+
+  it("offers sensor rings on a linked tank and Reset only while faulted", () => {
+    const tank: SceneObject = {
+      id: "tank-house",
+      type: "tank",
+      name: "House tank",
+      position: { x: 0, y: 0, z: 0 },
+      size: { x: 3, y: 2, z: 3 },
+      facing: 0,
+      colour: "blue",
+      capacity_litres: 1000,
+      zero_litres: 200,
+    };
+    const tankBinding = {
+      object_id: "tank-house",
+      prefix: "watering",
+      slot: 1,
+      channel: 2,
+      kind: "sensor" as const,
+    };
+    const sensor = {
+      prefix: "watering",
+      slot: 1,
+      kind: "sensor" as const,
+      channel: 2,
+      payload: "connected 12000",
+      received_at: 0,
+      stale: false,
+    };
+    const signedOut = markup({
+      type: "tank",
+      object: tank,
+      binding: tankBinding,
+      reported: [sensor],
+      levels: [],
+    });
+    expect(signedOut).toContain("On");
+    expect(signedOut).toContain("status-word is-on");
+    expect(signedOut).not.toContain('aria-label="On"');
+    expect(signedOut).not.toContain('aria-label="Off"');
+    expect(signedOut).not.toContain('aria-label="Read"');
+    expect(signedOut).not.toContain('aria-label="Reset"');
+    expect(signedOut).not.toContain('aria-label="Zero"');
+
+    const linked = markup({
+      type: "tank",
+      object: tank,
+      binding: tankBinding,
+      reported: [sensor],
+      desired: [{ prefix: "watering", slot: 1, kind: "sensor", channel: 2, on: false, manual_hold: true }],
+      authenticated: true,
+      onCommand: () => undefined,
+    });
+    expect(linked).toContain('aria-label="On"');
+    expect(linked).toContain('aria-label="Off"');
+    expect(linked).toContain('aria-label="Read"');
+    expect(linked).toContain('aria-label="Zero"');
+    expect(linked).toContain("M4.6 8h6.8");
+    expect(linked).toContain("M3.2 8.2h1.6l1.1-2.8");
+    expect(linked).not.toContain('aria-label="Reset"');
+    expect(linked).not.toContain("Return to schedule");
+    expect(linked).toContain('<span class="overridden">Overridden</span>');
+    expect(linked).not.toContain('<button type="button" class="overridden"');
+
+    const faulted = markup({
+      type: "tank",
+      object: tank,
+      binding: tankBinding,
+      reported: [{ ...sensor, payload: "fault" }],
+      authenticated: true,
+      onCommand: () => undefined,
+    });
+    expect(faulted).toContain('aria-label="Reset"');
+    expect(faulted).toContain("status-word is-fault");
+    expect(faulted).toContain("Fault");
+    expect(faulted).not.toContain("Overridden");
+
+    const openJack = markup({
+      type: "tank",
+      object: tank,
+      binding: tankBinding,
+      reported: [{ ...sensor, payload: "disconnected" }],
+      authenticated: true,
+      onCommand: () => undefined,
+    });
+    expect(openJack).toContain("Disconnected");
+    expect(openJack).not.toContain("is-on");
+    expect(openJack).not.toContain('aria-label="Reset"');
+
+    const unlinked = markup({
+      type: "tank",
+      object: tank,
+      binding: undefined,
+      reported: [sensor],
+      authenticated: true,
+      onCommand: () => undefined,
+    });
+    expect(unlinked).not.toContain('aria-label="On"');
+    expect(unlinked).not.toContain('aria-label="Read"');
+    expect(unlinked).not.toContain('aria-label="Zero"');
   });
 
   it("keeps a zone, pump, and controller on their readings until the name is edited", () => {

@@ -80,6 +80,52 @@ describe("blocksFromLayout", () => {
     expect(blocks[0]?.potsAcross).toBe(8);
     expect(blocks[0]?.potRows).toBe(5);
   });
+
+  it("copies plant growth and treats a missing stage as full", () => {
+    const blocks = blocksFromLayout({
+      revision: 1,
+      objects: [
+        {
+          id: "vine",
+          type: "zone",
+          name: "Vine",
+          position: { x: 0, y: 0, z: 0 },
+          size: { x: 2, y: 3, z: 1 },
+          facing: 0,
+          colour: "green",
+          shape: "trellis",
+          growth: "small",
+        },
+        {
+          id: "oak",
+          type: "plant",
+          name: "Oak",
+          position: { x: 4, y: 0, z: 0 },
+          size: { x: 2, y: 4, z: 2 },
+          facing: 0,
+          colour: "green",
+          shape: "tree",
+        },
+        {
+          id: "hedge",
+          type: "zone",
+          name: "Hedge",
+          position: { x: 8, y: 0, z: 0 },
+          size: { x: 4, y: 3, z: 1 },
+          facing: 0,
+          colour: "green",
+          shape: "trellis",
+          uprights: 11,
+        },
+      ],
+    });
+    expect(blocks[0]?.growth).toBe("small");
+    expect(blocks[0]?.uprights).toBe(8);
+    expect(blocks[1]?.growth).toBe("full");
+    expect(blocks[1]).not.toHaveProperty("uprights");
+    expect(blocks[2]?.uprights).toBe(11);
+    expect(blocks[0]).not.toHaveProperty("potsAcross");
+  });
 });
 
 describe("homePose", () => {

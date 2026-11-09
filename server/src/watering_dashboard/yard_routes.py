@@ -8,12 +8,15 @@ object a schedule still names is 409 ``schedule_ref`` and writes nothing.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
 from watering_dashboard.auth import Accounts
+from watering_dashboard.domain.calibration import zero_offset
+from watering_dashboard.domain.codec import parse_sensor_payload
 from watering_dashboard.domain.bindings import (
     BindingError,
     binding_document,
@@ -172,6 +175,66 @@ def install_yard_routes(
         notify()
         return Response(status_code=204)
 
+    @app.post("/api/tanks/{object_id}/zero")
+    async def zero_tank(object_id: str, request: Request) -> Response:
+        """Set this tank's zero so the current reading shows 0 L.
+
+        Args:
+            object_id: Tank id.
+            request: The body is ignored.
+
+        Returns:
+            204 when ``zero_litres`` is the unclamped calibrated litres.
+            409 ``no_level`` when there is no connected calibrated reading.
+            404 when the id is missing or is not a tank. 401 when logged out.
+        """
+        if not _authorized(request):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        current = repository.load_layout()
+        tank = next(
+            (item for item in current.objects if item.id == object_id and item.type == "tank"),
+            None,
+        )
+        if tank is None:
+            return JSONResponse({"error": "not_found"}, status_code=404)
+        _binding_revision, bindings = repository.load_bindings()
+        binding = next(
+            (item for item in bindings if item.object_id == object_id and item.kind == "sensor"),
+            None,
+        )
+        payload = _linked_sensor_payload(document(), binding)
+        sample = parse_sensor_payload(payload) if payload is not None else None
+        offset = None
+        if sample is not None:
+            offset = zero_offset(
+                sample.value,
+                sample.status,
+                tank.capacity_litres,
+                tank.raw_empty,
+                tank.raw_full,
+            )
+        if offset is None:
+            return JSONResponse({"error": "no_level"}, status_code=409)
+        proposed = YardLayout(
+            revision=current.revision,
+            objects=tuple(
+                replace(item, zero_litres=offset) if item.id == object_id else item
+                for item in current.objects
+            ),
+            north=current.north,
+        )
+        try:
+            saved = save_layout(current, proposed)
+        except RevisionConflict as exc:
+            return _layout_conflict(exc.current)
+        except ValueError:
+            return JSONResponse({"error": "bad_body"}, status_code=400)
+        if not repository.replace_layout(current.revision, saved, [], [], []):
+            return _layout_conflict(repository.load_layout())
+        app.state.refresh_yard()
+        notify()
+        return Response(status_code=204)
+
     @app.put("/api/layout")
     async def put_layout(request: Request) -> Response:
         """Replace the yard document.
@@ -302,6 +365,40 @@ def _cached(app: FastAPI) -> tuple:
     if layout is None or not isinstance(items, list):
         raise RuntimeError("yard is not loaded")
     return layout, int(yard["revision"]), items
+
+
+def _linked_sensor_payload(snapshot: dict, binding: object) -> str | None:
+    """Return the reported payload for one sensor binding.
+
+    Args:
+        snapshot: Live document. ``reported`` is the channel list.
+        binding: A sensor binding, or None.
+
+    Returns:
+        The payload text, or None when the tank is unbound or the
+        channel has not reported.
+    """
+    prefix = getattr(binding, "prefix", None)
+    slot = getattr(binding, "slot", None)
+    channel = getattr(binding, "channel", None)
+    if not isinstance(prefix, str) or slot is None:
+        return None
+    reported = snapshot.get("reported")
+    if not isinstance(reported, list):
+        return None
+    for row in reported:
+        if not isinstance(row, dict):
+            continue
+        if (
+            row.get("kind") == "sensor"
+            and row.get("prefix") == prefix
+            and row.get("slot") == slot
+            and row.get("channel") == channel
+        ):
+            payload = row.get("payload")
+            if isinstance(payload, str):
+                return payload
+    return None
 
 
 def _layout_conflict(layout: YardLayout) -> JSONResponse:

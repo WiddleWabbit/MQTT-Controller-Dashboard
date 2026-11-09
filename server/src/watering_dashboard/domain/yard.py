@@ -76,11 +76,36 @@ class SurfaceProfile:
 
 
 _FLAT = SurfaceProfile("flat")
-_SHAPES = frozenset({"box", "cylinder", "rounded-cylinder", "pump", "garden-bed", "pot", "thin-pots"})
+_SHAPES = frozenset(
+    {
+        "box",
+        "cylinder",
+        "rounded-cylinder",
+        "pump",
+        "garden-bed",
+        "pot",
+        "thin-pots",
+        "trellis",
+        "tree",
+        "shrub",
+    }
+)
 _ROOFS = frozenset({"shed", "gable"})
 _MAX_RISE = 16
-_FINISHED = frozenset({"pump", "garden-bed", "pot", "thin-pots"})
-_SHAPE_OWNER = {"pump": "pump", "garden-bed": "zone", "pot": "zone", "thin-pots": "zone"}
+_FINISHED = frozenset(
+    {"pump", "garden-bed", "pot", "thin-pots", "trellis", "tree", "shrub"}
+)
+_PLANT_SHAPES = frozenset({"trellis", "tree", "shrub"})
+_GROWTH = frozenset({"small", "mid", "full"})
+_SHAPE_OWNERS = {
+    "pump": frozenset({"pump"}),
+    "garden-bed": frozenset({"zone"}),
+    "pot": frozenset({"zone"}),
+    "thin-pots": frozenset({"zone"}),
+    "trellis": frozenset({"plant", "zone"}),
+    "tree": frozenset({"plant", "zone"}),
+    "shrub": frozenset({"plant", "zone"}),
+}
 _POTS_ACROSS = 16
 _POT_ROWS = 12
 _FLUTES = frozenset({"trapezoid", "square", "sawtooth"})
@@ -104,17 +129,26 @@ class SceneObject:
         raw_empty: Raw count that means empty. Tanks only.
         raw_full: Raw count that means full. Tanks only. May be below
             ``raw_empty``.
+        zero_litres: Litres subtracted from the calibrated reading before
+            the clamp. Tanks only. Omitted, or 0, means no offset.
         shape: ``box``, ``cylinder``, ``rounded-cylinder``, ``pump``,
-            ``garden-bed``, ``pot``, or ``thin-pots``. ``pump`` is legal
-            only on a pump. ``garden-bed``, ``pot``, and ``thin-pots``
-            are legal only on a zone. Those four keep a flat face. An
-            older object that omits the field means ``box``.
+            ``garden-bed``, ``pot``, ``thin-pots``, ``trellis``, ``tree``,
+            or ``shrub``. ``pump`` is legal only on a pump.
+            ``garden-bed``, ``pot``, and ``thin-pots`` are legal only on
+            a zone. ``trellis``, ``tree``, and ``shrub`` are legal on a
+            plant or a zone. Those seven keep a flat face. An older
+            object that omits the field means ``box``.
         profile: Surface treatment. An older object that omits it means
             a flat face.
         pots_across: Trays along the width of a thin-pot set, 1..16.
             Zero unless the shape is ``thin-pots``. A missing field is 4.
         pot_rows: Tray rows up the height of a thin-pot set, 1..12.
             Zero unless the shape is ``thin-pots``. A missing field is 3.
+        growth: ``small``, ``mid``, or ``full`` on a trellis, a tree, or
+            a shrub. Empty on every other shape. A missing field on a
+            plant shape means ``full``.
+        uprights: Poles on a trellis, 2..16. Zero unless the shape is
+            ``trellis``. A missing field means 8.
         source_tank_ids: Tank ids this pump draws from, in stored order.
             Empty when the pump lists none. Only a pump may carry any.
         roof_kind: ``shed`` or ``gable`` on a building. Empty on every
@@ -140,10 +174,13 @@ class SceneObject:
     capacity_litres: float | None = None
     raw_empty: int | None = None
     raw_full: int | None = None
+    zero_litres: float = 0
     shape: str = "box"
     profile: SurfaceProfile = _FLAT
     pots_across: int = 0
     pot_rows: int = 0
+    growth: str = ""
+    uprights: int = 0
     source_tank_ids: tuple[str, ...] = ()
     roof_kind: str = ""
     roof_rise: int = 0
@@ -447,11 +484,13 @@ def _object(raw: Mapping[str, object]) -> SceneObject:
     if colour not in _COLOURS:
         raise ValueError("bad colour")
     capacity, raw_empty, raw_full = _calibration(kind, raw)
+    zero_litres = _zero_litres(kind, raw)
     shape = _shape(raw, str(kind))
     profile = _profile(raw)
     if shape in _FINISHED and profile.kind != "flat":
         raise ValueError("bad shape")
     pots_across, pot_rows = _pot_grid(shape, raw)
+    growth = _growth(shape, raw)
     if kind == "building" and (shape != "box" or profile.kind != "flat"):
         raise ValueError("bad shape")
     roof_kind, roof_rise = _roof(kind, raw)
@@ -467,10 +506,13 @@ def _object(raw: Mapping[str, object]) -> SceneObject:
         capacity_litres=capacity,
         raw_empty=raw_empty,
         raw_full=raw_full,
+        zero_litres=zero_litres,
         shape=shape,
         profile=profile,
         pots_across=pots_across,
         pot_rows=pot_rows,
+        growth=growth,
+        uprights=_uprights(shape, raw),
         source_tank_ids=_sources(kind, raw),
         roof_kind=roof_kind,
         roof_rise=roof_rise,
@@ -503,6 +545,10 @@ def _object_document(item: SceneObject) -> dict:
     if item.shape == "thin-pots":
         document["pots_across"] = item.pots_across
         document["pot_rows"] = item.pot_rows
+    if item.growth:
+        document["growth"] = item.growth
+    if item.shape == "trellis":
+        document["uprights"] = item.uprights
     if item.profile.kind == "fence":
         document["profile"] = {"kind": "fence", "flute": item.profile.flute}
     elif item.profile.kind in ("grooves", "cross"):
@@ -517,6 +563,8 @@ def _object_document(item: SceneObject) -> dict:
         document["capacity_litres"] = item.capacity_litres
         document["raw_empty"] = item.raw_empty
         document["raw_full"] = item.raw_full
+        if item.zero_litres != 0:
+            document["zero_litres"] = item.zero_litres
     if item.type == "pump" and item.source_tank_ids:
         document["source_tank_ids"] = list(item.source_tank_ids)
     if item.type == "building":
@@ -785,11 +833,13 @@ def _shape(raw: Mapping[str, object], kind: str) -> str:
         raw: One object mapping.
         kind: Object type. ``pump`` is legal only on a pump.
             ``garden-bed``, ``pot``, and ``thin-pots`` are legal only
-            on a zone.
+            on a zone. ``trellis``, ``tree``, and ``shrub`` are legal
+            on a plant or a zone.
 
     Returns:
         ``box``, ``cylinder``, ``rounded-cylinder``, ``pump``,
-        ``garden-bed``, ``pot``, or ``thin-pots``.
+        ``garden-bed``, ``pot``, ``thin-pots``, ``trellis``, ``tree``,
+        or ``shrub``.
 
     Raises:
         ValueError: The field is present and not one of those solids,
@@ -800,8 +850,63 @@ def _shape(raw: Mapping[str, object], kind: str) -> str:
     value = raw.get("shape")
     if not isinstance(value, str) or value not in _SHAPES:
         raise ValueError("bad shape")
-    owner = _SHAPE_OWNER.get(value)
-    if owner is not None and kind != owner:
+    owners = _SHAPE_OWNERS.get(value)
+    if owners is not None and kind not in owners:
+        raise ValueError("bad shape")
+    return value
+
+
+def _growth(shape: str, raw: Mapping[str, object]) -> str:
+    """Read the growth stage of a trellis, a tree, or a shrub.
+
+    Args:
+        shape: Solid named on the block.
+        raw: One object mapping. Another shape rejects the field. A
+            missing field on a plant shape is ``full``.
+
+    Returns:
+        ``small``, ``mid``, or ``full``. Empty when the shape is not a
+        trellis, a tree, or a shrub.
+
+    Raises:
+        ValueError: The field is present on the wrong shape, or the
+            stage is not one of those three.
+    """
+    if shape not in _PLANT_SHAPES:
+        if "growth" in raw:
+            raise ValueError("bad shape")
+        return ""
+    if "growth" not in raw:
+        return "full"
+    value = raw.get("growth")
+    if not isinstance(value, str) or value not in _GROWTH:
+        raise ValueError("bad shape")
+    return value
+
+
+def _uprights(shape: str, raw: Mapping[str, object]) -> int:
+    """Read how many poles a trellis draws.
+
+    Args:
+        shape: Solid named on the block.
+        raw: One object mapping. Another shape rejects the field. A
+            missing field on a trellis is 8.
+
+    Returns:
+        An integer from 2 to 16. Zero when the shape is not a trellis.
+
+    Raises:
+        ValueError: The field is present on the wrong shape, or the
+            count is not an integer from 2 to 16.
+    """
+    if shape != "trellis":
+        if "uprights" in raw:
+            raise ValueError("bad shape")
+        return 0
+    if "uprights" not in raw:
+        return 8
+    value = raw.get("uprights")
+    if isinstance(value, bool) or not isinstance(value, int) or value < 2 or value > 16:
         raise ValueError("bad shape")
     return value
 
@@ -1071,6 +1176,48 @@ def _calibration(
     raw_empty = _raw_point(raw.get("raw_empty")) if "raw_empty" in raw else None
     raw_full = _raw_point(raw.get("raw_full")) if "raw_full" in raw else None
     return capacity, raw_empty, raw_full
+
+
+def _zero_litres(kind: object, raw: Mapping[str, object]) -> float:
+    """Read the tank zero offset, or reject it on other types.
+
+    Args:
+        kind: Object type.
+        raw: Object mapping. A missing field means 0.
+
+    Returns:
+        The offset in litres. Zero is stored by omitting the field.
+
+    Raises:
+        ValueError: A non-tank carries the field, or the value is not a
+            finite number or null.
+    """
+    if "zero_litres" not in raw:
+        return 0.0
+    if kind != "tank":
+        raise ValueError("calibration on a non-tank")
+    return _offset(raw.get("zero_litres"))
+
+
+def _offset(value: object) -> float:
+    """Accept a finite litre offset, including a negative one.
+
+    Args:
+        value: Number, or None. None means 0.
+
+    Returns:
+        The offset.
+
+    Raises:
+        ValueError: The value is not a finite number or null.
+    """
+    if value is None:
+        return 0.0
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("bad zero")
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("bad zero")
+    return float(value)
 
 
 def _capacity(value: object) -> float | None:

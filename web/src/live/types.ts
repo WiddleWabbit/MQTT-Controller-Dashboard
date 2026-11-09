@@ -22,11 +22,11 @@ export interface SlotView {
   address_warning: boolean;
 }
 
-/** One desired solenoid output or pump slot. */
+/** One desired solenoid output, pump slot, or sensor input held off. */
 export interface DesiredBit {
   prefix: string;
   slot: number;
-  kind: "solenoid" | "pump";
+  kind: "solenoid" | "pump" | "sensor";
   channel: number | null;
   on: boolean;
   manual_hold: boolean;

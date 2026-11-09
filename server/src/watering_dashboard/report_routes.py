@@ -189,8 +189,9 @@ def _reading(point: SamplePoint, tank: SceneObject) -> LevelReading:
         tank: Tank whose current calibration interprets the raw value.
 
     Returns:
-        The instant and the litres. Disconnected, unavailable, and
-        uncalibrated samples have no litres.
+        The instant and the litres. Disconnected, unavailable, off, fault,
+        and uncalibrated samples have no litres. A zero offset is subtracted
+        before the clamp.
     """
     sample = parse_sensor_payload(point.payload)
     litres = None
@@ -201,6 +202,7 @@ def _reading(point: SamplePoint, tank: SceneObject) -> LevelReading:
             tank.capacity_litres,
             tank.raw_empty,
             tank.raw_full,
+            tank.zero_litres,
         ).litres
     return LevelReading(point.received_at, litres)
 

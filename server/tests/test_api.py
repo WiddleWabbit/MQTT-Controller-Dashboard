@@ -572,6 +572,9 @@ def test_unauthenticated_command_rejected() -> None:
         assert client.post("/api/zones/watering:1:1/command", json={"state": "on"}).status_code == 401
         assert client.post("/api/pumps/watering:1/command", json={"state": "on"}).status_code == 401
         assert client.post("/api/pumps/watering:1/command", json={"state": "reset"}).status_code == 401
+        assert client.post("/api/sensors/watering:1:1/command", json={"state": "off"}).status_code == 401
+        assert client.post("/api/sensors/watering:1:1/read", json={"state": "read"}).status_code == 401
+        assert client.post("/api/tanks/tank-main/zero").status_code == 401
         assert client.post("/api/schedules", json={"name": "Morning"}).status_code == 401
         assert client.put("/api/site", json={"timezone": "UTC", "latitude": None, "longitude": None}).status_code == 401
         assert app.state.publisher.outbounds == []
@@ -657,6 +660,170 @@ def test_fault_rejects_on_and_reset_publishes_off_then_reset() -> None:
         _feed(app, client, "watering/slot/1/pump", "off", _T0 + timedelta(seconds=1))
         idle = client.post("/api/pumps/watering:1/command", json={"state": "reset"})
         assert idle.status_code == 409
+
+
+def _new_outbounds(app: object, before: int) -> list[tuple[str, str]]:
+    """Return publishes recorded after ``before``.
+
+    Args:
+        app: Application whose recorder holds every command.
+        before: Length of that list at the start of the step.
+
+    Returns:
+        Topic and payload pairs.
+    """
+    sent = app.state.publisher.outbounds  # type: ignore[attr-defined]
+    return [(item.topic, item.payload) for item in sent[before:]]
+
+
+def test_sensor_default_on_override_read_reset_and_zero() -> None:
+    """A sensor module turns its inputs on, and a manual off sticks.
+
+    Zero stores the unclamped litres. History and the report then use it.
+    """
+    app = _client_app()
+    with TestClient(app) as client:
+        _setup(client)
+        stored = client.put(
+            "/api/bindings",
+            json={
+                "revision": 1,
+                "items": [
+                    {
+                        "object_id": "tank-main",
+                        "prefix": "watering",
+                        "slot": 1,
+                        "channel": 1,
+                        "kind": "sensor",
+                    }
+                ],
+            },
+        )
+        assert stored.status_code == 204, stored.text
+        tank = next(item for item in client.get("/api/layout").json()["objects"] if item["id"] == "tank-main")
+        assert "zero_litres" not in tank
+        assert client.post("/api/tanks/tank-main/zero").status_code == 409
+        assert client.post("/api/tanks/missing/zero").json()["error"] == "not_found"
+
+        before = len(app.state.publisher.outbounds)
+        held = client.post("/api/sensors/watering:1:2/command", json={"state": "off"})
+        assert held.status_code == 202
+        assert _new_outbounds(app, before) == []
+        read = client.post("/api/sensors/watering:1:1/read", json={"state": "read"})
+        assert read.status_code == 204
+        assert _new_outbounds(app, before) == [("watering/sensor/read", "1 1")]
+
+        _feed(app, client, "watering/slot/1", "Online Sensor addr=0x10", _T0)
+        assert ("watering/sensor/connected", "1") in _new_outbounds(app, 0)
+        _feed(app, client, "watering/slot/1/sensors", "3", _T0)
+        turned = [payload for topic, payload in _new_outbounds(app, 0) if topic == "watering/sensor"]
+        assert "1 1 on" in turned
+        assert "1 2 off" in turned
+        assert "1 3 on" in turned
+        assert "1 2 on" not in turned
+
+        _feed(app, client, "watering/slot/1/sensor/1", "connected 12000", _T0)
+        level = next(item for item in client.get("/api/live").json()["levels"] if item["object_id"] == "tank-main")
+        assert level["litres"] == 500
+        assert client.post("/api/sensors/watering:1:4/command", json={"state": "on"}).status_code == 400
+
+        zeroed = client.post("/api/tanks/tank-main/zero")
+        assert zeroed.status_code == 204
+        tank = next(item for item in client.get("/api/layout").json()["objects"] if item["id"] == "tank-main")
+        assert tank["zero_litres"] == 500
+        level = next(item for item in client.get("/api/live").json()["levels"] if item["object_id"] == "tank-main")
+        assert level["litres"] == 0
+
+        window = {
+            "from": (_T0 - timedelta(hours=1)).isoformat(),
+            "to": (_T0 + timedelta(hours=1)).isoformat(),
+        }
+        history = client.get("/api/history", params={"object_id": "tank-main", **window})
+        assert history.status_code == 200, history.text
+        assert history.json()["points"][0]["litres"] == 0
+
+        layout = client.get("/api/layout").json()
+        for item in layout["objects"]:
+            if item["id"] == "tank-main":
+                item["zero_litres"] = 200
+        assert client.put("/api/layout", json=layout).status_code == 204
+        history = client.get("/api/history", params={"object_id": "tank-main", **window})
+        assert history.json()["points"][0]["litres"] == 300
+        report = client.get(
+            "/api/reports",
+            params={"from": _T0.isoformat(), "to": (_T0 + timedelta(days=1)).isoformat()},
+        )
+        assert report.status_code == 200, report.text
+        assert report.json()["tanks"][0]["days"][0]["end_l"] == 300
+
+        before = len(app.state.publisher.outbounds)
+        _feed(app, client, "watering/slot/1/sensor/1", "off", _T0 + timedelta(seconds=1))
+        assert ("watering/sensor", "1 1 on") in _new_outbounds(app, before)
+
+        _feed(app, client, "watering/slot/1/sensor/1", "fault", _T0 + timedelta(seconds=2))
+        before = len(app.state.publisher.outbounds)
+        blocked = client.post("/api/sensors/watering:1:1/command", json={"state": "on"})
+        assert blocked.status_code == 409
+        assert blocked.json()["error"] == "sensor_fault"
+        assert _new_outbounds(app, before) == []
+        reset = client.post("/api/sensors/watering:1:1/command", json={"state": "reset"})
+        assert reset.status_code == 204
+        assert _new_outbounds(app, before) == [("watering/sensor", "1 1 reset")]
+        wanted = [
+            row for row in client.get("/api/live").json()["desired"] if row["kind"] == "sensor"
+        ]
+        assert wanted == [
+            {
+                "prefix": "watering",
+                "slot": 1,
+                "kind": "sensor",
+                "channel": 2,
+                "on": False,
+                "manual_hold": True,
+            }
+        ]
+        reported = client.get("/api/live").json()["reported"]
+        assert all(row["kind"] != "sensor_inventory" for row in reported)
+
+        before = len(app.state.publisher.outbounds)
+        _feed(app, client, "watering/slot/1/sensor/2", "connected 10", _T0 + timedelta(seconds=3))
+        assert ("watering/sensor", "1 2 off") in _new_outbounds(app, before)
+
+        layout = client.get("/api/layout").json()
+        for item in layout["objects"]:
+            if item["id"] == "zone-garden":
+                item["zero_litres"] = 1
+        assert client.put("/api/layout", json=layout).status_code == 400
+
+
+def test_sensor_override_survives_restart(tmp_path: Path) -> None:
+    """A manual off is still off after the process opens the file again."""
+    database = str(tmp_path / "dashboard.sqlite")
+    app = _client_app(database)
+    with TestClient(app) as client:
+        _setup(client)
+        _feed(app, client, "watering/slot/1", "Online Sensor addr=0x10", _T0)
+        _feed(app, client, "watering/slot/1/sensors", "3", _T0)
+        assert client.post("/api/sensors/watering:1:1/command", json={"state": "off"}).status_code == 204
+        _feed(app, client, "watering/slot/1/sensor/1", "off", _T0)
+    reopened = _client_app(database)
+    with TestClient(reopened) as client:
+        _setup_skipped = client.get("/api/session").json()["authenticated"] is False
+        assert _setup_skipped
+        client._transport.client = ("127.0.0.1", 50000)  # type: ignore[attr-defined]
+        assert client.post("/api/login", json={"password": "correct-horse"}).status_code == 204
+        wanted = [row for row in client.get("/api/live").json()["desired"] if row["kind"] == "sensor"]
+        assert wanted[0]["channel"] == 1
+        assert wanted[0]["manual_hold"] is True
+        before = len(reopened.state.publisher.outbounds)
+        _feed(reopened, client, "watering/slot/1/sensors", "3", _T0)
+        payloads = [payload for _topic, payload in _new_outbounds(reopened, before)]
+        assert "1 1 on" not in payloads
+        assert "1 2 on" in payloads
+        assert "1 3 on" in payloads
+        before = len(reopened.state.publisher.outbounds)
+        _feed(reopened, client, "watering/slot/1/sensor/1", "connected 12000", _T0)
+        assert ("watering/sensor", "1 1 off") in _new_outbounds(reopened, before)
 
 
 def test_logged_in_page_can_register_a_prefix() -> None:

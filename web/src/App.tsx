@@ -3,6 +3,7 @@ import { AccountPanel } from "./AccountPanel";
 import { Editor, EditorFrame } from "./editor/Editor";
 import { createObject, dropSourceTank, nextPlacement } from "./editor/edit";
 import { applySnapshot } from "./live/applySnapshot";
+import { commandNotice, pendingNotice } from "./live/commands";
 import { deleteBlockedNotice, deleteControllerOutcome, linkedNames } from "./live/controllers";
 import {
   browserStore,
@@ -200,7 +201,7 @@ export function App() {
       body: JSON.stringify(body),
     }).then(async (response) => {
       if (response.status === 202) {
-        setNotice("Stored. The output count is not confirmed, so nothing was published.");
+        setNotice(pendingNotice(path));
         return;
       }
       if (response.status === 401) {
@@ -1076,7 +1077,6 @@ export function App() {
   );
 }
 
-
 /**
  * POST a JSON object and keep the session cookie.
  *
@@ -1094,18 +1094,4 @@ function postJson(path: string, body: object): Promise<Response> {
 }
 
 
-/**
- * Turn an error code into a short sentence.
- *
- * @param error - `error` field from the API.
- * @returns Text for the notice line.
- */
-function commandNotice(error: string): string {
-  if (error === "pump_fault") {
-    return "The pump is faulted. Reset it before turning it on.";
-  }
-  if (error === "not_fault") {
-    return "Reset is only available while the pump reports a fault.";
-  }
-  return "The command was not accepted.";
-}
+

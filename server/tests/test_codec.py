@@ -4,10 +4,12 @@ import pytest
 
 from watering_dashboard.domain.codec import (
     format_pump_command,
+    format_sensor_command,
     format_sensor_read,
     format_solenoid_mask,
     parse_device_topic,
     parse_pump_payload,
+    parse_sensor_inventory,
     parse_sensor_payload,
     parse_slot_line,
     parse_solenoid_inventory,
@@ -73,6 +75,11 @@ def test_parse_sensor_negative_and_bounds() -> None:
     assert parse_sensor_payload("connected -2147483649") is None
     assert parse_sensor_payload("connected 1.5") is None
     assert parse_sensor_payload("connected") is None
+    opened = parse_sensor_payload("off")
+    faulted = parse_sensor_payload("fault")
+    assert opened is not None and opened.status == "off" and opened.value is None
+    assert faulted is not None and faulted.status == "fault"
+    assert parse_sensor_payload("ON") is None
     floor = parse_sensor_payload("connected -2147483648")
     ceiling = parse_sensor_payload("connected 2147483647")
     assert floor is not None and floor.value == -2147483648
@@ -135,8 +142,12 @@ def test_parse_device_topic_ignores_other_prefix_and_wildcards() -> None:
     assert parse_device_topic("watering", "watering/slot/1/sensor/17") is None
     inventory = parse_device_topic("watering", "watering/slot/1/solenoids")
     assert inventory is not None and inventory.kind == "inventory" and inventory.channel is None
+    sensors = parse_device_topic("watering", "watering/slot/2/sensors")
+    assert sensors is not None and sensors.kind == "sensor_inventory" and sensors.channel is None
     assert parse_device_topic("watering", "watering/slot/1/solenoids/1") is None
     assert parse_device_topic("watering", "watering/solenoids/connected") is None
+    assert parse_device_topic("watering", "watering/sensor") is None
+    assert parse_device_topic("watering", "watering/sensor/connected") is None
 
 
 def test_parse_solenoid_inventory() -> None:
@@ -156,3 +167,22 @@ def test_parse_solenoid_inventory() -> None:
     assert parse_solenoid_inventory("4 x") is None
     assert parse_solenoid_inventory("") is None
     assert parse_solenoid_inventory("unavailable") is None
+
+
+def test_parse_sensor_inventory_and_format_command() -> None:
+    """A sensor list is a count plus inputs already on. A command names one input."""
+    count_only = parse_sensor_inventory("3")
+    assert count_only is not None
+    assert count_only.count == 3
+    assert count_only.connected == frozenset()
+    listed = parse_sensor_inventory("3 1")
+    assert listed is not None and listed.connected == frozenset({1})
+    empty = parse_sensor_inventory("0")
+    assert empty is not None and empty.count == 0
+    assert parse_sensor_inventory("3 1 1") is None
+    assert parse_sensor_inventory("3 4") is None
+    assert format_sensor_command(1, 2, "on") == "1 2 on"
+    assert format_sensor_command(1, 2, "off") == "1 2 off"
+    assert format_sensor_command(1, 2, "reset") == "1 2 reset"
+    with pytest.raises(ValueError):
+        format_sensor_command(1, 2, "ON")

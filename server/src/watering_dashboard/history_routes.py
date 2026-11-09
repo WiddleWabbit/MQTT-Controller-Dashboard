@@ -164,6 +164,7 @@ def _point_document(point: SamplePoint, obj: SceneObject) -> dict:
                 obj.capacity_litres,
                 obj.raw_empty,
                 obj.raw_full,
+                obj.zero_litres,
             )
             litres = level.litres
             fill = None if level.litres is None else level.fill_fraction

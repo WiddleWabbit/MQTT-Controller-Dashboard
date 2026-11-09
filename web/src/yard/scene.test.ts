@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { blockColour, groundColour } from "./appearance";
-import { COLOURS } from "./colours";
+import { COLOURS, HIGHLIGHT_COLOUR } from "./colours";
 import { daylight } from "./daylight";
 import { SUN_DISTANCE, sunDirection } from "./frame";
 import { blocksFromLayout } from "./poses";
@@ -558,6 +558,96 @@ describe("buildYard", () => {
         expect(material instanceof THREE.Material && material.opacity).toBe(0);
       }
     }
+  });
+
+  it("paints a tree with the block colour, and keeps a full-size hit box", () => {
+    const scene = new THREE.Scene();
+    const zone = blocks().find((block) => block.id === "zone-garden");
+    if (zone === undefined) {
+      throw new Error("zone");
+    }
+    buildYard(scene, {
+      blocks: [
+        { ...zone, id: "oak", type: "plant", shape: "tree", growth: "full" },
+        { ...zone, id: "vine", shape: "trellis", growth: "mid", position: [8, 0, 0] },
+        { ...zone, id: "rail", shape: "trellis", growth: "full", position: [16, 0, 0] },
+        { ...zone, id: "bush", shape: "shrub", growth: "small", position: [12, 0, 0] },
+        { ...zone, id: "hedge", shape: "shrub", growth: "full", position: [20, 0, 0] },
+      ],
+      fillById: new Map(),
+      activeIds: new Set(["vine"]),
+      highlightedIds: new Set(["bush"]),
+      selectedId: "oak",
+    });
+    for (const id of ["oak", "vine", "rail", "bush", "hedge"]) {
+      const group = scene.getObjectByName(`block:${id}`);
+      const body = group?.children.find((child) => child.name === "body");
+      const hit = group?.getObjectByName("hit");
+      expect(body instanceof THREE.Mesh && body.scale.toArray()).toEqual([1, 1, 1]);
+      expect(hit instanceof THREE.Mesh && hit.scale.toArray()).toEqual([zone.size[0], zone.size[1], zone.size[2]]);
+      if (body instanceof THREE.Mesh && body.geometry instanceof THREE.BufferGeometry) {
+        expect(body.geometry.groups).toHaveLength(2);
+      }
+    }
+    const oak = scene.getObjectByName("block:oak")?.children.find((child) => child.name === "body");
+    const vine = scene.getObjectByName("block:vine")?.children.find((child) => child.name === "body");
+    const rail = scene.getObjectByName("block:rail")?.children.find((child) => child.name === "body");
+    const bush = scene.getObjectByName("block:bush")?.children.find((child) => child.name === "body");
+    const hedge = scene.getObjectByName("block:hedge")?.children.find((child) => child.name === "body");
+    const oakMaterials = oak instanceof THREE.Mesh ? oak.material : null;
+    const vineMaterials = vine instanceof THREE.Mesh ? vine.material : null;
+    const railMaterials = rail instanceof THREE.Mesh ? rail.material : null;
+    const bushMaterials = bush instanceof THREE.Mesh ? bush.material : null;
+    const hedgeMaterials = hedge instanceof THREE.Mesh ? hedge.material : null;
+    if (
+      !Array.isArray(oakMaterials) ||
+      !Array.isArray(vineMaterials) ||
+      !Array.isArray(railMaterials) ||
+      !Array.isArray(bushMaterials) ||
+      !Array.isArray(hedgeMaterials)
+    ) {
+      throw new Error("plant materials");
+    }
+    const oakWood = oakMaterials[0];
+    const oakLeaf = oakMaterials[1];
+    const vineWood = vineMaterials[0];
+    const vineLeaf = vineMaterials[1];
+    const railWood = railMaterials[0];
+    const railLeaf = railMaterials[1];
+    const bushWood = bushMaterials[0];
+    const bushLeaf = bushMaterials[1];
+    const hedgeWood = hedgeMaterials[0];
+    const hedgeLeaf = hedgeMaterials[1];
+    if (
+      !(oakWood instanceof THREE.MeshLambertMaterial) ||
+      !(oakLeaf instanceof THREE.MeshLambertMaterial) ||
+      !(vineWood instanceof THREE.MeshLambertMaterial) ||
+      !(vineLeaf instanceof THREE.MeshLambertMaterial) ||
+      !(railWood instanceof THREE.MeshLambertMaterial) ||
+      !(railLeaf instanceof THREE.MeshLambertMaterial) ||
+      !(bushWood instanceof THREE.MeshLambertMaterial) ||
+      !(bushLeaf instanceof THREE.MeshLambertMaterial) ||
+      !(hedgeWood instanceof THREE.MeshLambertMaterial) ||
+      !(hedgeLeaf instanceof THREE.MeshLambertMaterial)
+    ) {
+      throw new Error("lambert");
+    }
+    expect(oakWood.color.getHexString()).toBe(blockColour("infographic").slice(1));
+    expect(oakLeaf.color.getHexString()).toBe(blockColour("infographic").slice(1));
+    expect(oakWood.opacity).toBeCloseTo(0.5);
+    expect(oakLeaf.opacity).toBeCloseTo(0.5);
+    expect(oakWood.depthWrite).toBe(true);
+    expect(oakLeaf.depthWrite).toBe(true);
+    expect(vineWood.color.getHexString()).toBe(COLOURS.royal.slice(1));
+    expect(vineLeaf.color.getHexString()).toBe(COLOURS.royal.slice(1));
+    expect(vineWood.opacity).toBe(1);
+    expect(vineLeaf.opacity).toBe(1);
+    expect(railWood.color.getHexString()).toBe(blockColour("infographic").slice(1));
+    expect(railLeaf.color.getHexString()).toBe(blockColour("infographic").slice(1));
+    expect(bushWood.color.getHexString()).toBe(HIGHLIGHT_COLOUR.slice(1));
+    expect(bushLeaf.color.getHexString()).toBe(HIGHLIGHT_COLOUR.slice(1));
+    expect(hedgeWood.color.getHexString()).toBe(blockColour("infographic").slice(1));
+    expect(hedgeLeaf.color.getHexString()).toBe(blockColour("infographic").slice(1));
   });
 
   it("writes depth on a selected finished body so the shape stays visible", () => {

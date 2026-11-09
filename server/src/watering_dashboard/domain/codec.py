@@ -44,8 +44,8 @@ SlotState = Literal[
     "fault",
     "unknown",
 ]
-SensorStatus = Literal["connected", "disconnected", "unavailable"]
-DeviceKind = Literal["slot", "sensor", "solenoid", "pump", "inventory"]
+SensorStatus = Literal["connected", "disconnected", "unavailable", "off", "fault"]
+DeviceKind = Literal["slot", "sensor", "solenoid", "pump", "inventory", "sensor_inventory"]
 
 
 @dataclass(frozen=True)
@@ -72,7 +72,8 @@ class SensorSample:
     """One parsed sensor channel payload.
 
     Args:
-        status: ``connected``, ``disconnected``, or ``unavailable``.
+        status: ``connected``, ``disconnected``, ``unavailable``, ``off``,
+            or ``fault``.
         value: Raw int32 when ``status`` is ``connected``.
     """
 
@@ -85,10 +86,11 @@ class DeviceTopic:
     """A status topic under one controller prefix.
 
     Args:
-        kind: ``slot``, ``sensor``, ``solenoid``, ``pump``, or ``inventory``.
+        kind: ``slot``, ``sensor``, ``solenoid``, ``pump``, ``inventory``,
+            or ``sensor_inventory``.
         slot: Motherboard slot, 1..4.
         channel: Sensor or solenoid index, 1..16. None for a slot, pump,
-            or inventory.
+            or either inventory topic.
     """
 
     kind: DeviceKind
@@ -131,10 +133,12 @@ def parse_slot_line(payload: str) -> SlotSnapshot:
 
 
 def parse_sensor_payload(payload: str) -> SensorSample | None:
-    """Parse ``connected <int32>``, ``disconnected``, or ``unavailable``.
+    """Parse a sensor channel payload.
 
     Args:
-        payload: Raw MQTT text.
+        payload: Raw MQTT text. ``connected`` carries an int32.
+            ``off``, ``fault``, ``disconnected``, and ``unavailable``
+            carry no value. ``ON`` is rejected.
 
     Returns:
         The sample, or None when the text is malformed or the integer
@@ -145,6 +149,10 @@ def parse_sensor_payload(payload: str) -> SensorSample | None:
         return SensorSample(status="disconnected")
     if text == "unavailable":
         return SensorSample(status="unavailable")
+    if text == "off":
+        return SensorSample(status="off")
+    if text == "fault":
+        return SensorSample(status="fault")
     if not text.startswith("connected "):
         return None
     value = _parse_int32(text[len("connected "):])
@@ -203,19 +211,24 @@ def parse_solenoid_inventory(payload: str) -> SolenoidInventory | None:
         the count is above 16, a duplicate appears, or an index is
         outside ``1..count``.
     """
-    parts = _strip_ends(payload).split()
-    if not parts or any(not part.isdigit() for part in parts):
-        return None
-    numbers = [int(part) for part in parts]
-    count = numbers[0]
-    if count > 16:
-        return None
-    connected = numbers[1:]
-    if len(connected) != len(set(connected)):
-        return None
-    if any(channel < 1 or channel > count for channel in connected):
-        return None
-    return SolenoidInventory(count=count, connected=frozenset(connected))
+    return _parse_index_list(payload)
+
+
+def parse_sensor_inventory(payload: str) -> SolenoidInventory | None:
+    """Parse ``P/slot/N/sensors``.
+
+    Args:
+        payload: Raw MQTT text. The first number is the input count,
+            0..16. Each later number is an input whose state is already
+            on, for example ``3``, ``3 1``, or ``0``. A fresh board
+            publishes the count and no indexes.
+
+    Returns:
+        The inventory, or None when a token is not a decimal integer,
+        the count is above 16, a duplicate appears, or an index is
+        outside ``1..count``.
+    """
+    return _parse_index_list(payload)
 
 
 def parse_device_topic(prefix: str, topic: str) -> DeviceTopic | None:
@@ -226,8 +239,9 @@ def parse_device_topic(prefix: str, topic: str) -> DeviceTopic | None:
         topic: Full topic.
 
     Returns:
-        A slot, sensor, solenoid, or pump reference with 1-based indexes,
-        or None if the topic is outside the contract or the prefix.
+        A slot, sensor, solenoid, pump, or inventory reference with
+        1-based indexes, or None if the topic is outside the contract
+        or the prefix. ``P/sensor/read`` is a command and returns None.
     """
     if prefix == "" or any(mark in topic for mark in ("+", "#")):
         return None
@@ -238,6 +252,9 @@ def parse_device_topic(prefix: str, topic: str) -> DeviceTopic | None:
     inventory = re.fullmatch(rf"slot/({_SLOT_NUMBER})/solenoids", rest)
     if inventory is not None:
         return DeviceTopic(kind="inventory", slot=int(inventory.group(1)))
+    sensors = re.fullmatch(rf"slot/({_SLOT_NUMBER})/sensors", rest)
+    if sensors is not None:
+        return DeviceTopic(kind="sensor_inventory", slot=int(sensors.group(1)))
     match = _DEVICE.fullmatch(rest)
     if match is None:
         return None
@@ -317,6 +334,55 @@ def format_sensor_read(slot: int, sensor: int) -> str:
     if sensor < 1 or sensor > 16:
         raise ValueError("sensor must be 1..16")
     return f"{slot} {sensor}"
+
+
+def format_sensor_command(slot: int, sensor: int, verb: str) -> str:
+    """Format a ``P/sensor`` payload.
+
+    Args:
+        slot: Motherboard slot, 1..4.
+        sensor: Sensor index, 1..16.
+        verb: ``on``, ``off``, or ``reset``.
+
+    Returns:
+        ``"<slot> <sensor> <verb>"``.
+
+    Raises:
+        ValueError: The slot, the sensor, or the verb is outside the
+            firmware contract.
+    """
+    _require_slot(slot)
+    if sensor < 1 or sensor > 16:
+        raise ValueError("sensor must be 1..16")
+    if verb not in ("on", "off", "reset"):
+        raise ValueError("sensor verb must be on, off, or reset")
+    return f"{slot} {sensor} {verb}"
+
+
+def _parse_index_list(payload: str) -> SolenoidInventory | None:
+    """Parse a count followed by unique indexes inside that count.
+
+    Args:
+        payload: Raw MQTT text. The first number is the count, 0..16.
+
+    Returns:
+        The inventory, or None when a token is not a decimal integer,
+        the count is above 16, a duplicate appears, or an index is
+        outside ``1..count``.
+    """
+    parts = _strip_ends(payload).split()
+    if not parts or any(not part.isdigit() for part in parts):
+        return None
+    numbers = [int(part) for part in parts]
+    count = numbers[0]
+    if count > 16:
+        return None
+    connected = numbers[1:]
+    if len(connected) != len(set(connected)):
+        return None
+    if any(channel < 1 or channel > count for channel in connected):
+        return None
+    return SolenoidInventory(count=count, connected=frozenset(connected))
 
 
 def _strip_ends(payload: str) -> str:

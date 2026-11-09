@@ -4,7 +4,8 @@ Version 1 is the operator, sessions, controllers, the hardware cache, and
 desired bits. Version 2 adds the layout and the binding set. Version 3
 adds the site, the schedules, and the schedule runtime. Version 4 adds
 history series and samples. Version 5 adds a schedule colour. Version 6
-adds a controller display name and the MQTT message log.
+adds a controller display name and the MQTT message log. Version 7 adds
+``desired_sensor``, one row per input held off.
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ from watering_dashboard.persistence.migrations import (
     migrate_to_4,
     migrate_to_5,
     migrate_to_6,
+    migrate_to_7,
 )
 
 _SCHEMA = """
@@ -161,6 +163,23 @@ class SolenoidDesiredRow:
 
 
 @dataclass(frozen=True)
+class SensorDesiredRow:
+    """One sensor input held off.
+
+    Args:
+        prefix: Controller topic prefix.
+        slot: Motherboard slot.
+        channel: Sensor index.
+        updated_at: When the operator turned it off.
+    """
+
+    prefix: str
+    slot: int
+    channel: int
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
 class PumpDesiredRow:
     """One stored pump bit.
 
@@ -236,7 +255,7 @@ class Repository:
         if version_row is None:
             raise RuntimeError("unsupported schema version: None")
         version = int(version_row["version"])
-        if version > 6:
+        if version > 7:
             raise RuntimeError(f"unsupported schema version: {version}")
         if version < 2:
             migrate_to_2(self._connection)
@@ -248,6 +267,8 @@ class Repository:
             migrate_to_5(self._connection)
         if version < 6:
             migrate_to_6(self._connection)
+        if version < 7:
+            migrate_to_7(self._connection)
 
     def seed_controllers_if_empty(self, prefixes: tuple[str, ...] | list[str], now: datetime) -> None:
         """Copy config prefixes into an empty controller table.
@@ -651,6 +672,10 @@ class Repository:
             "DELETE FROM desired_pump WHERE prefix = ? AND slot = ?",
             (prefix, slot),
         )
+        self._connection.execute(
+            "DELETE FROM desired_sensor WHERE prefix = ? AND slot = ?",
+            (prefix, slot),
+        )
         self._connection.commit()
 
     def unlink_slot(self, prefix: str, slot: int) -> int:
@@ -703,6 +728,11 @@ class Repository:
         if keep != "pump":
             self._connection.execute(
                 "DELETE FROM desired_pump WHERE prefix = ? AND slot = ?",
+                (prefix, slot),
+            )
+        if keep != "sensor":
+            self._connection.execute(
+                "DELETE FROM desired_sensor WHERE prefix = ? AND slot = ?",
                 (prefix, slot),
             )
         self._connection.commit()
@@ -847,6 +877,68 @@ class Repository:
                 channel=int(row["channel"]),
                 on=bool(row["on"]),
                 manual_hold=bool(row["manual_hold"]),
+                updated_at=_from_millis(int(row["updated_at"])),
+            )
+            for row in rows
+        ]
+
+    def save_sensor_override(
+        self,
+        prefix: str,
+        slot: int,
+        channel: int,
+        updated_at: datetime,
+    ) -> None:
+        """Store one sensor input as held off.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            channel: Sensor index.
+            updated_at: When the operator turned it off.
+        """
+        self._connection.execute(
+            """
+            INSERT INTO desired_sensor (prefix, slot, channel, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT (prefix, slot, channel) DO UPDATE SET
+                updated_at = excluded.updated_at
+            """,
+            (prefix, slot, channel, _millis(updated_at)),
+        )
+        self._connection.commit()
+
+    def delete_sensor_override(self, prefix: str, slot: int, channel: int) -> None:
+        """Remove one sensor override so the input returns to default on.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            channel: Sensor index.
+        """
+        self._connection.execute(
+            "DELETE FROM desired_sensor WHERE prefix = ? AND slot = ? AND channel = ?",
+            (prefix, slot, channel),
+        )
+        self._connection.commit()
+
+    def load_sensors(self) -> list[SensorDesiredRow]:
+        """Return every sensor input held off.
+
+        Returns:
+            Override rows. A missing input is default on.
+        """
+        rows = self._connection.execute(
+            """
+            SELECT prefix, slot, channel, updated_at
+            FROM desired_sensor
+            """
+        ).fetchall()
+        return [
+            SensorDesiredRow(
+                prefix=str(row["prefix"]),
+                slot=int(row["slot"]),
+                channel=int(row["channel"]),
                 updated_at=_from_millis(int(row["updated_at"])),
             )
             for row in rows

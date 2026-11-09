@@ -9,7 +9,7 @@ import {
   shellGeometry,
   viewPoints,
 } from "./building";
-import { buildBody, isFinishedShape, openVessel, type PotGrid } from "./body";
+import { buildBody, isFinishedShape, isPlantShape, openVessel, type PotGrid } from "./body";
 import {
   COLOURS,
   FILL_COLOUR,
@@ -27,7 +27,7 @@ import { applyWeather, daylight, type WeatherName } from "./daylight";
 import { SUN_DISTANCE, sunDirection } from "./frame";
 import { isSheet } from "./profile";
 import { facingRadians, groundSize } from "./poses";
-import type { BlockShape, BoxDescriptor, CameraPose, SurfaceProfile } from "./types";
+import type { BlockShape, BoxDescriptor, CameraPose, PlantGrowth, SurfaceProfile } from "./types";
 
 /** Elevation and azimuth from the live snapshot, in degrees. */
 export interface SunView {
@@ -133,7 +133,6 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
     pumpByToken.set(token, created);
     return created;
   };
-
   const ground = groundSize(model.blocks);
   scene.background = null;
   const groundMesh = new THREE.Mesh(
@@ -206,6 +205,9 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
     const profile = block.profile ?? { kind: "flat" };
     const subject = model.focusId ?? model.openId ?? null;
     const openTank = subject === block.id && block.type === "tank";
+    const selected = block.id === model.selectedId;
+    const aside = subject != null && block.id !== subject;
+    const leaf = materialFor(block, model, tokenMaterial, highlightMaterial, openZoneMaterial, pumpMaterial);
     const bodyMesh = new THREE.Mesh(
       bodyGeometry(
         boxGeometry,
@@ -216,14 +218,12 @@ export function buildYard(scene: THREE.Scene, model: YardModel): void {
         profile,
         openTank,
         { across: block.potsAcross ?? 4, rows: block.potRows ?? 3 },
+        block.growth ?? "full",
+        block.uprights ?? 8,
       ),
-      blockMaterial(
-        materialFor(block, model, tokenMaterial, highlightMaterial, openZoneMaterial, pumpMaterial),
-        block.id === model.selectedId,
-        openTank,
-        subject != null && block.id !== subject,
-        isFinishedShape(shape),
-      ),
+      isPlantShape(shape)
+        ? plantMaterials(leaf, leaf, selected, aside)
+        : blockMaterial(leaf, selected, openTank, aside, isFinishedShape(shape)),
     );
     bodyMesh.name = "body";
     const unit =
@@ -543,6 +543,8 @@ export function applyPose(
  * @param profile - Surface treatment.
  * @param open - Whether this block is the open tank.
  * @param grid - Tray counts for a thin-pot set.
+ * @param growth - Stage of a trellis, a tree, or a shrub.
+ * @param uprights - Poles on a trellis. Other shapes ignore it.
  * @returns Geometry for the body mesh.
  */
 function bodyGeometry(
@@ -554,8 +556,12 @@ function bodyGeometry(
   profile: SurfaceProfile,
   open: boolean,
   grid: PotGrid,
+  growth: PlantGrowth,
+  uprights: number,
 ): THREE.BufferGeometry {
-  const plan = open ? openVessel(shape, size, profile, grid) : buildBody(shape, size, profile, grid);
+  const plan = open
+    ? openVessel(shape, size, profile, grid, growth, uprights)
+    : buildBody(shape, size, profile, grid, growth, uprights);
   if (plan.mode === "box") {
     return box;
   }
@@ -569,7 +575,35 @@ function bodyGeometry(
   geometry.setAttribute("position", new THREE.BufferAttribute(plan.positions, 3));
   geometry.setAttribute("normal", new THREE.BufferAttribute(plan.normals, 3));
   geometry.setIndex(new THREE.BufferAttribute(plan.indices, 1));
+  if (plan.parts !== undefined) {
+    for (const part of plan.parts) {
+      geometry.addGroup(part.start, part.count, part.role === "wood" ? 0 : 1);
+    }
+  }
   return geometry;
+}
+
+/**
+ * Wood and leaf materials for a trellis, a tree, or a shrub.
+ *
+ * A trellis, a tree, and a shrub pass that same face colour for both
+ * parts, so the stem, the trunk, the branches, and the leaves match every
+ * other block, including royal and coral.
+ * A selection or a fade clones each one.
+ *
+ * @param leaf - Foliage material already chosen for this block.
+ * @param wood - Face colour for the wood group. Plants pass the same colour as the leaves.
+ * @param selected - Whether this block is the editor selection.
+ * @param aside - Whether another block is focused and this block should fade.
+ * @returns The wood material, then the leaf material.
+ */
+function plantMaterials(
+  leaf: THREE.MeshLambertMaterial,
+  wood: THREE.MeshLambertMaterial,
+  selected: boolean,
+  aside: boolean,
+): THREE.MeshLambertMaterial[] {
+  return [blockMaterial(wood, selected, false, aside, true), blockMaterial(leaf, selected, false, aside, true)];
 }
 
 function materialFor(

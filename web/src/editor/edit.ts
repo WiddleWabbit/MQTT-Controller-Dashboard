@@ -1,7 +1,17 @@
 import type { ReportedChannel } from "../live/types";
-import { isFinishedShape } from "../yard/body";
+import { isFinishedShape, isPlantShape } from "../yard/body";
 import { isOrthogonalPlan, outlineCorners, worldOfLocal } from "../yard/building";
-import type { BlockShape, ColourToken, Facing, GridPoint, ObjectType, PlanCorner, RoofKind, SceneObject } from "../yard/types";
+import type {
+  BlockShape,
+  ColourToken,
+  Facing,
+  GridPoint,
+  ObjectType,
+  PlanCorner,
+  PlantGrowth,
+  RoofKind,
+  SceneObject,
+} from "../yard/types";
 
 /** One discovered channel or controller prefix the editor can offer. */
 export interface HardwareChoice {
@@ -173,11 +183,13 @@ export function rotateQuarterBack(object: SceneObject): SceneObject {
  * Change what a block is without moving it.
  *
  * Name, colour, place, size, and facing stay. A block that is no longer
- * a tank loses its calibration fields, because the layout rejects those
- * keys on any other type. A pump shape is cleared when the block is no
+ * a tank loses its calibration fields and its zero offset, because the
+ * layout rejects those keys on any other type. A pump shape is cleared when the block is no
  * longer a pump, and so is its source-tank list. A garden bed, a pot, or
- * a thin-pot set is cleared when the block is no longer a zone. Choosing
- * the type it already has returns the same block.
+ * a thin-pot set is cleared when the block is no longer a zone. A trellis,
+ * a tree, or a shrub is cleared when the block is no longer a plant or a
+ * zone, and so is its upright count. Choosing the type it already has
+ * returns the same block.
  *
  * @param object - Block being edited.
  * @param type - Type chosen in the inspector.
@@ -192,6 +204,7 @@ export function changeObjectType(object: SceneObject, type: ObjectType): SceneOb
     delete next.capacity_litres;
     delete next.raw_empty;
     delete next.raw_full;
+    delete next.zero_litres;
   }
   if (type !== "pump") {
     delete next.source_tank_ids;
@@ -204,9 +217,16 @@ export function changeObjectType(object: SceneObject, type: ObjectType): SceneOb
     delete next.pots_across;
     delete next.pot_rows;
   }
+  if (type !== "plant" && type !== "zone" && next.shape !== undefined && isPlantShape(next.shape)) {
+    delete next.shape;
+    delete next.growth;
+    delete next.uprights;
+  }
   if (type === "building") {
     delete next.shape;
     delete next.profile;
+    delete next.growth;
+    delete next.uprights;
     delete next.extends_yard;
     next.roof = { kind: "shed", rise: 2 };
   } else {
@@ -742,7 +762,10 @@ export function setExtendsYard(object: SceneObject, extendsYard: boolean): Scene
  * A finished body drops the surface. A rectangle, a cylinder, and a
  * rounded cylinder keep it. Choosing a thin-pot set stores 4 across
  * and 3 rows when those counts are missing, and any other shape drops
- * the counts.
+ * the counts. Choosing a trellis, a tree, or a shrub stores full growth
+ * when the stage is missing, and any other shape drops the stage.
+ * Choosing a trellis stores 8 uprights when the count is missing, and
+ * any other shape drops the count.
  *
  * @param object - Block being edited.
  * @param shape - Solid the operator picked.
@@ -757,11 +780,54 @@ export function chooseShape(object: SceneObject, shape: BlockShape): SceneObject
     delete next.pots_across;
     delete next.pot_rows;
   }
+  if (isPlantShape(shape)) {
+    next.growth = object.growth ?? "full";
+  } else {
+    delete next.growth;
+  }
+  if (shape === "trellis") {
+    next.uprights = object.uprights ?? 8;
+  } else {
+    delete next.uprights;
+  }
   if (!isFinishedShape(shape)) {
     return next;
   }
   delete next.profile;
   return next;
+}
+
+/**
+ * Set the growth stage of a trellis, a tree, or a shrub.
+ *
+ * Any other shape is returned unchanged.
+ *
+ * @param object - Block being edited.
+ * @param growth - Small, mid, or full.
+ * @returns The block with that stage.
+ */
+export function setGrowth(object: SceneObject, growth: PlantGrowth): SceneObject {
+  if (object.shape === undefined || !isPlantShape(object.shape)) {
+    return object;
+  }
+  return { ...object, growth };
+}
+
+/**
+ * Set how many uprights a trellis draws.
+ *
+ * The count snaps to an integer from 2 to 16. A block that is not a
+ * trellis is returned unchanged, as is a count that is not a number.
+ *
+ * @param object - Block being edited.
+ * @param uprights - Poles across the width.
+ * @returns The block with that count.
+ */
+export function setUprights(object: SceneObject, uprights: number): SceneObject {
+  if (object.shape !== "trellis" || Number.isNaN(uprights)) {
+    return object;
+  }
+  return { ...object, uprights: Math.min(16, Math.max(2, Math.round(uprights))) };
 }
 
 /**
@@ -920,7 +986,8 @@ export function nextPlacement(objects: SceneObject[]): GridPoint {
  * @param id - Client id. The server checks uniqueness and length.
  * @param at - Minimum corner. It is snapped.
  * @returns A block with the default name, size, colour, and facing 0.
- *   A tank carries empty calibration fields. A building carries a shed roof.
+ *   A tank carries empty calibration fields and omits the zero offset,
+ *   which means 0. A building carries a shed roof.
  */
 export function createObject(type: ObjectType, id: string, at: GridPoint): SceneObject {
   const defaults = DEFAULTS[type];

@@ -9,10 +9,15 @@ from watering_dashboard.domain.subscriptions import controller_name
 
 def test_outbound_command_reads_the_slot_from_the_payload() -> None:
     """Pump, mask, and inventory query each name one slot."""
-    assert outbound_command("watering/pump", "2 off") == ("watering", 2, "pump")
-    assert outbound_command("watering/pump", "2 reset") == ("watering", 2, "pump")
-    assert outbound_command("shed_board/solenoids", "4 on off") == ("shed_board", 4, None)
-    assert outbound_command("watering/solenoids/connected", "3") == ("watering", 3, None)
+    assert outbound_command("watering/pump", "2 off") == ("watering", 2, "pump", None)
+    assert outbound_command("watering/pump", "2 reset") == ("watering", 2, "pump", None)
+    assert outbound_command("shed_board/solenoids", "4 on off") == ("shed_board", 4, None, None)
+    assert outbound_command("watering/solenoids/connected", "3") == ("watering", 3, None, None)
+    assert outbound_command("watering/sensor", "1 2 on") == ("watering", 1, "sensor", 2)
+    assert outbound_command("watering/sensor", "1 2 off") == ("watering", 1, "sensor", 2)
+    assert outbound_command("watering/sensor", "1 2 reset") == ("watering", 1, "sensor", 2)
+    assert outbound_command("watering/sensor/read", "1 2") == ("watering", 1, "sensor", 2)
+    assert outbound_command("watering/sensor/connected", "1") == ("watering", 1, None, None)
     assert outbound_command("watering/solenoids/connected", "9") is None
     assert outbound_command("watering/slot/1", "Empty") is None
     assert outbound_command("watering/pump", "") is None

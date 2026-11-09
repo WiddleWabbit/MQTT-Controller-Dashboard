@@ -15,7 +15,12 @@ from fastapi.responses import JSONResponse, Response
 
 from watering_dashboard.auth import Accounts
 from watering_dashboard.command_service import CommandOutcome
-from watering_dashboard.command_service import command_pump, command_zone
+from watering_dashboard.command_service import (
+    command_pump,
+    command_sensor,
+    command_sensor_read,
+    command_zone,
+)
 from watering_dashboard.domain.bindings import pump_kind_conflicts, solenoid_kind_conflicts
 from watering_dashboard.domain.desired import ChannelId, DesiredState, parse_pump_id, parse_zone_id
 from watering_dashboard.domain.live import LiveState
@@ -446,6 +451,95 @@ def install_write_routes(
             pump_conflicts,
         )
         return _finish_command(outcome, prefix, slot, None, slot)
+
+    @app.post("/api/sensors/{sensor_id}/command")
+    async def sensor_command(sensor_id: str, request: Request) -> Response:
+        """Turn one sensor input on or off, or reset a fault.
+
+        Args:
+            sensor_id: ``prefix:slot:channel``.
+            request: JSON ``state`` of ``on``, ``off``, or ``reset``.
+
+        Returns:
+            204 when a publish was handed over, 202 when an on or off was
+            stored but the module is not online, 409 when On meets a fault
+            or Reset is not in fault, or 401 when logged out.
+        """
+        if not _authorized(request):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        parsed = parse_zone_id(sensor_id)
+        if parsed is None or parsed[0] not in repository.controllers():
+            return JSONResponse({"error": "not_found"}, status_code=404)
+        body = await _object(request)
+        if body is None or not isinstance(body.get("state"), str):
+            return JSONResponse({"error": "bad_body"}, status_code=400)
+        prefix, slot, channel = parsed
+        outcome = command_sensor(
+            desired,
+            discovery,
+            prefix,
+            slot,
+            channel,
+            body["state"],
+            clock_now(),
+        )
+        return _finish_sensor(outcome, prefix, slot, channel, body["state"])
+
+    @app.post("/api/sensors/{sensor_id}/read")
+    async def sensor_read(sensor_id: str, request: Request) -> Response:
+        """Ask one sensor input for a sample.
+
+        Args:
+            sensor_id: ``prefix:slot:channel``.
+            request: The body is ignored. The page sends ``state``.
+
+        Returns:
+            204 and one read publish, including while the slot is still
+            coming online. 401 when logged out. The override is unchanged.
+        """
+        if not _authorized(request):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        parsed = parse_zone_id(sensor_id)
+        if parsed is None or parsed[0] not in repository.controllers():
+            return JSONResponse({"error": "not_found"}, status_code=404)
+        prefix, slot, channel = parsed
+        outcome = command_sensor_read(prefix, slot, channel)
+        return _finish_sensor(outcome, prefix, slot, channel, "read")
+
+    def _finish_sensor(
+        outcome: CommandOutcome,
+        prefix: str,
+        slot: int,
+        channel: int,
+        state: str,
+    ) -> Response:
+        """Persist a sensor override and hand publishes to MQTT.
+
+        Args:
+            outcome: Result from the command service.
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            channel: Sensor index.
+            state: ``on``, ``off``, ``reset``, or ``read``. Only on and
+                off change the override row.
+
+        Returns:
+            The HTTP response. 409 and 400 publish nothing.
+        """
+        status = outcome.status
+        if status in (204, 202):
+            if state == "off":
+                when = desired.sensor_override_at(prefix, slot, channel)
+                if when is not None:
+                    repository.save_sensor_override(prefix, slot, channel, when)
+            elif state == "on":
+                repository.delete_sensor_override(prefix, slot, channel)
+            if outcome.outbounds:
+                publisher.submit(list(outcome.outbounds))
+            notify()
+        if status == 204:
+            return Response(status_code=204)
+        return JSONResponse(outcome.body, status_code=status)
 
     def _finish_command(
         outcome: CommandOutcome,

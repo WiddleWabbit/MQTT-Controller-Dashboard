@@ -2,7 +2,7 @@
 
 Commands are REST. The WebSocket is server-to-client only. Client frames other than ping are ignored. The socket does not accept commands.
 
-The served routes are setup, login, logout, session, health, live, bootstrap, layout read and replace, bindings read and replace, controllers (list, add, and delete), controller MQTT log, object MQTT log, zone commands, pump commands, schedules, site, history, and reports. A zone command id is still `prefix:slot:channel` and a pump id is `prefix:slot`, for example `watering:1:2` and `watering:1`. `state` `schedule` clears the manual hold on that one zone or pump and reapplies the current schedule result. A zone call still publishes no pump topic. Sensor read is specified below and is not served yet. `PUT /api/layout` stores the yard. A stale revision is 409 `revision_conflict` with the current document. Removing an object that a schedule still names is 409 `schedule_ref` with `schedule_ids`, and nothing is written. Deleting a bound zone or pump turns that channel off in the same transaction. Changing that block to a type that cannot keep the binding does the same. The binding dropdown uses `PUT /api/bindings`. `GET /api/schedules` returns `{"schedules":[...]}` with `phase` and `next_edge`. `PUT /api/site` stores the IANA timezone. Latitude and longitude are both null or both set.
+The served routes are setup, login, logout, session, health, live, bootstrap, layout read and replace, bindings read and replace, controllers (list, add, and delete), controller MQTT log, object MQTT log, zone commands, pump commands, sensor commands, tank zero, schedules, site, history, and reports. A zone or sensor command id is `prefix:slot:channel` and a pump id is `prefix:slot`, for example `watering:1:2` and `watering:1`. `state` `schedule` clears the manual hold on that one zone or pump and reapplies the current schedule result. A zone call still publishes no pump topic. `PUT /api/layout` stores the yard. A stale revision is 409 `revision_conflict` with the current document. Removing an object that a schedule still names is 409 `schedule_ref` with `schedule_ids`, and nothing is written. Deleting a bound zone or pump turns that channel off in the same transaction. Changing that block to a type that cannot keep the binding does the same. The binding dropdown uses `PUT /api/bindings`. `GET /api/schedules` returns `{"schedules":[...]}` with `phase` and `next_edge`. `PUT /api/site` stores the IANA timezone. Latitude and longitude are both null or both set.
 
 Field names below are what the UI sends. The schedule table stores `days_mask`. The wire format is `days`, an array of integers, Monday = 0 through Sunday = 6. `Date.getDay()` is Sunday = 0 and must not be sent raw. The UI converts.
 
@@ -34,9 +34,11 @@ Authenticated writes: everything that mutates, including pump reset and immediat
 | `GET /api/site`, `PUT /api/site` | write is auth | Timezone, latitude, longitude. Both coordinates null, or both inside range. Otherwise 400 `bad_body` and the stored row stays. |
 | `POST /api/zones/{id}/command` `{state: on\|off\|schedule}` | yes | Persists the hold or clears it. Does not publish a pump topic because of this call. 202 if the solenoid mask cannot be published yet. 204 if the mask was handed to the publisher. |
 | `POST /api/pumps/{id}/command` `{state: on\|off\|reset\|schedule}` | yes | `on` while fault is 409 `pump_fault` and publishes nothing new except the continuing `off` heartbeat. `reset` while not fault is 409. Success publishes `off` then `reset`. |
-| `POST /api/sensors/{id}/read` | yes | One `P/sensor/read`. 204. The firmware queue of four is documented in the UI and not tracked here. |
-| `GET /api/history` | no | `object_id`, `from`, `to`. 400 `bad_query` when either instant is missing or naive, or when `to` is not after `from`. 404 `not_found` for an unknown object. Ranges of 24 hours or less return stored points. Longer ranges are at most 500 points. Tank litres use the current calibration. Detail is in `docs/history.md`. |
-| `GET /api/reports` | no | `from`, `to`. 400 `bad_query` when either instant is missing or naive, or when `to` is not after `from`. One local day per tank, finished schedule runs newest first, and manual pump use. Litres are rounded to one decimal. An unknown tank level stays null. The read walks raw samples and does not use the history shortener. Detail is in `docs/reports.md`. |
+| `POST /api/sensors/{id}/command` `{state: on\|off\|reset}` | yes | `on` while fault is 409 `sensor_fault` and changes nothing. `off` stores the held-off row and publishes `off`, including during a fault. `reset` while not fault is 409 `not_fault`. Success publishes `reset` alone and leaves the row. 202 when the module is not online, after an on or off has been stored. 204 when the publish was handed over. A channel above a known count is 400 `bad_channel`. |
+| `POST /api/sensors/{id}/read` | yes | One `P/sensor/read` with payload `N M`. 204 even while the slot is still coming online. The body is ignored. The held-off row is unchanged. The firmware queue of four is not tracked. |
+| `POST /api/tanks/{object_id}/zero` | yes | Sets `zero_litres` to the current unclamped calibrated litres and returns 204. 409 `no_level` without a connected calibrated reading. 404 when that tank is missing. The body is ignored. The page sends `{state:"zero"}`. |
+| `GET /api/history` | no | `object_id`, `from`, `to`. 400 `bad_query` when either instant is missing or naive, or when `to` is not after `from`. 404 `not_found` for an unknown object. Ranges of 24 hours or less return stored points. Longer ranges are at most 500 points. Tank litres use the current calibration minus `zero_litres`. Detail is in `docs/history.md`. |
+| `GET /api/reports` | no | `from`, `to`. 400 `bad_query` when either instant is missing or naive, or when `to` is not after `from`. One local day per tank, finished schedule runs newest first, and manual pump use. Litres are rounded to one decimal. An unknown tank level stays null. `off` and `fault` have no litres. The read walks raw samples and does not use the history shortener. Detail is in `docs/reports.md`. |
 | `GET /api/live` | no | Snapshot: reported, desired, stale, fill, `mqtt_connected`, active schedule ids, `cutoff_unprotected` slots, `controllers` (`prefix` and display `name`), and `sun`. `sun` is `{elevation, azimuth}` in degrees, or null when a coordinate is missing. |
 | `GET /api/ws` | no | Upgrade. If `Origin` is present, its host must equal the request `Host`. Otherwise 403 and the socket is not taken. A missing `Origin` is allowed. First message is a snapshot. Later messages are snapshots on change and on the 30-second stale sweep. |
 
@@ -71,7 +73,7 @@ Bootstrap, `GET /api/bootstrap`:
 }
 ```
 
-Live snapshot and the WebSocket frame use the same `live` object, with `"type": "snapshot"` on the socket only. `levels` is one row per tank (`object_id`, `litres`, `fill_fraction`, `raw`), computed from the current calibration. A tank with no level has `litres` null and `fill_fraction` 0:
+Live snapshot and the WebSocket frame use the same `live` object, with `"type": "snapshot"` on the socket only. `levels` is one row per tank (`object_id`, `litres`, `fill_fraction`, `raw`), computed from the current calibration after subtracting `zero_litres`. A tank with no level has `litres` null and `fill_fraction` 0. A desired row with `kind` `sensor`, `on` false, and `manual_hold` true is one input held off. A missing sensor row means that input should be on.
 
 ```json
 {
@@ -121,7 +123,7 @@ Zone command and pump command:
 {"state": "reset"}
 ```
 
-`state` for a zone is `on`, `off`, or `schedule`. For a pump it is `on`, `off`, `reset`, or `schedule`.
+`state` for a zone is `on`, `off`, or `schedule`. For a pump it is `on`, `off`, `reset`, or `schedule`. For a sensor it is `on`, `off`, or `reset`. Read and zero ignore the body.
 
 Error object. Every error body has `error`. The other fields appear only when that error has them:
 
@@ -139,6 +141,14 @@ Error object. Every error body has `error`. The other fields appear only when th
 
 ```json
 {"error": "pump_fault"}
+```
+
+```json
+{"error": "sensor_fault"}
+```
+
+```json
+{"error": "no_level"}
 ```
 
 A command that is stored but not published is 202, not an error:

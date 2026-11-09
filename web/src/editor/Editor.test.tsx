@@ -220,6 +220,57 @@ describe("Editor", () => {
     expect(potsLook).not.toContain("Flat");
   });
 
+  it("offers a trellis, a tree, and a shrub on a plant and a zone", () => {
+    const plant: SceneObject = { ...tank, id: "plant-1", type: "plant", name: "Bay", colour: "green" };
+    const plantLook = panel(editor({ draft: { revision: 1, objects: [plant] }, selectedId: "plant-1" }), "appearance");
+    expect(plantLook).toContain("Trellis");
+    expect(plantLook).toContain("Tree");
+    expect(plantLook).toContain("Shrub");
+    expect(plantLook).not.toContain("Garden bed");
+    expect(plantLook).not.toContain("Pump");
+    const zone: SceneObject = { ...tank, id: "bed", type: "zone", name: "Bed", colour: "green" };
+    const zoneLook = panel(editor({ draft: { revision: 1, objects: [zone] }, selectedId: "bed" }), "appearance");
+    expect(zoneLook).toContain("Trellis");
+    expect(zoneLook).toContain("Tree");
+    expect(zoneLook).toContain("Shrub");
+    const tankLook = panel(editor({ draft: { revision: 1, objects: [tank] }, selectedId: "tank-1" }), "appearance");
+    expect(tankLook).not.toContain("Trellis");
+    expect(tankLook).not.toContain(">Tree<");
+    expect(tankLook).not.toContain("Shrub");
+    const grown = panel(
+      editor({
+        draft: { revision: 1, objects: [{ ...zone, shape: "tree", growth: "mid" }] },
+        selectedId: "bed",
+      }),
+      "appearance",
+    );
+    expect(grown).toContain('aria-label="Growth"');
+    expect(grown).toContain("Small");
+    expect(grown).toContain("Mid");
+    expect(grown).toContain("Full");
+    expect(grown).toContain('aria-pressed="true">Mid');
+    expect(grown).not.toContain("Uprights");
+    expect(grown).not.toContain("Fence");
+    expect(grown).not.toContain("Flat");
+    const trellis = panel(
+      editor({
+        draft: { revision: 1, objects: [{ ...zone, shape: "trellis", growth: "full", uprights: 11 }] },
+        selectedId: "bed",
+      }),
+      "appearance",
+    );
+    expect(trellis).toContain('aria-label="Uprights"');
+    expect(trellis).toContain('value="11"');
+    const bare = panel(
+      editor({
+        draft: { revision: 1, objects: [{ ...zone, shape: "trellis" }] },
+        selectedId: "bed",
+      }),
+      "appearance",
+    );
+    expect(bare).toContain('value="8"');
+  });
+
   it("shows fence flutes and groove measurements below the surface", () => {
     const look = panel(
       editor({

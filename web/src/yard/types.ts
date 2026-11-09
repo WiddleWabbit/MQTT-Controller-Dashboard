@@ -10,13 +10,27 @@ export type ObjectType = "decor" | "plant" | "tank" | "pump" | "zone" | "control
 /** Roof on a building. Rise is yard units above the walls. */
 export type RoofKind = "shed" | "gable";
 
+/** How far a trellis, a tree, or a shrub has grown. */
+export type PlantGrowth = "small" | "mid" | "full";
+
 /**
  * Solid the block fills.
  *
  * A missing value means a rectangle. `pump` is a centrifugal pump stored on a pump block.
- * `garden-bed`, `pot`, and `thin-pots` are stored on a zone.
+ * `garden-bed`, `pot`, and `thin-pots` are stored on a zone. `trellis`, `tree`, and
+ * `shrub` are stored on a plant or a zone.
  */
-export type BlockShape = "box" | "cylinder" | "rounded-cylinder" | "pump" | "garden-bed" | "pot" | "thin-pots";
+export type BlockShape =
+  | "box"
+  | "cylinder"
+  | "rounded-cylinder"
+  | "pump"
+  | "garden-bed"
+  | "pot"
+  | "thin-pots"
+  | "trellis"
+  | "tree"
+  | "shrub";
 
 /** Fence rib. */
 export type FenceFlute = "trapezoid" | "square" | "sawtooth";
@@ -66,9 +80,18 @@ export interface SceneObject {
   pots_across?: number;
   /** Pot rows up the height. Present on a thin-pot set. */
   pot_rows?: number;
+  /** Growth of a trellis, a tree, or a shrub. Omitted means full. */
+  growth?: PlantGrowth;
+  /** Uprights on a trellis, from 2 to 16. Omitted means 8. */
+  uprights?: number;
   capacity_litres?: number | null;
   raw_empty?: number | null;
   raw_full?: number | null;
+  /**
+   * Litres subtracted after the linear map and before the clamp.
+   * Omitted means 0.
+   */
+  zero_litres?: number;
   /** Tank ids this pump draws from. Omitted when the pump lists none. */
   source_tank_ids?: string[];
   /** Shed or gable. Present on a building and omitted on every other block. */
@@ -130,6 +153,10 @@ export interface BoxDescriptor {
   potsAcross?: number;
   /** Pot rows up the height. Present on a thin-pot set. */
   potRows?: number;
+  /** Growth of a trellis, a tree, or a shrub. Omitted on every other shape. */
+  growth?: PlantGrowth;
+  /** Uprights on a trellis. Omitted on every other shape. */
+  uprights?: number;
   /** Present on a building. */
   roof?: { kind: RoofKind; rise: number };
   /** True when a building joins the lawn. Omitted means it does not. */

@@ -273,6 +273,66 @@ def test_thin_pots_round_trip_and_reject_a_bad_grid() -> None:
             layout_from_document({"revision": 0, "objects": [item]})
 
 
+def test_plant_shapes_round_trip_and_reject_a_bad_stage() -> None:
+    """A trellis, a tree, and a shrub store a stage on a plant or a zone."""
+    for kind in ("plant", "zone"):
+        for shape in ("trellis", "tree", "shrub"):
+            for growth in ("small", "mid", "full"):
+                loaded = layout_from_document(
+                    {"revision": 1, "objects": [_zone(type=kind, shape=shape, growth=growth)]}
+                )
+                stored = loaded.objects[0]
+                assert stored.shape == shape
+                assert stored.growth == growth
+                assert stored.profile.kind == "flat"
+                document = layout_document(loaded)["objects"][0]
+                assert document["shape"] == shape
+                assert document["growth"] == growth
+                assert "profile" not in document
+                if shape == "trellis":
+                    assert stored.uprights == 8
+                    assert document["uprights"] == 8
+                else:
+                    assert stored.uprights == 0
+                    assert "uprights" not in document
+    counted = layout_from_document(
+        {"revision": 1, "objects": [_zone(type="zone", shape="trellis", growth="mid", uprights=11)]}
+    )
+    assert counted.objects[0].uprights == 11
+    assert layout_document(counted)["objects"][0]["uprights"] == 11
+    implied = layout_from_document({"revision": 0, "objects": [_zone(type="plant", shape="tree")]})
+    assert implied.objects[0].growth == "full"
+    assert layout_document(implied)["objects"][0]["growth"] == "full"
+    plain = layout_from_document({"revision": 0, "objects": [_zone()]})
+    assert plain.objects[0].growth == ""
+    assert "growth" not in layout_document(plain)["objects"][0]
+    rejected = [
+        _zone(shape="trellis", growth="sapling"),
+        _zone(shape="tree", growth=True),
+        _zone(shape="shrub", growth=1),
+        _zone(growth="full"),
+        _zone(shape="pot", growth="mid"),
+        _zone(shape="box", growth="small"),
+        _zone(type="tank", shape="tree", growth="full"),
+        _zone(type="pump", shape="pump", growth="full"),
+        _zone(type="decor", shape="shrub", growth="full"),
+        _zone(type="controller", shape="trellis", growth="small"),
+        _zone(type="building", shape="tree", growth="mid", roof={"kind": "shed", "rise": 2}),
+        _zone(type="plant", shape="tree", growth="full", profile={"kind": "fence", "flute": "square"}),
+        _zone(shape="trellis", profile={"kind": "grooves", "form": "rectangle", "depth": 0.08, "width": 0.1, "spacing": 0.4}),
+        _zone(shape="trellis", uprights=1),
+        _zone(shape="trellis", uprights=17),
+        _zone(shape="trellis", uprights=True),
+        _zone(shape="trellis", uprights=4.5),
+        _zone(shape="tree", uprights=8),
+        _zone(shape="box", uprights=8),
+        _zone(shape="pot", uprights=4),
+    ]
+    for item in rejected:
+        with pytest.raises(ValueError):
+            layout_from_document({"revision": 0, "objects": [item]})
+
+
 def test_pump_source_tanks_round_trip_and_reject_a_bad_list() -> None:
     """A pump stores tank ids. A bad list, and the field on any other type, is rejected."""
     tank = _zone(id="t1", type="tank", name="Main", colour="blue")

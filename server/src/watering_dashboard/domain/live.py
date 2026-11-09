@@ -16,6 +16,7 @@ from watering_dashboard.domain.codec import (
     SlotSnapshot,
     parse_device_topic,
     parse_pump_payload,
+    parse_sensor_inventory,
     parse_sensor_payload,
     parse_slot_line,
     parse_solenoid_inventory,
@@ -151,6 +152,11 @@ class LiveState:
             if text == "unavailable":
                 return True
             return parse_solenoid_inventory(payload) is not None
+        if device.kind == "sensor_inventory":
+            text = payload.strip()
+            if text == "unavailable":
+                return True
+            return parse_sensor_inventory(payload) is not None
         with self._lock:
             if device.kind == "slot":
                 return self._apply_slot(prefix, device, payload, received_at)

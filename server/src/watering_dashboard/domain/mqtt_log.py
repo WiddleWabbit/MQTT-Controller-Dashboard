@@ -17,23 +17,32 @@ LOG_RETENTION = timedelta(days=14)
 _COMMANDS = (
     ("/solenoids/connected", None),
     ("/solenoids", None),
+    ("/sensor/read", "sensor"),
+    ("/sensor/connected", None),
+    ("/sensor", "sensor"),
     ("/pump", "pump"),
 )
 _SLOTS = {"1", "2", "3", "4"}
 
 
-def outbound_command(topic: str, payload: str) -> tuple[str, int, str | None] | None:
-    """Return the prefix, slot, and channel kind of one outbound command.
+def outbound_command(
+    topic: str,
+    payload: str,
+) -> tuple[str, int, str | None, int | None] | None:
+    """Return the prefix, slot, kind, and channel of one outbound command.
 
     Args:
-        topic: Full command topic.
+        topic: Full command topic. Longer sensor suffixes are matched
+            before ``/sensor``, so a read is not stored as an on/off.
         payload: Firmware text. The first word is the slot, 1..4.
+            A sensor command's second word is the input, 1..16.
 
     Returns:
-        The prefix, the slot, and ``pump`` when the topic is the pump
-        command. The kind is None for a solenoid mask or an inventory
-        query, because those lines are not one channel. None when the
-        topic is not one of those commands or the slot is missing.
+        The prefix, the slot, the kind, and the channel. The kind is
+        ``pump`` or ``sensor`` for those commands, and None for a
+        solenoid mask or an inventory query. The channel is set for a
+        sensor on, off, reset, or read. None when the topic is not one
+        of those commands or the slot is missing.
     """
     for suffix, kind in _COMMANDS:
         if not topic.endswith(suffix):
@@ -44,7 +53,8 @@ def outbound_command(topic: str, payload: str) -> tuple[str, int, str | None] | 
         slot = _leading_slot(payload)
         if slot is None:
             return None
-        return prefix, slot, kind
+        channel = _sensor_channel(payload) if kind == "sensor" else None
+        return prefix, slot, kind, channel
     return None
 
 
@@ -82,6 +92,24 @@ def object_for_message(
         ):
             return item.object_id
     return None
+
+
+def _sensor_channel(payload: str) -> int | None:
+    """Read a sensor index from the second word of a command payload.
+
+    Args:
+        payload: Firmware text, ``N M`` or ``N M on|off|reset``.
+
+    Returns:
+        The sensor, 1..16, or None when the word is missing.
+    """
+    parts = payload.strip().split()
+    if len(parts) < 2 or not parts[1].isdigit():
+        return None
+    channel = int(parts[1])
+    if channel < 1 or channel > 16:
+        return None
+    return channel
 
 
 def _leading_slot(payload: str) -> int | None:

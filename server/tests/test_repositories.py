@@ -214,6 +214,6 @@ def test_version_5_controller_gains_a_name(tmp_path) -> None:
     repository.migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 6
+    assert int(version["version"]) == 7
     assert repository.controller_records() == [("watering", "watering")]
     connection.close()

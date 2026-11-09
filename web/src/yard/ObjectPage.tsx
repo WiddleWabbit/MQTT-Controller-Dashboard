@@ -6,6 +6,9 @@ import {
   pumpCommandBody,
   pumpId,
   resetAvailable,
+  sensorCommandBody,
+  sensorStatusWord,
+  tankZeroBody,
   zoneCommandBody,
   zoneId,
 } from "../live/commands";
@@ -265,7 +268,13 @@ function ObjectBody(props: {
           <p className="prefix">{linked ? linkLabel(object, props.binding) : "Not linked."}</p>
         </div>
         {object.type === "tank" ? (
-          <TankHero object={object} levels={props.levels} />
+          <TankHero
+            object={object}
+            levels={props.levels}
+            channel={channel}
+            held={manualHold}
+            staleChip={staleChip}
+          />
         ) : object.type === "controller" ? null : (
           <StatusHero
             object={object}
@@ -543,20 +552,28 @@ function NameBlock(props: {
 }
 
 /**
- * Litres headline and fill bar for one tank.
+ * Litres headline, fill bar, and sensor status for one tank.
  *
- * @param props - The tank and live levels.
+ * @param props - The tank, live levels, and the linked sensor report.
  * @returns The reading block.
  */
 function TankHero(props: {
   object: SceneObject;
   levels: TankLevelView[];
+  channel: ReportedChannel | undefined;
+  held: boolean;
+  staleChip: ReactNode;
 }) {
   const level = props.levels.find((item) => item.object_id === props.object.id);
   const litres = level?.litres ?? null;
   const capacity = props.object.capacity_litres ?? null;
   const percent = litres !== null && capacity !== null && capacity > 0 ? Math.round((litres / capacity) * 100) : null;
   const width = percent === null ? 0 : Math.min(100, Math.max(0, percent));
+  const status = props.channel === undefined ? null : sensorStatusWord(props.channel.payload);
+  const wordClass =
+    status === null
+      ? ""
+      : `status-word${status.tone === "on" ? " is-on" : status.tone === "fault" ? " is-fault" : ""}`;
   return (
     <div className="hero">
       <div className="tank-hero">
@@ -568,6 +585,17 @@ function TankHero(props: {
       <div className="tank-bar" aria-hidden="true">
         <i style={{ width: `${width}%` }} />
       </div>
+      {status !== null || props.held ? (
+        <div className="chips">
+          {status === null ? null : (
+            <p className={wordClass}>
+              {status.word}
+              {props.staleChip}
+            </p>
+          )}
+          {props.held ? <span className="overridden">Overridden</span> : null}
+        </div>
+      ) : null}
       {level === undefined ? <p className="meta">No reading.</p> : null}
       {level !== undefined && litres === null ? <p className="meta">Not calibrated.</p> : null}
     </div>
@@ -677,6 +705,7 @@ function DetailForm(props: {
   const [capacity, setCapacity] = useState(text(object.capacity_litres));
   const [rawEmpty, setRawEmpty] = useState(text(object.raw_empty));
   const [rawFull, setRawFull] = useState(text(object.raw_full));
+  const [zero, setZero] = useState(offsetText(object.zero_litres));
   const [sources, setSources] = useState<string[]>(object.source_tank_ids ?? []);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -684,9 +713,10 @@ function DetailForm(props: {
     setCapacity(text(object.capacity_litres));
     setRawEmpty(text(object.raw_empty));
     setRawFull(text(object.raw_full));
+    setZero(offsetText(object.zero_litres));
     setSources(object.source_tank_ids ?? []);
     setError("");
-  }, [object.id, object.name, object.capacity_litres, object.raw_empty, object.raw_full, sourceKey]);
+  }, [object.id, object.name, object.capacity_litres, object.raw_empty, object.raw_full, object.zero_litres, sourceKey]);
   return (
     <form
       onSubmit={(event) => {
@@ -698,6 +728,7 @@ function DetailForm(props: {
           rawEmpty,
           rawFull,
           sourceTankIds: object.type === "pump" ? sourceTankIds : undefined,
+          zero: object.type === "tank" ? zero : undefined,
         });
         if ("error" in result) {
           setError(result.error);
@@ -744,6 +775,10 @@ function DetailForm(props: {
           <label>
             Full raw
             <input aria-label="Full raw" value={rawFull} onChange={(event) => setRawFull(event.target.value)} />
+          </label>
+          <label>
+            Zero
+            <input aria-label="Zero offset" value={zero} onChange={(event) => setZero(event.target.value)} />
           </label>
         </>
       ) : null}
@@ -861,7 +896,8 @@ function slotEyebrow(object: SceneObject, binding: BindingItem | undefined): str
 }
 
 /**
- * On, Off, Reset, and Return rings for a linked zone or pump.
+ * On, Off, Reset, and Return rings for a linked zone or pump, and the
+ * sensor rings for a linked tank.
  *
  * @param props - The object, its link, and the command sender.
  * @returns The control row, or null when signed out or unlinked.
@@ -964,6 +1000,67 @@ function Commands(props: {
             <CalendarIcon />
           </CmdButton>
         ) : null}
+      </div>
+    );
+  }
+  if (props.object.type === "tank" && binding.slot !== null && binding.channel !== null) {
+    const id = zoneId(binding.prefix, binding.slot, binding.channel);
+    const payload = props.channel?.payload ?? "";
+    const connected = payload.split(" ")[0] === "connected";
+    const reportedOff = payload === "off";
+    return (
+      <div className="controls">
+        <CmdButton
+          label="On"
+          kind="go"
+          live={connected && !props.manualHold}
+          pressed={connected}
+          onClick={() => onCommand(`/api/sensors/${id}/command`, sensorCommandBody("on"))}
+        >
+          <PlayIcon />
+        </CmdButton>
+        <CmdButton
+          label="Off"
+          kind="stop"
+          live={false}
+          pressed={reportedOff}
+          onClick={() => onCommand(`/api/sensors/${id}/command`, sensorCommandBody("off"))}
+        >
+          <HaltIcon />
+        </CmdButton>
+        <CmdButton
+          label="Read"
+          kind="cal"
+          live={false}
+          pressed={false}
+          onClick={() => onCommand(`/api/sensors/${id}/read`, sensorCommandBody("read"))}
+        >
+          <ReadIcon />
+        </CmdButton>
+        {fault ? (
+          <CmdButton
+            label="Reset"
+            kind="reset"
+            live
+            pressed
+            onClick={() => {
+              if (window.confirm("Reset the sensor? It keeps its on or off choice.")) {
+                onCommand(`/api/sensors/${id}/command`, sensorCommandBody("reset"));
+              }
+            }}
+          >
+            <ResetIcon />
+          </CmdButton>
+        ) : null}
+        <CmdButton
+          label="Zero"
+          kind="cal"
+          live={false}
+          pressed={false}
+          onClick={() => onCommand(`/api/tanks/${props.object.id}/zero`, tankZeroBody())}
+        >
+          <DashIcon />
+        </CmdButton>
       </div>
     );
   }
@@ -1073,11 +1170,21 @@ function desiredRow(
   if (object.type === "pump") {
     return desiredFor(desired, binding.prefix, binding.slot, "pump", null);
   }
+  if (object.type === "tank" && binding.channel !== null) {
+    return desiredFor(desired, binding.prefix, binding.slot, "sensor", binding.channel);
+  }
   return undefined;
 }
 
 function text(value: number | null | undefined): string {
   return value === null || value === undefined ? "" : String(value);
+}
+
+function offsetText(value: number | null | undefined): string {
+  if (value === null || value === undefined || value === 0) {
+    return "";
+  }
+  return String(value);
 }
 
 function ChevronLeftIcon(): ReactNode {
@@ -1156,6 +1263,22 @@ function CalendarIcon(): ReactNode {
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <rect x="3.2" y="4.6" width="9.6" height="8.6" rx="1.4" stroke="currentColor" strokeWidth="1.4" />
       <path d="M5.4 3.4v2.4M10.6 3.4v2.4M3.2 7.4h9.6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function ReadIcon(): ReactNode {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M3.2 8.2h1.6l1.1-2.8 2.1 5.6 1.2-2.8h3.6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function DashIcon(): ReactNode {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M4.6 8h6.8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
     </svg>
   );
 }

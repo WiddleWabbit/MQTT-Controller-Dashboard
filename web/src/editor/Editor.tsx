@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { isFinishedShape } from "../yard/body";
+import { isFinishedShape, isPlantShape } from "../yard/body";
 import { outlineCorners } from "../yard/building";
 import { editModeAvailable } from "../yard/poses";
 import { grooveProfile } from "../yard/profile";
@@ -25,7 +25,9 @@ import {
   setEdgeOpen,
   setExtendsYard,
   setPosition,
+  setGrowth,
   setPotGrid,
+  setUprights,
   setRoofRise,
 } from "./edit";
 import { resizeFromAxisDrag } from "./handles";
@@ -58,12 +60,20 @@ const ROUNDED: { shape: BlockShape; label: string } = {
   label: "Rounded cylinder",
 };
 
+const PLANTS: { shape: BlockShape; label: string }[] = [
+  { shape: "trellis", label: "Trellis" },
+  { shape: "tree", label: "Tree" },
+  { shape: "shrub", label: "Shrub" },
+];
+
 /**
  * Solids the appearance tab offers for one block.
  *
  * A pump lists the rectangle, the cylinder, and the pump body. A zone
- * also lists the garden bed, the pot, and the thin-pot set. Every other
- * block lists the rectangle, the cylinder, and the rounded cylinder.
+ * also lists the garden bed, the pot, the thin-pot set, and the three
+ * plant bodies. A plant lists the rectangle, the cylinder, the rounded
+ * cylinder, and those three plant bodies. Every other block lists the
+ * rectangle, the cylinder, and the rounded cylinder.
  *
  * @param type - Block type.
  * @returns Shape buttons in display order.
@@ -79,7 +89,11 @@ function shapesFor(type: ObjectType): { shape: BlockShape; label: string }[] {
       { shape: "garden-bed", label: "Garden bed" },
       { shape: "pot", label: "Pot" },
       { shape: "thin-pots", label: "Thin pots" },
+      ...PLANTS,
     ];
+  }
+  if (type === "plant") {
+    return [...SOLIDS, ROUNDED, ...PLANTS];
   }
   return [...SOLIDS, ROUNDED];
 }
@@ -397,6 +411,42 @@ function AppearanceFields(props: { object: SceneObject; onChange: (object: Scene
           ) : null}
         </div>
       )}
+      {isPlantShape(shape) ? (
+        <div className="section">
+          <p className="eyebrow">Growth</p>
+          <div className="pills" role="group" aria-label="Growth">
+            {(
+              [
+                ["small", "Small"],
+                ["mid", "Mid"],
+                ["full", "Full"],
+              ] as const
+            ).map(([stage, label]) => (
+              <button
+                key={stage}
+                type="button"
+                aria-pressed={(object.growth ?? "full") === stage}
+                onClick={() => props.onChange(setGrowth(object, stage))}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {shape === "trellis" ? (
+            <label>
+              Uprights
+              <input
+                aria-label="Uprights"
+                type="number"
+                min={2}
+                max={16}
+                value={object.uprights ?? 8}
+                onChange={(event) => props.onChange(setUprights(object, Number(event.target.value)))}
+              />
+            </label>
+          ) : null}
+        </div>
+      ) : null}
       {shape === "thin-pots" ? (
         <div className="section">
           <p className="eyebrow">Pots</p>
@@ -835,6 +885,24 @@ function ShapeIcon(props: { shape: BlockShape }): ReactNode {
       <>
         <circle cx="10" cy="13" r="4" fill="none" stroke="currentColor" strokeWidth="1.6" />
         <path d="M14 11 22 7v3.2M14 13h10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      </>
+    ),
+    trellis: (
+      <>
+        <path d="M6 3v16M22 3v16M6 5h16M6 11h16M6 17h16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        <path d="M9 16c1.2-2 2.2-3 3.2-3s2 1 3.2 3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      </>
+    ),
+    tree: (
+      <>
+        <path d="M14 20v-6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        <circle cx="14" cy="9" r="5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      </>
+    ),
+    shrub: (
+      <>
+        <ellipse cx="10" cy="13" rx="5" ry="4" fill="none" stroke="currentColor" strokeWidth="1.6" />
+        <ellipse cx="17" cy="14" rx="5" ry="3.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
       </>
     ),
   };
