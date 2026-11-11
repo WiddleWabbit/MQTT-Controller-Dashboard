@@ -5,7 +5,8 @@ desired bits. Version 2 adds the layout and the binding set. Version 3
 adds the site, the schedules, and the schedule runtime. Version 4 adds
 history series and samples. Version 5 adds a schedule colour. Version 6
 adds a controller display name and the MQTT message log. Version 7 adds
-``desired_sensor``, one row per input held off.
+``desired_sensor``, one row per input held off. Version 8 adds
+``channel_cache.fault_reason``.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ from watering_dashboard.persistence.migrations import (
     migrate_to_5,
     migrate_to_6,
     migrate_to_7,
+    migrate_to_8,
 )
 
 _SCHEMA = """
@@ -131,6 +133,7 @@ class ChannelRow:
         channel: Channel index. None for a pump.
         payload: Canonical text.
         received_at: When the payload was handled.
+        fault_reason: Firmware reason word, or None.
     """
 
     prefix: str
@@ -139,6 +142,7 @@ class ChannelRow:
     channel: int | None
     payload: str
     received_at: datetime
+    fault_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -255,7 +259,7 @@ class Repository:
         if version_row is None:
             raise RuntimeError("unsupported schema version: None")
         version = int(version_row["version"])
-        if version > 7:
+        if version > 8:
             raise RuntimeError(f"unsupported schema version: {version}")
         if version < 2:
             migrate_to_2(self._connection)
@@ -269,6 +273,8 @@ class Repository:
             migrate_to_6(self._connection)
         if version < 7:
             migrate_to_7(self._connection)
+        if version < 8:
+            migrate_to_8(self._connection)
 
     def seed_controllers_if_empty(self, prefixes: tuple[str, ...] | list[str], now: datetime) -> None:
         """Copy config prefixes into an empty controller table.
@@ -601,6 +607,7 @@ class Repository:
         channel: int | None,
         payload: str,
         received_at: datetime,
+        fault_reason: str | None = None,
     ) -> None:
         """Overwrite one channel cache row.
 
@@ -611,18 +618,61 @@ class Repository:
             channel: Channel index. None is stored as 0 for a pump.
             payload: Canonical text.
             received_at: When the payload was handled.
+            fault_reason: Firmware reason word. None clears it. A payload
+                other than ``fault`` is stored with no reason.
         """
         stored_channel = 0 if channel is None else channel
+        stored_reason = fault_reason if payload == "fault" else None
         self._connection.execute(
             """
-            INSERT INTO channel_cache (prefix, slot, kind, channel, payload, received_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO channel_cache (
+                prefix, slot, kind, channel, payload, received_at, fault_reason
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (prefix, slot, kind, channel) DO UPDATE SET
                 payload = excluded.payload,
-                received_at = excluded.received_at
+                received_at = excluded.received_at,
+                fault_reason = excluded.fault_reason
             """,
-            (prefix, slot, kind, stored_channel, payload, _millis(received_at)),
+            (
+                prefix,
+                slot,
+                kind,
+                stored_channel,
+                payload,
+                _millis(received_at),
+                stored_reason,
+            ),
         )
+        self._connection.commit()
+
+    def set_fault_reasons(
+        self,
+        prefix: str,
+        slot: int,
+        kind: str,
+        reasons: Sequence[tuple[int | None, str | None]],
+    ) -> None:
+        """Set the fault reason on existing channel rows.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            kind: ``sensor`` or ``pump``.
+            reasons: Channel index and the reason word. None clears it.
+                A channel with no row is left absent. The payload and
+                its time are not changed.
+        """
+        for channel, reason in reasons:
+            stored_channel = 0 if channel is None else channel
+            self._connection.execute(
+                """
+                UPDATE channel_cache
+                SET fault_reason = ?
+                WHERE prefix = ? AND slot = ? AND kind = ? AND channel = ?
+                """,
+                (reason, prefix, slot, kind, stored_channel),
+            )
         self._connection.commit()
 
     def delete_channel(
@@ -771,7 +821,7 @@ class Repository:
         """
         rows = self._connection.execute(
             """
-            SELECT prefix, slot, kind, channel, payload, received_at
+            SELECT prefix, slot, kind, channel, payload, received_at, fault_reason
             FROM channel_cache
             """
         ).fetchall()
@@ -787,6 +837,9 @@ class Repository:
                     channel=None if kind == "pump" else channel,
                     payload=str(row["payload"]),
                     received_at=_from_millis(int(row["received_at"])),
+                    fault_reason=(
+                        None if row["fault_reason"] is None else str(row["fault_reason"])
+                    ),
                 )
             )
         return loaded

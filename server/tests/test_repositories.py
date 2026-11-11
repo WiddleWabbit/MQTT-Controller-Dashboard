@@ -214,6 +214,56 @@ def test_version_5_controller_gains_a_name(tmp_path) -> None:
     repository.migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 7
+    assert int(version["version"]) == 8
     assert repository.controller_records() == [("watering", "watering")]
+    connection.close()
+
+
+def test_fault_reason_round_trips_and_a_non_fault_clears_it(tmp_path) -> None:
+    """A fault reason is stored with the channel and cleared when it leaves fault."""
+    connection = connect(str(tmp_path / "reasons.sqlite"))
+    repository = Repository(connection)
+    repository.migrate()
+    assert repository.add_controller("watering", _T0)
+    repository.save_channel("watering", 1, "pump", None, "fault", _T0, "slow-start")
+    repository.save_channel("watering", 1, "sensor", 2, "fault", _T0)
+    repository.set_fault_reasons("watering", 1, "sensor", [(2, "overcurrent"), (3, "overcurrent")])
+    stored = {(row.kind, row.channel): row.fault_reason for row in repository.load_channels()}
+    assert stored[("pump", None)] == "slow-start"
+    assert stored[("sensor", 2)] == "overcurrent"
+    repository.save_channel("watering", 1, "pump", None, "off", _T0)
+    cleared = next(row for row in repository.load_channels() if row.kind == "pump")
+    assert cleared.fault_reason is None
+    connection.close()
+
+
+def test_version_7_channel_gains_a_null_fault_reason(tmp_path) -> None:
+    """An existing fault row migrates with no reason until one is published."""
+    connection = connect(str(tmp_path / "v7.sqlite"))
+    connection.execute("CREATE TABLE schema_version (version INTEGER NOT NULL)")
+    connection.execute("INSERT INTO schema_version (version) VALUES (7)")
+    connection.execute(
+        """
+        CREATE TABLE channel_cache (
+            prefix TEXT NOT NULL,
+            slot INTEGER NOT NULL,
+            kind TEXT NOT NULL,
+            channel INTEGER NOT NULL,
+            payload TEXT NOT NULL,
+            received_at INTEGER NOT NULL,
+            PRIMARY KEY (prefix, slot, kind, channel)
+        )
+        """
+    )
+    connection.execute(
+        "INSERT INTO channel_cache VALUES ('watering', 1, 'pump', 0, 'fault', 1)"
+    )
+    connection.commit()
+    Repository(connection).migrate()
+    version = connection.execute("SELECT version FROM schema_version").fetchone()
+    assert version is not None
+    assert int(version["version"]) == 8
+    row = connection.execute("SELECT fault_reason FROM channel_cache").fetchone()
+    assert row is not None
+    assert row["fault_reason"] is None
     connection.close()

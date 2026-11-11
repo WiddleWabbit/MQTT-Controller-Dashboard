@@ -2,7 +2,7 @@
 
 The session subscribes to status and publishes commands. It never subscribes to `#`, and it never publishes a retained command.
 
-`subscription_topics` in `domain/subscriptions.py` returns `<prefix>/slot/#` for each prefix in the config. That filter covers slot lines and channel topics. It does not cover `P/pump`, `P/solenoids`, or `P/sensor/read`, and it is never the broker-wide `#`. An illegal prefix (slash, space, `+`, or `#`) raises `ValueError` when the config is loaded.
+`subscription_topics` in `domain/subscriptions.py` returns `<prefix>/slot/#` for each prefix in the config. That filter covers slot lines, channel topics, and the pump and sensor fault topics. It does not cover `P/pump`, `P/solenoids`, or `P/sensor/read`, and it is never the broker-wide `#`. An illegal prefix (slash, space, `+`, or `#`) raises `ValueError` when the config is loaded.
 
 `mqtt_adapter/subscribe.py` calls `subscribe` on the client for those filters at QoS 0. `mqtt_adapter/session.py` is the reconnect loop, on its own thread, and it also publishes. Command messages are QoS 1 and retain false, on `P/solenoids`, `P/solenoids/connected`, `P/pump`, `P/sensor`, `P/sensor/read`, and `P/sensor/connected`. The connected-query payload is the slot number. A solenoid query asks for the output inventory. A sensor query asks for the input count. Neither is a desired-state mask. The HTTP side queues them; the MQTT thread writes them. Adding a prefix subscribes to `P/slot/#`. Removing one unsubscribes. Shutdown closes the socket and does not publish.
 

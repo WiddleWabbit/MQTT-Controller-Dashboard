@@ -374,7 +374,28 @@ describe("ObjectPage", () => {
     expect(faulted).toContain('aria-label="Reset"');
     expect(faulted).toContain("status-word is-fault");
     expect(faulted).toContain("Fault");
+    expect(faulted).not.toContain("Overcurrent");
     expect(faulted).not.toContain("Overridden");
+
+    const named = markup({
+      type: "tank",
+      object: tank,
+      binding: tankBinding,
+      reported: [{ ...sensor, payload: "fault", fault_reason: "overcurrent" }],
+      authenticated: true,
+      onCommand: () => undefined,
+    });
+    expect(named.indexOf("Fault")).toBeLessThan(named.indexOf("Overcurrent"));
+    expect(named).toContain("status-word is-fault");
+
+    const quiet = markup({
+      type: "tank",
+      object: tank,
+      binding: tankBinding,
+      reported: [{ ...sensor, payload: "connected 12000", fault_reason: "overcurrent" }],
+    });
+    expect(quiet).not.toContain("Overcurrent");
+    expect(quiet).not.toContain("Fault");
 
     const openJack = markup({
       type: "tank",
@@ -441,7 +462,36 @@ describe("ObjectPage", () => {
     expect(pumpView).toContain('aria-label="Edit pump"');
     expect(pumpView).toContain("House pump");
     expect(pumpView).toContain('aria-label="Reset"');
+    expect(pumpView).toContain("Fault");
+    expect(pumpView).not.toContain("Slow start");
     expect(pumpView).not.toContain("24 hours");
+
+    const pumpReason = markup({
+      type: "pump",
+      object: pump,
+      binding: { ...binding, object_id: "pump-house", channel: 1, kind: "pump" },
+      reported: [{ ...reported, kind: "pump", channel: null, payload: "fault", fault_reason: "slow-start" }],
+      authenticated: true,
+      onCommand: () => undefined,
+    });
+    expect(pumpReason.indexOf("Fault")).toBeLessThan(pumpReason.indexOf("Slow start"));
+
+    const pumpNumber = markup({
+      type: "pump",
+      object: pump,
+      binding: { ...binding, object_id: "pump-house", channel: 1, kind: "pump" },
+      reported: [{ ...reported, kind: "pump", channel: null, payload: "fault", fault_reason: "9" }],
+    });
+    expect(pumpNumber).toMatch(/status-word is-fault">\s*9\s*</);
+
+    const pumpOff = markup({
+      type: "pump",
+      object: pump,
+      binding: { ...binding, object_id: "pump-house", channel: 1, kind: "pump" },
+      reported: [{ ...reported, kind: "pump", channel: null, payload: "off", fault_reason: "slow-start" }],
+    });
+    expect(pumpOff).not.toContain("Slow start");
+    expect(pumpOff).not.toContain("Fault");
     expect(pumpView).not.toContain(">Save<");
 
     const pumpEdit = markup({

@@ -22,6 +22,7 @@ def test_injected_channel_appears_in_the_snapshot() -> None:
             "payload": "off",
             "received_at": int(_T0.timestamp() * 1000),
             "stale": False,
+            "fault_reason": None,
         }
     ]
     assert snapshot["desired"] == []
@@ -134,6 +135,72 @@ def test_fault_still_keeps_the_last_channels() -> None:
     reported = live.snapshot(_T0, mqtt_connected=True)["reported"]
     assert reported[0]["payload"] == "fault"
     assert live.snapshot(_T0, mqtt_connected=True)["slots"][0]["state"] == "fault"
+
+
+def test_pump_fault_reason_attaches_and_clears() -> None:
+    """The pump reason sits on the faulted channel and leaves with the fault."""
+    live = LiveState(("watering",))
+    assert live.apply("watering/slot/1/pump/fault", "slow-start 0", _T0) is True
+    assert live.snapshot(_T0, mqtt_connected=True)["reported"] == []
+    live.apply("watering/slot/1/pump", "fault", _T0)
+    assert live.snapshot(_T0, mqtt_connected=True)["reported"][0]["fault_reason"] == "slow-start"
+    assert live.apply("watering/slot/1/pump/fault", "nope", _T0) is False
+    assert live.snapshot(_T0, mqtt_connected=True)["reported"][0]["fault_reason"] == "slow-start"
+    assert live.apply("watering/slot/1/pump/now", "held 0 1 0 1 1 1", _T0) is False
+    assert live.apply("watering/slot/1/pump/cycle", "1 2 3 4 5 6 7 8", _T0) is False
+    assert live.apply("watering/slot/1/pump/totals", "1 2 3 4 5 6", _T0) is False
+    assert live.apply("watering/slot/1/pump/fault", "none 0", _T0) is True
+    assert live.snapshot(_T0, mqtt_connected=True)["reported"][0]["fault_reason"] is None
+    live.apply("watering/slot/1/pump/fault", "overcurrent 0", _T0)
+    live.apply("watering/slot/1/pump", "off", _T0)
+    assert live.snapshot(_T0, mqtt_connected=True)["reported"][0]["fault_reason"] is None
+
+
+def test_sensor_fault_list_names_one_input() -> None:
+    """Each input keeps its own word. Unavailable and a shorter list clear the rest."""
+    live = LiveState(("watering",))
+    live.apply("watering/slot/1/sensor/1", "off", _T0)
+    live.apply("watering/slot/1/sensor/2", "fault", _T0)
+    live.apply("watering/slot/1/sensor/3", "connected 10", _T0)
+    assert live.apply("watering/slot/1/sensors/fault", "3 none overcurrent none", _T0) is True
+    reasons = {
+        row["channel"]: row["fault_reason"]
+        for row in live.snapshot(_T0, mqtt_connected=True)["reported"]
+    }
+    assert reasons == {1: None, 2: "overcurrent", 3: None}
+    assert live.apply("watering/slot/1/sensors/fault", "3 none", _T0) is False
+    assert live.apply("watering/slot/1/sensors/fault", "1 none", _T0) is True
+    after = {
+        row["channel"]: row["fault_reason"]
+        for row in live.snapshot(_T0, mqtt_connected=True)["reported"]
+    }
+    assert after[2] is None
+    live.apply("watering/slot/1/sensors/fault", "2 none overcurrent", _T0)
+    assert live.apply("watering/slot/1/sensors/fault", "unavailable", _T0) is True
+    cleared = live.snapshot(_T0, mqtt_connected=True)["reported"]
+    assert all(row["fault_reason"] is None for row in cleared)
+
+
+def test_empty_slot_and_a_different_module_drop_fault_reasons() -> None:
+    """A reason is not kept on an empty bay or on the wrong module."""
+    live = LiveState(("watering",))
+    live.apply("watering/slot/1/pump", "fault", _T0)
+    live.apply("watering/slot/1/pump/fault", "stuck-on 0", _T0)
+    live.apply("watering/slot/1", "Empty", _T0)
+    assert live.apply("watering/slot/1/pump/fault", "stuck-on 0", _T0) is False
+    live.apply("watering/slot/1", "Online Pump addr=0x10", _T0)
+    live.apply("watering/slot/1/pump", "fault", _T0)
+    assert live.snapshot(_T0, mqtt_connected=True)["reported"][0]["fault_reason"] is None
+
+    live.apply("watering/slot/2/sensor/2", "fault", _T0)
+    live.apply("watering/slot/2/sensors/fault", "2 none overcurrent", _T0)
+    live.apply("watering/slot/2", "Online Pump addr=0x11", _T0)
+    assert live.apply("watering/slot/2/sensors/fault", "2 none overcurrent", _T0) is False
+    live.apply("watering/slot/2", "Online Sensor addr=0x11", _T0)
+    live.apply("watering/slot/2/sensor/2", "fault", _T0)
+    sensor = live.snapshot(_T0, mqtt_connected=True)["reported"]
+    slot2 = [row for row in sensor if row["slot"] == 2]
+    assert slot2[0]["fault_reason"] is None
 
 
 def test_subscription_topics_are_per_prefix_and_never_hash() -> None:

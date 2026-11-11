@@ -57,7 +57,7 @@ A lost history row between the cache update and the insert is acceptable. A lost
 - `test_should_store_sample_on_change_and_at_5_minutes_not_sooner` covers a change, a duplicate one microsecond early, and a duplicate at exactly 5 minutes.
 - `test_bucket_samples_keeps_edges_until_cap_then_bucket_ends_only` keeps a change while it fits, returns bucket ends once it does not, returns a 24-hour read unchanged, and buckets a range one second longer.
 - `test_on_seconds_counts_time_the_channel_reported_on` counts an in-window `on` and an earlier `on` with no in-window points.
-- `test_retention_deletes_rows_older_than_two_years` checks schema version 7, one old row removed, and a batch of two then one.
+- `test_retention_deletes_rows_older_than_two_years` checks schema version 8, one old row removed, and a batch of two then one.
 - `test_history_read_returns_tank_litres_and_zone_on_time` ingests a zone, the starter tank (`connected 12000` is 500 L and fill 0.5), and a pump, and reads them back.
 
 `web/src/reports/chart.test.ts` plots a fixture's litres and a zone's on/off values, and checks that the report sources do not shorten the series again. `web/src/yard/ObjectPage.test.tsx` expects the range buttons after History is opened on a zone page. A controller page has no range buttons. Its history is the prefix MQTT log, opened from the document mark. A strip of 1 2 3 4 narrows that read to one bay. Side marks in the header hide inbound or outbound lines.

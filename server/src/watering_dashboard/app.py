@@ -16,6 +16,7 @@ from watering_dashboard.auth import Accounts, ArgonHasher
 from watering_dashboard.clock import SystemClock
 from watering_dashboard.config import AppConfig, config_path, load_config
 from watering_dashboard.domain.codec import (
+    DeviceTopic,
     parse_device_topic,
     parse_pump_payload,
     parse_sensor_payload,
@@ -774,6 +775,7 @@ def _load_store(
             channel.channel,
             channel.payload,
             channel.received_at,
+            channel.fault_reason,
         )
         discovery.restore_payload(
             channel.prefix,
@@ -881,7 +883,8 @@ def _persist_status(
     device = parse_device_topic(prefix, topic)
     if device is None:
         return False
-    channel_kind = device.kind if device.kind in ("sensor", "solenoid", "pump") else None
+    log_kind = "pump" if device.kind == "pump_fault" else device.kind
+    channel_kind = log_kind if log_kind in ("sensor", "solenoid", "pump") else None
     object_id = object_for_message(bindings, prefix, device.slot, channel_kind, device.channel)
     repository.append_mqtt_log(
         prefix,
@@ -914,15 +917,57 @@ def _persist_status(
             desired.forget_other_kinds(prefix, device.slot, keep)
             repository.forget_other_module(prefix, device.slot, keep)
         return False
+    if device.kind in ("pump_fault", "sensor_fault"):
+        _store_fault_reasons(repository, live, prefix, device)
+        return False
     text = _channel_text(device.kind, payload)
     if text is None:
         return False
     if not live.keeps_channel(prefix, device.slot, device.kind):
         repository.delete_channel(prefix, device.slot, device.kind, device.channel)
         return False
-    repository.save_channel(prefix, device.slot, device.kind, device.channel, text, received_at)
+    reason = live.fault_reason(prefix, device.slot, device.kind, device.channel)
+    repository.save_channel(
+        prefix, device.slot, device.kind, device.channel, text, received_at, reason
+    )
     repository.remember_sample(prefix, device.slot, device.kind, device.channel, text, received_at)
     return False
+
+
+def _store_fault_reasons(
+    repository: Repository,
+    live: LiveState,
+    prefix: str,
+    device: DeviceTopic,
+) -> None:
+    """Write the reasons live just stored onto existing channel rows.
+
+    A missing channel row is left absent. The next channel payload
+    writes the reason it finds in the cache. History is not touched.
+
+    Args:
+        repository: Open repository.
+        live: Reported cache, already updated with this message.
+        prefix: Controller topic prefix.
+        device: Parsed pump-fault or sensor-fault topic.
+    """
+    if device.kind == "pump_fault":
+        repository.set_fault_reasons(
+            prefix,
+            device.slot,
+            "pump",
+            [(None, live.fault_reason(prefix, device.slot, "pump", None))],
+        )
+        return
+    repository.set_fault_reasons(
+        prefix,
+        device.slot,
+        "sensor",
+        [
+            (channel, live.fault_reason(prefix, device.slot, "sensor", channel))
+            for channel in range(1, 17)
+        ],
+    )
 
 
 def _channel_text(kind: str, payload: str) -> str | None:

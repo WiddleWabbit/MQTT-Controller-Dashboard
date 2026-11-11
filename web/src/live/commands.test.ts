@@ -4,6 +4,7 @@ import {
   pendingNotice,
   pumpCommandBody,
   sensorCommandBody,
+  faultReasonLabel,
   sensorStatusWord,
   tankZeroBody,
   zoneCommandBody,
@@ -46,6 +47,18 @@ describe("sensor commands", () => {
     expect(sensorStatusWord("disconnected")).toEqual({ word: "Disconnected", tone: "plain" });
     expect(sensorStatusWord("unavailable")).toEqual({ word: "Unavailable", tone: "plain" });
     expect(sensorStatusWord("ON")).toBeNull();
+  });
+
+  it("names a fault reason and hides none", () => {
+    expect(faultReasonLabel("slow-start")).toBe("Slow start");
+    expect(faultReasonLabel("stuck-on")).toBe("Stuck on");
+    expect(faultReasonLabel("overcurrent")).toBe("Overcurrent");
+    expect(faultReasonLabel("undercurrent")).toBe("Undercurrent");
+    expect(faultReasonLabel("9")).toBe("9");
+    expect(faultReasonLabel("none")).toBeNull();
+    expect(faultReasonLabel(null)).toBeNull();
+    expect(faultReasonLabel(undefined)).toBeNull();
+    expect(faultReasonLabel("256")).toBeNull();
   });
 
   it("names a sensor fault, a missing level, and an offline sensor module", () => {

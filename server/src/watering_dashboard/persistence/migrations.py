@@ -4,7 +4,7 @@ Version 1 is created by the repository. Version 2 adds the yard tables.
 Version 3 adds the site, schedules, and schedule runtime. Version 4 adds
 the history series and samples. Version 5 adds ``schedule.colour``.
 Version 6 adds the controller name and the MQTT log. Version 7 adds
-``desired_sensor``.
+``desired_sensor``. Version 8 adds ``channel_cache.fault_reason``.
 """
 
 from __future__ import annotations
@@ -207,4 +207,19 @@ def migrate_to_7(connection: sqlite3.Connection) -> None:
     """
     connection.executescript(_DESIRED_SENSOR)
     connection.execute("UPDATE schema_version SET version = 7")
+    connection.commit()
+
+
+def migrate_to_8(connection: sqlite3.Connection) -> None:
+    """Add the fault reason stored with a channel.
+
+    Args:
+        connection: Open dashboard database on version 7. Existing rows
+            keep a null reason. A file that has no channel cache still
+            advances the version.
+    """
+    columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(channel_cache)")}
+    if columns and "fault_reason" not in columns:
+        connection.execute("ALTER TABLE channel_cache ADD COLUMN fault_reason TEXT")
+    connection.execute("UPDATE schema_version SET version = 8")
     connection.commit()

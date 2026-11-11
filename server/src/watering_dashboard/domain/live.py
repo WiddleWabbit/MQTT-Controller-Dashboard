@@ -15,7 +15,9 @@ from watering_dashboard.domain.codec import (
     DeviceTopic,
     SlotSnapshot,
     parse_device_topic,
+    parse_pump_fault,
     parse_pump_payload,
+    parse_sensor_fault_list,
     parse_sensor_inventory,
     parse_sensor_payload,
     parse_slot_line,
@@ -117,6 +119,7 @@ class LiveState:
             for slot in range(1, 5)
         }
         self._channels: dict[tuple[str, int, str, int | None], _ChannelRecord] = {}
+        self._reasons: dict[tuple[str, int, str, int | None], str] = {}
         self._lock = threading.Lock()
 
     def prefixes(self) -> tuple[str, ...]:
@@ -137,9 +140,10 @@ class LiveState:
             received_at: When this process handled the message.
 
         Returns:
-            True when the cache changed. Malformed channel text, a topic
-            outside the registered prefixes, and a non-status topic return
-            False and leave the cache as it was.
+            True when the cache changed. Malformed channel or fault text,
+            a topic outside the registered prefixes, and a non-status
+            topic return False and leave the cache as it was. Pump
+            ``now``, ``cycle``, and ``totals`` are not status.
         """
         prefix = matching_prefix(self._prefixes, topic)
         if prefix is None:
@@ -160,6 +164,10 @@ class LiveState:
         with self._lock:
             if device.kind == "slot":
                 return self._apply_slot(prefix, device, payload, received_at)
+            if device.kind == "pump_fault":
+                return self._apply_pump_fault(prefix, device, payload)
+            if device.kind == "sensor_fault":
+                return self._apply_sensor_fault(prefix, device, payload)
             return self._apply_channel(prefix, device, payload, received_at)
 
     def snapshot(self, now: datetime, mqtt_connected: bool) -> dict:
@@ -233,6 +241,11 @@ class LiveState:
                     for key, record in self._channels.items()
                     if key[0] in wanted
                 }
+                self._reasons = {
+                    key: reason
+                    for key, reason in self._reasons.items()
+                    if key[0] in wanted
+                }
             self._prefixes = wanted
 
     def add_prefix(self, prefix: str) -> None:
@@ -262,6 +275,11 @@ class LiveState:
             self._channels = {
                 key: record
                 for key, record in self._channels.items()
+                if key[0] != prefix
+            }
+            self._reasons = {
+                key: reason
+                for key, reason in self._reasons.items()
                 if key[0] != prefix
             }
 
@@ -308,6 +326,7 @@ class LiveState:
         channel: int | None,
         payload: str,
         received_at: datetime,
+        fault_reason: str | None = None,
     ) -> None:
         """Load one persisted channel payload.
 
@@ -318,14 +337,43 @@ class LiveState:
             channel: Channel index. None for a pump.
             payload: Canonical payload text.
             received_at: When the payload was handled.
+            fault_reason: Stored reason word. None when the row has none.
+                ``none`` is not a stored reason.
         """
         with self._lock:
-            self._channels[(prefix, slot, kind, channel)] = _ChannelRecord(
+            key = (prefix, slot, kind, channel)
+            self._channels[key] = _ChannelRecord(
                 kind=kind,
                 channel=channel,
                 payload=payload,
                 received_at=received_at,
             )
+            if fault_reason:
+                self._reasons[key] = fault_reason
+            else:
+                self._reasons.pop(key, None)
+
+    def fault_reason(
+        self,
+        prefix: str,
+        slot: int,
+        kind: str,
+        channel: int | None,
+    ) -> str | None:
+        """Return the stored fault reason for one channel.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            kind: ``sensor`` or ``pump``.
+            channel: Channel index. None for a pump.
+
+        Returns:
+            The firmware reason word, or None when that channel has no
+            reason. ``none`` is stored as None.
+        """
+        with self._lock:
+            return self._reasons.get((prefix, slot, kind, channel))
 
     def _apply_slot(
         self,
@@ -389,17 +437,72 @@ class LiveState:
             return False
         key = (prefix, device.slot, device.kind, device.channel)
         if self._is_empty(prefix, device.slot):
-            return self._channels.pop(key, None) is not None
+            return self._forget_channel(key)
         keep = self._keep_kind(prefix, device.slot)
         if keep is not None and device.kind != keep:
-            return self._channels.pop(key, None) is not None
+            return self._forget_channel(key)
         self._channels[key] = _ChannelRecord(
             kind=device.kind,
             channel=device.channel,
             payload=text,
             received_at=received_at,
         )
+        if text != "fault":
+            self._reasons.pop(key, None)
         return True
+
+    def _apply_pump_fault(self, prefix: str, device: DeviceTopic, payload: str) -> bool:
+        """Store or clear one pump's fault reason.
+
+        Args:
+            prefix: Matched controller prefix.
+            device: Parsed pump-fault topic.
+            payload: Raw fault text.
+
+        Returns:
+            True when the stored reason changed. Malformed text returns
+            False. A reason for an empty slot, or for a slot that is
+            online as another module, is dropped and not stored.
+        """
+        reason = parse_pump_fault(payload)
+        if reason is None:
+            return False
+        key = (prefix, device.slot, "pump", None)
+        if reason == "none" or not self._accepts(prefix, device.slot, "pump"):
+            return self._set_reason(key, None)
+        return self._set_reason(key, reason)
+
+    def _apply_sensor_fault(self, prefix: str, device: DeviceTopic, payload: str) -> bool:
+        """Store or clear the fault reason of each input on one slot.
+
+        Args:
+            prefix: Matched controller prefix.
+            device: Parsed sensor-fault topic.
+            payload: Raw fault-list text.
+
+        Returns:
+            True when any stored reason changed. Malformed text returns
+            False and leaves the previous list. ``unavailable``, a count
+            of 0, and a list for a slot that is not a sensor clear the
+            stored sensor reasons.
+        """
+        report = parse_sensor_fault_list(payload)
+        if report is None:
+            return False
+        if (
+            report.clear
+            or not report.reasons
+            or not self._accepts(prefix, device.slot, "sensor")
+        ):
+            return self._clear_reasons(prefix, device.slot, "sensor")
+        changed = False
+        for offset, word in enumerate(report.reasons):
+            stored = None if word == "none" else word
+            key = (prefix, device.slot, "sensor", offset + 1)
+            changed = self._set_reason(key, stored) or changed
+        return self._clear_reasons_above(
+            prefix, device.slot, "sensor", len(report.reasons)
+        ) or changed
 
     def online_modules(self) -> list[tuple[str, int, str]]:
         """List slots that are online as a known module.
@@ -495,6 +598,7 @@ class LiveState:
             for key, record in self._channels.items()
             if key[0] != prefix or key[1] != slot
         }
+        self._clear_reasons(prefix, slot, None)
 
     def _keep_kind(self, prefix: str, slot: int) -> str | None:
         """Return the channel kind this slot accepts, if it is online.
@@ -524,6 +628,106 @@ class LiveState:
             for key, record in self._channels.items()
             if key[0] != prefix or key[1] != slot or key[2] == keep
         }
+        self._reasons = {
+            key: reason
+            for key, reason in self._reasons.items()
+            if key[0] != prefix or key[1] != slot or key[2] == keep
+        }
+
+    def _accepts(self, prefix: str, slot: int, kind: str) -> bool:
+        """Report whether this slot can keep a reason for that kind.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            kind: ``sensor`` or ``pump``.
+
+        Returns:
+            False when the slot is empty, or online as a different
+            module. True when the kinds match, or when the slot is not
+            online as a known module and is not empty. The caller holds
+            the lock.
+        """
+        if self._is_empty(prefix, slot):
+            return False
+        keep = self._keep_kind(prefix, slot)
+        return keep is None or keep == kind
+
+    def _forget_channel(self, key: tuple[str, int, str, int | None]) -> bool:
+        """Drop one channel and its reason.
+
+        Args:
+            key: Prefix, slot, kind, and channel index.
+
+        Returns:
+            True when a channel or a reason was stored. The caller holds
+            the lock.
+        """
+        removed = self._channels.pop(key, None) is not None
+        cleared = self._reasons.pop(key, None) is not None
+        return removed or cleared
+
+    def _set_reason(self, key: tuple[str, int, str, int | None], reason: str | None) -> bool:
+        """Store or clear one reason.
+
+        Args:
+            key: Prefix, slot, kind, and channel index.
+            reason: Firmware word. None clears it.
+
+        Returns:
+            True when the stored word changed. The caller holds the lock.
+        """
+        if reason is None:
+            return self._reasons.pop(key, None) is not None
+        if self._reasons.get(key) == reason:
+            return False
+        self._reasons[key] = reason
+        return True
+
+    def _clear_reasons(self, prefix: str, slot: int, kind: str | None) -> bool:
+        """Drop reasons on one slot.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            kind: Channel kind. None drops every kind on the slot.
+
+        Returns:
+            True when at least one reason was stored. The caller holds
+            the lock.
+        """
+        keys = [
+            key
+            for key in self._reasons
+            if _channel_key_matches(key, prefix, slot, kind)
+        ]
+        for key in keys:
+            del self._reasons[key]
+        return bool(keys)
+
+    def _clear_reasons_above(self, prefix: str, slot: int, kind: str, count: int) -> bool:
+        """Drop reasons whose channel index is above a count.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            kind: Channel kind.
+            count: Highest channel index that stays. 0 drops every index.
+
+        Returns:
+            True when at least one reason was stored. The caller holds
+            the lock.
+        """
+        keys = [
+            key
+            for key in self._reasons
+            if _channel_key_matches(key, prefix, slot, kind)
+            and isinstance(key[3], int)
+            and key[3] > count
+        ]
+        for key in keys:
+            del self._reasons[key]
+        return bool(keys)
 
     def _slot_view(self, prefix: str, slot: int, record: _SlotRecord) -> dict:
         """Shape one slot for the JSON snapshot.
@@ -577,7 +781,30 @@ class LiveState:
             "payload": record.payload,
             "received_at": _millis(record.received_at),
             "stale": is_stale(record.received_at, now),
+            "fault_reason": self._reasons.get(key),
         }
+
+
+def _channel_key_matches(
+    key: tuple[str, int, str, int | None],
+    prefix: str,
+    slot: int,
+    kind: str | None,
+) -> bool:
+    """Report whether a reason key belongs to one slot and kind.
+
+    Args:
+        key: Prefix, slot, kind, and channel index.
+        prefix: Controller topic prefix.
+        slot: Motherboard slot.
+        kind: Channel kind to match. None matches every kind on the slot.
+
+    Returns:
+        True when the key is on that slot and, when given, that kind.
+    """
+    if key[0] != prefix or key[1] != slot:
+        return False
+    return kind is None or key[2] == kind
 
 
 def _channel_text(kind: str, payload: str) -> str | None:

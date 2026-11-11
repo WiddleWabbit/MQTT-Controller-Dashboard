@@ -8,7 +8,9 @@ from watering_dashboard.domain.codec import (
     format_sensor_read,
     format_solenoid_mask,
     parse_device_topic,
+    parse_pump_fault,
     parse_pump_payload,
+    parse_sensor_fault_list,
     parse_sensor_inventory,
     parse_sensor_payload,
     parse_slot_line,
@@ -148,6 +150,52 @@ def test_parse_device_topic_ignores_other_prefix_and_wildcards() -> None:
     assert parse_device_topic("watering", "watering/solenoids/connected") is None
     assert parse_device_topic("watering", "watering/sensor") is None
     assert parse_device_topic("watering", "watering/sensor/connected") is None
+    pump_fault = parse_device_topic("watering", "watering/slot/1/pump/fault")
+    sensor_fault = parse_device_topic("watering", "watering/slot/2/sensors/fault")
+    assert pump_fault is not None and pump_fault.kind == "pump_fault" and pump_fault.channel is None
+    assert sensor_fault is not None and sensor_fault.kind == "sensor_fault" and sensor_fault.slot == 2
+    assert parse_device_topic("watering", "watering/slot/1/pump/now") is None
+    assert parse_device_topic("watering", "watering/slot/1/pump/cycle") is None
+    assert parse_device_topic("watering", "watering/slot/1/pump/totals") is None
+    assert parse_device_topic("watering", "watering/slot/1/sensors/fault/1") is None
+
+
+def test_parse_pump_fault_reason_and_index() -> None:
+    """A pump fault is one reason word and an index. The index is not kept."""
+    assert parse_pump_fault("slow-start 0") == "slow-start"
+    assert parse_pump_fault("overcurrent 0") == "overcurrent"
+    assert parse_pump_fault("undercurrent 0") == "undercurrent"
+    assert parse_pump_fault("stuck-on 0") == "stuck-on"
+    assert parse_pump_fault("none 0") == "none"
+    assert parse_pump_fault("9 0") == "9"
+    assert parse_pump_fault("  slow-start   0\n") == "slow-start"
+    assert parse_pump_fault("09 0") == "9"
+    assert parse_pump_fault("slow-start") is None
+    assert parse_pump_fault("slow-start 0 extra") is None
+    assert parse_pump_fault("ON 0") is None
+    assert parse_pump_fault("-1 0") is None
+    assert parse_pump_fault("256 0") is None
+    assert parse_pump_fault("unavailable") is None
+    assert parse_pump_fault("") is None
+
+
+def test_parse_sensor_fault_list() -> None:
+    """A sensor fault list is a count and one reason per input."""
+    listed = parse_sensor_fault_list("3 none overcurrent none")
+    assert listed is not None and listed.clear is False
+    assert listed.reasons == ("none", "overcurrent", "none")
+    decimal = parse_sensor_fault_list("1 9")
+    assert decimal is not None and decimal.reasons == ("9",)
+    empty = parse_sensor_fault_list("0")
+    assert empty is not None and empty.clear is False and empty.reasons == ()
+    gone = parse_sensor_fault_list(" unavailable\n")
+    assert gone is not None and gone.clear is True and gone.reasons == ()
+    assert parse_sensor_fault_list("3 none") is None
+    assert parse_sensor_fault_list("3 none overcurrent none extra") is None
+    assert parse_sensor_fault_list("17 " + " ".join(["none"] * 17)) is None
+    assert parse_sensor_fault_list("3 NONE none none") is None
+    assert parse_sensor_fault_list("2 slow-start none") is None
+    assert parse_sensor_fault_list("") is None
 
 
 def test_parse_solenoid_inventory() -> None:

@@ -45,7 +45,18 @@ SlotState = Literal[
     "unknown",
 ]
 SensorStatus = Literal["connected", "disconnected", "unavailable", "off", "fault"]
-DeviceKind = Literal["slot", "sensor", "solenoid", "pump", "inventory", "sensor_inventory"]
+DeviceKind = Literal[
+    "slot",
+    "sensor",
+    "solenoid",
+    "pump",
+    "inventory",
+    "sensor_inventory",
+    "pump_fault",
+    "sensor_fault",
+]
+_PUMP_FAULT_WORDS = frozenset({"none", "slow-start", "overcurrent", "undercurrent", "stuck-on"})
+_SENSOR_FAULT_WORDS = frozenset({"none", "overcurrent"})
 
 
 @dataclass(frozen=True)
@@ -87,10 +98,10 @@ class DeviceTopic:
 
     Args:
         kind: ``slot``, ``sensor``, ``solenoid``, ``pump``, ``inventory``,
-            or ``sensor_inventory``.
+            ``sensor_inventory``, ``pump_fault``, or ``sensor_fault``.
         slot: Motherboard slot, 1..4.
         channel: Sensor or solenoid index, 1..16. None for a slot, pump,
-            or either inventory topic.
+            either inventory topic, or a fault topic.
     """
 
     kind: DeviceKind
@@ -214,6 +225,70 @@ def parse_solenoid_inventory(payload: str) -> SolenoidInventory | None:
     return _parse_index_list(payload)
 
 
+@dataclass(frozen=True)
+class SensorFaultReport:
+    """One parsed ``P/slot/N/sensors/fault`` payload.
+
+    Args:
+        clear: True when the payload is ``unavailable`` and every stored
+            reason for that slot should be dropped.
+        reasons: One word per input, in index order. Empty when ``clear``
+            is true or the count is 0. ``none`` means that input has no
+            fault. A decimal is the reason byte.
+    """
+
+    clear: bool
+    reasons: tuple[str, ...]
+
+
+def parse_pump_fault(payload: str) -> str | None:
+    """Parse ``P/slot/N/pump/fault``.
+
+    Args:
+        payload: Raw MQTT text. One reason word, then the pump index,
+            for example ``slow-start 0`` or ``9 0``.
+
+    Returns:
+        The reason, including ``none``, or None when a token is missing,
+        extra, unknown, or the reason byte is above 255. The index is
+        checked and not returned.
+    """
+    parts = _strip_ends(payload).split()
+    if len(parts) != 2 or not parts[1].isdigit():
+        return None
+    return _fault_token(parts[0], _PUMP_FAULT_WORDS)
+
+
+def parse_sensor_fault_list(payload: str) -> SensorFaultReport | None:
+    """Parse ``P/slot/N/sensors/fault``.
+
+    Args:
+        payload: Raw MQTT text. The count, then one reason per input,
+            for example ``3 none overcurrent none``. ``unavailable``
+            clears the list.
+
+    Returns:
+        The report, or None when the count is above 16, the number of
+        words does not match, or a word is not a sensor reason.
+    """
+    text = _strip_ends(payload)
+    if text == "unavailable":
+        return SensorFaultReport(clear=True, reasons=())
+    parts = text.split()
+    if not parts or not parts[0].isdigit():
+        return None
+    count = int(parts[0])
+    if count > 16 or len(parts) != count + 1:
+        return None
+    reasons: list[str] = []
+    for token in parts[1:]:
+        word = _fault_token(token, _SENSOR_FAULT_WORDS)
+        if word is None:
+            return None
+        reasons.append(word)
+    return SensorFaultReport(clear=False, reasons=tuple(reasons))
+
+
 def parse_sensor_inventory(payload: str) -> SolenoidInventory | None:
     """Parse ``P/slot/N/sensors``.
 
@@ -239,9 +314,11 @@ def parse_device_topic(prefix: str, topic: str) -> DeviceTopic | None:
         topic: Full topic.
 
     Returns:
-        A slot, sensor, solenoid, pump, or inventory reference with
-        1-based indexes, or None if the topic is outside the contract
-        or the prefix. ``P/sensor/read`` is a command and returns None.
+        A slot, sensor, solenoid, pump, inventory, or fault reference
+        with 1-based indexes, or None if the topic is outside the
+        contract or the prefix. ``P/sensor/read`` is a command and
+        returns None. Pump ``now``, ``cycle``, and ``totals`` return
+        None.
     """
     if prefix == "" or any(mark in topic for mark in ("+", "#")):
         return None
@@ -255,6 +332,12 @@ def parse_device_topic(prefix: str, topic: str) -> DeviceTopic | None:
     sensors = re.fullmatch(rf"slot/({_SLOT_NUMBER})/sensors", rest)
     if sensors is not None:
         return DeviceTopic(kind="sensor_inventory", slot=int(sensors.group(1)))
+    pump_fault = re.fullmatch(rf"slot/({_SLOT_NUMBER})/pump/fault", rest)
+    if pump_fault is not None:
+        return DeviceTopic(kind="pump_fault", slot=int(pump_fault.group(1)))
+    sensor_fault = re.fullmatch(rf"slot/({_SLOT_NUMBER})/sensors/fault", rest)
+    if sensor_fault is not None:
+        return DeviceTopic(kind="sensor_fault", slot=int(sensor_fault.group(1)))
     match = _DEVICE.fullmatch(rest)
     if match is None:
         return None
@@ -383,6 +466,27 @@ def _parse_index_list(payload: str) -> SolenoidInventory | None:
     if any(channel < 1 or channel > count for channel in connected):
         return None
     return SolenoidInventory(count=count, connected=frozenset(connected))
+
+
+def _fault_token(token: str, words: frozenset[str]) -> str | None:
+    """Return a fault reason word, or the decimal byte without leading zeros.
+
+    Args:
+        token: One payload word.
+        words: Reason names this module publishes, including ``none``.
+
+    Returns:
+        The word, or the decimal ``0``..``255``. None when the token is
+        some other text or a number above 255.
+    """
+    if token in words:
+        return token
+    if not token.isdigit():
+        return None
+    value = int(token)
+    if value > 255:
+        return None
+    return str(value)
 
 
 def _strip_ends(payload: str) -> str:

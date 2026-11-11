@@ -7,6 +7,7 @@ import {
   pumpId,
   resetAvailable,
   sensorCommandBody,
+  faultReasonLabel,
   sensorStatusWord,
   tankZeroBody,
   zoneCommandBody,
@@ -593,6 +594,7 @@ function TankHero(props: {
               {props.staleChip}
             </p>
           )}
+          <FaultReasonChip payload={props.channel?.payload} reason={props.channel?.fault_reason} />
           {props.held ? <span className="overridden">Overridden</span> : null}
         </div>
       ) : null}
@@ -675,6 +677,7 @@ function StatusHero(props: {
           {word}
           {props.staleChip}
         </p>
+        <FaultReasonChip payload={props.channel?.payload} reason={props.channel?.fault_reason} />
         {holdChip}
       </div>
       {props.cutoff && props.object.type === "zone" ? (
@@ -689,6 +692,23 @@ function StatusHero(props: {
       ) : null}
     </div>
   );
+}
+
+/**
+ * Reason chip shown beside Fault.
+ *
+ * @param props - The channel payload and the firmware reason word.
+ * @returns The chip, or null when the channel is not faulted or the reason is empty.
+ */
+function FaultReasonChip(props: { payload: string | undefined; reason: string | null | undefined }) {
+  if (props.payload !== "fault") {
+    return null;
+  }
+  const label = faultReasonLabel(props.reason);
+  if (label === null) {
+    return null;
+  }
+  return <p className="status-word is-fault">{label}</p>;
 }
 
 function DetailForm(props: {

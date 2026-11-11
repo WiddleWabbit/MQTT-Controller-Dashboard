@@ -170,6 +170,52 @@ def test_injected_message_is_on_the_live_snapshot() -> None:
         assert client.get("/api/live").json()["reported"][0]["stale"] is True
 
 
+def test_fault_reason_is_live_logged_and_not_a_history_sample(tmp_path: Path) -> None:
+    """A pump reason survives restart, and the fault topic is not a sample."""
+    from watering_dashboard.persistence.database import connect
+    from watering_dashboard.persistence.repository import Repository
+
+    path = tmp_path / "dashboard.sqlite"
+    app = create_app(_config(str(path)), clock_now=lambda: _T0, start_mqtt=False)
+    with TestClient(app) as client:
+        _feed(app, client, "watering/slot/1/sensor/1", "off", _T0)
+        _feed(app, client, "watering/slot/1/sensor/2", "fault", _T0)
+        _feed(app, client, "watering/slot/1/sensors/fault", "2 none overcurrent", _T0)
+        _feed(app, client, "watering/slot/1/sensors/fault", "nope", _T0)
+        sensors = {
+            row["channel"]: row["fault_reason"]
+            for row in client.get("/api/live").json()["reported"]
+            if row["kind"] == "sensor"
+        }
+        assert sensors == {1: None, 2: "overcurrent"}
+        _feed(app, client, "watering/slot/1/pump", "fault", _T0)
+        _feed(app, client, "watering/slot/1/pump/fault", "slow-start 0", _T0)
+        pump = next(row for row in client.get("/api/live").json()["reported"] if row["kind"] == "pump")
+        assert pump["payload"] == "fault"
+        assert pump["fault_reason"] == "slow-start"
+        messages = client.get("/api/controllers/watering/slots/1/log").json()["messages"]
+        assert [row["payload"] for row in messages if row["topic"].endswith("/pump/fault")] == ["slow-start 0"]
+    app = create_app(_config(str(path)), clock_now=lambda: _T0, start_mqtt=False)
+    with TestClient(app) as client:
+        pump = next(row for row in client.get("/api/live").json()["reported"] if row["kind"] == "pump")
+        assert pump["fault_reason"] == "slow-start"
+        _feed(app, client, "watering/slot/1/pump", "off", _T0 + timedelta(seconds=1))
+        pump = next(row for row in client.get("/api/live").json()["reported"] if row["kind"] == "pump")
+        assert pump["fault_reason"] is None
+        _feed(app, client, "watering/slot/1/sensors/fault", "unavailable", _T0 + timedelta(seconds=1))
+        sensors = [
+            row["fault_reason"]
+            for row in client.get("/api/live").json()["reported"]
+            if row["kind"] == "sensor"
+        ]
+        assert sensors == [None, None]
+    connection = connect(str(path))
+    repository = Repository(connection)
+    points = repository.samples_between("watering", 1, "pump", None, _T0, _T0 + timedelta(hours=1))
+    assert [point.payload for point in points] == ["fault", "off"]
+    connection.close()
+
+
 def test_swapping_in_a_pump_drops_the_previous_module() -> None:
     """An online pump removes the old channels and a solenoid hold."""
     app = create_app(_config(), clock_now=lambda: _T0, start_mqtt=False)

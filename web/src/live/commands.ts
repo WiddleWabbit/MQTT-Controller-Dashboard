@@ -91,6 +91,40 @@ export function sensorStatusWord(payload: string): SensorStatusWord | null {
 }
 
 /**
+ * Map a firmware fault reason to the chip beside Fault.
+ *
+ * `none` and a missing reason have no chip. A hyphenated word is shown
+ * with a space. A reason byte is shown as digits.
+ *
+ * @param reason - Word from the live snapshot, or null.
+ * @returns The chip text, or null when there is nothing to show.
+ */
+export function faultReasonLabel(reason: string | null | undefined): string | null {
+  if (reason == null || reason === "" || reason === "none") {
+    return null;
+  }
+  if (reason === "slow-start") {
+    return "Slow start";
+  }
+  if (reason === "stuck-on") {
+    return "Stuck on";
+  }
+  if (reason === "overcurrent") {
+    return "Overcurrent";
+  }
+  if (reason === "undercurrent") {
+    return "Undercurrent";
+  }
+  if (/^\d+$/.test(reason)) {
+    const value = Number(reason);
+    if (value >= 0 && value <= 255) {
+      return String(value);
+    }
+  }
+  return null;
+}
+
+/**
  * Sentence for a command that was stored and not published.
  *
  * @param path - Request path.

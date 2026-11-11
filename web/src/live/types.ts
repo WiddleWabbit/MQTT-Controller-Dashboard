@@ -7,6 +7,8 @@ export interface ReportedChannel {
   payload: string;
   received_at: number;
   stale: boolean;
+  /** Firmware fault word, such as `slow-start`. Null when none is known. Absent on an older snapshot. */
+  fault_reason?: string | null;
 }
 
 /** One motherboard slot. Slot lines are not stale-badged. */
