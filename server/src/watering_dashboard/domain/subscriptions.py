@@ -1,8 +1,9 @@
 """Status subscriptions for a read-only watcher.
 
-Command topics are not included. The broker filter is ``P/slot/#`` for each
-registered prefix, which covers slot lines and channel topics and does not
-cover ``P/pump``, ``P/solenoids``, or ``P/sensor/read``.
+Command topics are not included. The broker filters are ``P/slot/#`` and
+``P/controller`` for each registered prefix. The slot filter covers slot
+lines and channel topics. Neither filter covers ``P/pump``, ``P/solenoids``,
+or ``P/sensor/read``.
 """
 
 from __future__ import annotations
@@ -68,8 +69,9 @@ def subscription_topics(prefixes: Sequence[str]) -> list[str]:
         prefixes: Controller topic prefixes from config.
 
     Returns:
-        ``"<prefix>/slot/#"`` for each prefix, in order. The list never
-        contains the broker-wide filter ``#``.
+        ``"<prefix>/slot/#"`` then ``"<prefix>/controller"`` for each
+        prefix, in that order. The list never contains the broker-wide
+        filter ``#``.
 
     Raises:
         ValueError: A prefix is empty, contains a wildcard, or contains a slash.
@@ -78,8 +80,10 @@ def subscription_topics(prefixes: Sequence[str]) -> list[str]:
     for prefix in prefixes:
         if _PREFIX.fullmatch(prefix) is None:
             raise ValueError(f"illegal controller prefix: {prefix!r}")
-        topic = f"{prefix}/slot/#"
-        if topic == "#":
+        slot_topic = f"{prefix}/slot/#"
+        controller_topic = f"{prefix}/controller"
+        if slot_topic == "#" or controller_topic == "#":
             raise ValueError("refusing broker-wide subscription")
-        topics.append(topic)
+        topics.append(slot_topic)
+        topics.append(controller_topic)
     return topics

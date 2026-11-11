@@ -309,10 +309,21 @@ def create_app(
             longitude,
         )
         by_name = {prefix: label for prefix, label in names_box["rows"]}
-        document_body["controllers"] = [
-            {"prefix": prefix, "name": by_name.get(prefix, prefix)}
-            for prefix in document_body["prefixes"]
-        ]
+        by_revision = {
+            item["prefix"]: item
+            for item in document_body.get("revisions", [])
+            if isinstance(item, dict)
+        }
+        controllers = []
+        for prefix in document_body["prefixes"]:
+            row = {"prefix": prefix, "name": by_name.get(prefix, prefix)}
+            revision = by_revision.get(prefix)
+            if isinstance(revision, dict):
+                row["board"] = revision["board"]
+                row["firmware"] = revision["firmware"]
+            controllers.append(row)
+        document_body["controllers"] = controllers
+        document_body.pop("revisions", None)
         return document_body
 
     app = build_api(cache, now, connection.get, hub, document)
@@ -881,7 +892,7 @@ def _persist_status(
     if prefix is None:
         return False
     device = parse_device_topic(prefix, topic)
-    if device is None:
+    if device is None or device.kind == "controller":
         return False
     log_kind = "pump" if device.kind == "pump_fault" else device.kind
     channel_kind = log_kind if log_kind in ("sensor", "solenoid", "pump") else None

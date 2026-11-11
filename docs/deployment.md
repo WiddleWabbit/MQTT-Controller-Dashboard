@@ -4,7 +4,7 @@ The watcher runs by hand from a virtual environment. It only subscribes to MQTT.
 
 ## Requirements
 
-CPython 3.12 or newer, and Node.js 22 or newer for the page. The broker is the Mosquitto already used by the controllers. The dashboard user needs permission to subscribe to `<prefix>/slot/#` and to publish `<prefix>/solenoids`, `<prefix>/solenoids/connected`, and `<prefix>/pump`.
+CPython 3.12 or newer, and Node.js 22 or newer for the page. The broker is the Mosquitto already used by the controllers. The dashboard user needs permission to subscribe to `<prefix>/slot/#` and `<prefix>/controller`, and to publish `<prefix>/solenoids`, `<prefix>/solenoids/connected`, and `<prefix>/pump`.
 
 ## Config
 

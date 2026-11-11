@@ -157,6 +157,27 @@ def test_health_and_live_before_any_message() -> None:
         assert client.post("/api/pumps/p1/command", json={"state": "on"}).status_code == 401
 
 
+def test_controller_and_slot_revisions_reach_the_page() -> None:
+    """The page document carries both identities and drops the raw list."""
+    app = create_app(_config(), clock_now=lambda: _T0, start_mqtt=False)
+    with TestClient(app) as client:
+        app.state.ingest("watering/controller", "board 1 firmware 8", _T0)
+        app.state.ingest(
+            "watering/slot/1",
+            "Online Sensor addr=0x10 board 2 firmware 1",
+            _T0,
+        )
+        app.state.ingest("watering/controller", "nope", _T0)
+        live = client.get("/api/live").json()
+        assert "revisions" not in live
+        assert live["controllers"][0]["board"] == 1
+        assert live["controllers"][0]["firmware"] == 8
+        slot = next(row for row in live["slots"] if row["slot"] == 1)
+        assert slot["board"] == 2
+        assert slot["firmware"] == 1
+        assert slot["state"] == "online"
+
+
 def test_injected_message_is_on_the_live_snapshot() -> None:
     """Ingest updates the document the page reads."""
     clock = _Clock()
@@ -439,14 +460,17 @@ def test_origin_allowed_compares_host() -> None:
 
 
 def test_subscribe_status_never_publishes_and_never_uses_hash() -> None:
-    """The subscribe helper only opens P/slot/# filters."""
+    """The subscribe helper opens P/slot/# and P/controller."""
     import asyncio
 
     async def _run() -> None:
         fake = _FakeMqtt()
         topics = await subscribe_status(fake, ["watering"])
-        assert topics == ["watering/slot/#"]
-        assert fake.subscriptions == [("watering/slot/#", 0)]
+        assert topics == ["watering/slot/#", "watering/controller"]
+        assert fake.subscriptions == [
+            ("watering/slot/#", 0),
+            ("watering/controller", 0),
+        ]
         assert fake.publishes == []
         assert "#" not in topics
 

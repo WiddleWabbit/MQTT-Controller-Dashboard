@@ -20,6 +20,10 @@ export interface SlotView {
   address: string | null;
   type_id: string | null;
   reason: string | null;
+  /** Daughter board revision. Absent on an older snapshot. */
+  board?: number | null;
+  /** Daughter firmware revision. Absent on an older snapshot. */
+  firmware?: number | null;
   received_at: number | null;
   address_warning: boolean;
 }
@@ -47,6 +51,10 @@ export interface MqttLogLine {
 export interface ControllerName {
   prefix: string;
   name: string;
+  /** Controller board revision. Absent until `{id}/controller` arrives. */
+  board?: number | null;
+  /** Controller firmware revision. Absent until `{id}/controller` arrives. */
+  firmware?: number | null;
 }
 
 /** Full snapshot pushed by the watcher. */

@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from watering_dashboard.domain.codec import (
     DeviceTopic,
     SlotSnapshot,
+    parse_controller_identity,
     parse_device_topic,
     parse_pump_fault,
     parse_pump_payload,
@@ -40,6 +41,8 @@ class _SlotRecord:
     address: int | None = None
     type_id: int | None = None
     reason: str | None = None
+    board: int | None = None
+    firmware: int | None = None
     received_at: datetime | None = None
 
 
@@ -120,6 +123,7 @@ class LiveState:
         }
         self._channels: dict[tuple[str, int, str, int | None], _ChannelRecord] = {}
         self._reasons: dict[tuple[str, int, str, int | None], str] = {}
+        self._revisions: dict[str, tuple[int, int]] = {}
         self._lock = threading.Lock()
 
     def prefixes(self) -> tuple[str, ...]:
@@ -162,6 +166,8 @@ class LiveState:
                 return True
             return parse_sensor_inventory(payload) is not None
         with self._lock:
+            if device.kind == "controller":
+                return self._apply_controller(prefix, payload)
             if device.kind == "slot":
                 return self._apply_slot(prefix, device, payload, received_at)
             if device.kind == "pump_fault":
@@ -191,11 +197,16 @@ class LiveState:
                 self._channel_view(key, record, now)
                 for key, record in sorted(self._channels.items())
             ]
+            revisions = [
+                {"prefix": prefix, "board": board, "firmware": firmware}
+                for prefix, (board, firmware) in sorted(self._revisions.items())
+            ]
         return {
             "mqtt_connected": mqtt_connected,
             "prefixes": list(self._prefixes),
             "slots": slots,
             "reported": reported,
+            "revisions": revisions,
             "desired": [],
             "active_schedule_ids": [],
             "cutoff_unprotected": [],
@@ -245,6 +256,11 @@ class LiveState:
                     key: reason
                     for key, reason in self._reasons.items()
                     if key[0] in wanted
+                }
+                self._revisions = {
+                    prefix: revision
+                    for prefix, revision in self._revisions.items()
+                    if prefix in wanted
                 }
             self._prefixes = wanted
 
@@ -400,6 +416,8 @@ class LiveState:
             address=parsed.address,
             type_id=parsed.type_id,
             reason=parsed.reason,
+            board=parsed.board,
+            firmware=parsed.firmware,
             received_at=received_at,
         )
         if parsed.state == "empty":
@@ -408,6 +426,25 @@ class LiveState:
         keep = online_channel_kind(parsed.state, parsed.kind)
         if keep is not None:
             self._drop_other_unlocked(prefix, device.slot, keep)
+        return True
+
+    def _apply_controller(self, prefix: str, payload: str) -> bool:
+        """Store one controller identity line.
+
+        Args:
+            prefix: Matched controller prefix.
+            payload: Raw ``board N firmware N`` text.
+
+        Returns:
+            True when the stored revisions change. A malformed payload
+            leaves the previous revisions in place.
+        """
+        parsed = parse_controller_identity(payload)
+        if parsed is None:
+            return False
+        if self._revisions.get(prefix) == parsed:
+            return False
+        self._revisions[prefix] = parsed
         return True
 
     def _apply_channel(
@@ -752,6 +789,8 @@ class LiveState:
             "address": None if record.address is None else f"0x{record.address:02x}",
             "type_id": None if record.type_id is None else f"0x{record.type_id:04x}",
             "reason": record.reason,
+            "board": record.board,
+            "firmware": record.firmware,
             "received_at": _millis(record.received_at),
             "address_warning": warning,
         }

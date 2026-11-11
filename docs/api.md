@@ -39,7 +39,7 @@ Authenticated writes: everything that mutates, including pump reset and immediat
 | `POST /api/tanks/{object_id}/zero` | yes | Sets `zero_litres` to the current unclamped calibrated litres and returns 204. 409 `no_level` without a connected calibrated reading. 404 when that tank is missing. The body is ignored. The page sends `{state:"zero"}`. |
 | `GET /api/history` | no | `object_id`, `from`, `to`. 400 `bad_query` when either instant is missing or naive, or when `to` is not after `from`. 404 `not_found` for an unknown object. Ranges of 24 hours or less return stored points. Longer ranges are at most 500 points. Tank litres use the current calibration minus `zero_litres`. Detail is in `docs/history.md`. |
 | `GET /api/reports` | no | `from`, `to`. 400 `bad_query` when either instant is missing or naive, or when `to` is not after `from`. One local day per tank, finished schedule runs newest first, and manual pump use. Litres are rounded to one decimal. An unknown tank level stays null. `off` and `fault` have no litres. The read walks raw samples and does not use the history shortener. Detail is in `docs/reports.md`. |
-| `GET /api/live` | no | Snapshot: reported, desired, stale, fill, `mqtt_connected`, active schedule ids, `cutoff_unprotected` slots, `controllers` (`prefix` and display `name`), and `sun`. `sun` is `{elevation, azimuth}` in degrees, or null when a coordinate is missing. Each reported channel has `fault_reason`: the firmware word (`slow-start`, `overcurrent`, `undercurrent`, `stuck-on`, or a decimal), or null. |
+| `GET /api/live` | no | Snapshot: reported, desired, stale, fill, `mqtt_connected`, active schedule ids, `cutoff_unprotected` slots, `controllers`, and `sun`. A controller row is `prefix`, display `name`, and `board` plus `firmware` when `{prefix}/controller` has been accepted. A slot row adds `board` and `firmware`, or null when that line had no revision suffix. There is no `revisions` key. `sun` is `{elevation, azimuth}` in degrees, or null when a coordinate is missing. Each reported channel has `fault_reason`: the firmware word (`slow-start`, `overcurrent`, `undercurrent`, `stuck-on`, or a decimal), or null. |
 | `GET /api/ws` | no | Upgrade. If `Origin` is present, its host must equal the request `Host`. Otherwise 403 and the socket is not taken. A missing `Origin` is allowed. First message is a snapshot. Later messages are snapshots on change and on the 30-second stale sweep. |
 
 Session cookie: name `wd_session`, httpOnly, SameSite=Lax, Path=/, no Domain attribute (host-only), Max-Age 30 days. `Secure` when the request is HTTPS or `cookie_secure` is true. The token is 32 random bytes, stored as a SHA-256 hash. Login failures are generic. After 5 failures in the process, each further attempt waits 2 seconds. There is no permanent lockout.
@@ -81,7 +81,7 @@ Live snapshot and the WebSocket frame use the same `live` object, with `"type": 
   "mqtt_connected": true,
   "prefixes": ["watering"],
   "slots": [
-    {"prefix": "watering", "slot": 1, "state": "online", "kind": "Solenoid", "address": "0x10", "type_id": null, "reason": null, "received_at": 1780000000000, "address_warning": false}
+    {"prefix": "watering", "slot": 1, "state": "online", "kind": "Solenoid", "address": "0x10", "type_id": null, "reason": null, "received_at": 1780000000000, "address_warning": false, "board": 1, "firmware": 3}
   ],
   "reported": [
     {"prefix": "watering", "slot": 1, "kind": "solenoid", "channel": 1, "payload": "off", "received_at": 1780000000000, "stale": false, "fault_reason": null}

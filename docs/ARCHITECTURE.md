@@ -102,7 +102,7 @@ Those Python and React paths are the target layout. The yard slice adds `domain/
 
 ## Runtime
 
-Startup opens SQLite, loads persisted state, connects to Mosquitto, and subscribes to `P/slot/#` for each registered prefix. It does not subscribe to `#`. Before the first publish of each MQTT session it runs the schedule tick, so a window that ended while the process was down is turned off before anything is published. Shutdown flushes nothing extra, disconnects, and does not publish an all-off burst. The firmware then turns pumps off within 3 minutes and solenoids off within 15.
+Startup opens SQLite, loads persisted state, connects to Mosquitto, and subscribes to `P/slot/#` and `P/controller` for each registered prefix. It does not subscribe to `#`. Before the first publish of each MQTT session it runs the schedule tick, so a window that ended while the process was down is turned off before anything is published. Shutdown flushes nothing extra, disconnects, and does not publish an all-off burst. The firmware then turns pumps off within 3 minutes and solenoids off within 15.
 
 The HTTP server may be up before MQTT connects. It does not publish, and it does not write an `out` log row. Desired bits still save. The first publish of a session is still the tick, then one heartbeat.
 

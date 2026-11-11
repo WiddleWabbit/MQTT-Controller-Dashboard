@@ -145,6 +145,7 @@ export function StatusPage(props: {
         <div className="boards">
           {snapshot.prefixes.map((prefix, index) => {
             const name = controllerName(snapshot, prefix);
+            const revision = controllerRevision(snapshot, prefix);
             const slots = snapshot.slots.filter((slot) => slot.prefix === prefix);
             const installed = bySlot(slots.filter((slot) => !isSpare(slot)));
             const spare = bySlot(slots.filter((slot) => isSpare(slot)));
@@ -160,6 +161,8 @@ export function StatusPage(props: {
                     <ControllerTitle
                       name={name}
                       prefix={prefix}
+                      board={revision?.board}
+                      firmware={revision?.firmware}
                       editing={editing === prefix}
                       canRename={authenticated && onRename !== undefined}
                       onEdit={() => setEditing(prefix)}
@@ -449,6 +452,7 @@ function ModuleCard(props: {
           <p className="eyebrow">
             Slot {slot.slot}
             {slot.address ? ` · ${slot.address}` : ""}
+            {revisionText(slot.board, slot.firmware)}
           </p>
           <h3 className="kind">{moduleTitle(slot)}</h3>
         </div>
@@ -573,6 +577,8 @@ function LogPane(props: {
 function ControllerTitle(props: {
   name: string;
   prefix: string;
+  board?: number | null;
+  firmware?: number | null;
   editing: boolean;
   canRename: boolean;
   onEdit: () => void;
@@ -610,7 +616,10 @@ function ControllerTitle(props: {
       ) : (
         <h2>{props.name}</h2>
       )}
-      <p className="prefix">{props.prefix}</p>
+      <p className="prefix">
+        {props.prefix}
+        {revisionText(props.board, props.firmware)}
+      </p>
     </div>
   );
 }
@@ -777,6 +786,38 @@ function linkedObject(
 function controllerName(snapshot: WatchSnapshot, prefix: string): string {
   const found = snapshot.controllers?.find((item) => item.prefix === prefix);
   return found?.name || prefix;
+}
+
+/**
+ * Board and firmware revisions for one controller, when both are known.
+ *
+ * @param snapshot - The watch snapshot.
+ * @param prefix - Controller topic prefix.
+ * @returns The revisions, or null when the identity has not arrived.
+ */
+function controllerRevision(
+  snapshot: WatchSnapshot,
+  prefix: string,
+): { board: number; firmware: number } | null {
+  const found = snapshot.controllers?.find((item) => item.prefix === prefix);
+  if (found?.board == null || found.firmware == null) {
+    return null;
+  }
+  return { board: found.board, firmware: found.firmware };
+}
+
+/**
+ * Formats a board and firmware pair for a heading.
+ *
+ * @param board - Board revision. Missing hides the suffix.
+ * @param firmware - Firmware revision. Missing hides the suffix.
+ * @returns ` · board N · firmware N`, or an empty string.
+ */
+function revisionText(board: number | null | undefined, firmware: number | null | undefined): string {
+  if (board == null || firmware == null) {
+    return "";
+  }
+  return ` · board ${board} · firmware ${firmware}`;
 }
 
 

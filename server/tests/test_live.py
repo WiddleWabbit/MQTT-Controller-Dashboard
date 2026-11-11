@@ -204,8 +204,47 @@ def test_empty_slot_and_a_different_module_drop_fault_reasons() -> None:
 
 
 def test_subscription_topics_are_per_prefix_and_never_hash() -> None:
-    """The watcher listens on P/slot/# only."""
+    """The watcher listens on P/slot/# and P/controller."""
     topics = subscription_topics(["watering", "shed"])
-    assert topics == ["watering/slot/#", "shed/slot/#"]
+    assert topics == [
+        "watering/slot/#",
+        "watering/controller",
+        "shed/slot/#",
+        "shed/controller",
+    ]
     assert "#" not in topics
     assert subscription_topics([]) == []
+
+
+def test_slot_revision_is_stored_and_other_kinds_are_dropped() -> None:
+    """A suffixed online line keeps the revisions and drops another kind."""
+    live = LiveState(("watering",))
+    live.apply("watering/slot/1/pump", "off", _T0)
+    assert live.apply(
+        "watering/slot/1",
+        "Online Sensor addr=0x10 board 2 firmware 1",
+        _T0,
+    )
+    snapshot = live.snapshot(_T0, mqtt_connected=True)
+    slot = next(row for row in snapshot["slots"] if row["slot"] == 1)
+    assert slot["state"] == "online"
+    assert slot["board"] == 2
+    assert slot["firmware"] == 1
+    assert snapshot["reported"] == []
+    old = live.apply("watering/slot/1", "Online Sensor addr=0x10", _T0)
+    assert old is True
+    cleared = next(
+        row for row in live.snapshot(_T0, mqtt_connected=True)["slots"] if row["slot"] == 1
+    )
+    assert cleared["board"] is None and cleared["firmware"] is None
+
+
+def test_controller_revision_ignores_a_bad_payload() -> None:
+    """A good controller line stays when a later payload is malformed."""
+    live = LiveState(("watering",))
+    assert live.apply("watering/controller", "board 1 firmware 8", _T0)
+    assert live.apply("watering/controller", "board 1", _T0) is False
+    assert live.apply("watering/controller", "board 1 firmware 8", _T0) is False
+    assert live.snapshot(_T0, mqtt_connected=True)["revisions"] == [
+        {"prefix": "watering", "board": 1, "firmware": 8}
+    ]

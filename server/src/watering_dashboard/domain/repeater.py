@@ -315,7 +315,7 @@ class Discovery:
         if prefix is None:
             return
         device = parse_device_topic(prefix, topic)
-        if device is None:
+        if device is None or device.kind == "controller":
             return
         slot = self._slot(prefix, device.slot)
         if device.kind == "slot":

@@ -317,11 +317,14 @@ async def _write(client: aiomqtt.Client, commands: asyncio.Queue[_Publish | _Fil
                     retain=outbound.retain,
                 )
             continue
-        topic = f"{command.prefix}/slot/#"
+        slot_topic = f"{command.prefix}/slot/#"
+        controller_topic = f"{command.prefix}/controller"
         if command.remove:
-            await client.unsubscribe(topic)
+            await client.unsubscribe(slot_topic)
+            await client.unsubscribe(controller_topic)
         else:
-            await client.subscribe(topic, qos=0)
+            await client.subscribe(slot_topic, qos=0)
+            await client.subscribe(controller_topic, qos=0)
 
 
 def _payload_text(payload: object) -> str | None:

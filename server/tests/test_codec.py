@@ -4,6 +4,7 @@ import pytest
 
 from watering_dashboard.domain.codec import (
     format_pump_command,
+    parse_controller_identity,
     format_sensor_command,
     format_sensor_read,
     format_solenoid_mask,
@@ -36,6 +37,38 @@ def test_parse_slot_online_sensor_solenoid_pump_identity_echo() -> None:
     assert solenoid.kind == "Solenoid"
     assert pump.kind == "Pump"
     assert (echo.kind, echo.address) == ("IdentityEcho", 0x13)
+    assert sensor.board is None and sensor.firmware is None
+
+
+def test_parse_slot_online_and_unsupported_revisions() -> None:
+    """A version suffix is kept. A partial or oversized suffix is unknown."""
+    sensor = parse_slot_line("Online Sensor addr=0x10 board 2 firmware 1")
+    unsupported = parse_slot_line("Unsupported type=0x02AA addr=0x12 board 1 firmware 2")
+    assert (sensor.state, sensor.kind, sensor.address, sensor.board, sensor.firmware) == (
+        "online",
+        "Sensor",
+        0x10,
+        2,
+        1,
+    )
+    assert (unsupported.state, unsupported.type_id, unsupported.board, unsupported.firmware) == (
+        "unsupported",
+        0x02AA,
+        1,
+        2,
+    )
+    assert parse_slot_line("Online Sensor addr=0x10 board 2").state == "unknown"
+    assert parse_slot_line("Online Sensor addr=0x10 board 256 firmware 1").state == "unknown"
+    assert parse_slot_line("Fault Nack").board is None
+    assert parse_slot_line("Empty").firmware is None
+
+
+def test_parse_controller_identity() -> None:
+    """The controller line is two decimal revisions."""
+    assert parse_controller_identity("board 1 firmware 8") == (1, 8)
+    assert parse_controller_identity(" board 0 firmware 255 ") == (0, 255)
+    assert parse_controller_identity("board 1") is None
+    assert parse_controller_identity("board 256 firmware 1") is None
 
 
 def test_parse_slot_online_unknown_kind() -> None:
@@ -158,6 +191,8 @@ def test_parse_device_topic_ignores_other_prefix_and_wildcards() -> None:
     assert parse_device_topic("watering", "watering/slot/1/pump/cycle") is None
     assert parse_device_topic("watering", "watering/slot/1/pump/totals") is None
     assert parse_device_topic("watering", "watering/slot/1/sensors/fault/1") is None
+    controller = parse_device_topic("watering", "watering/controller")
+    assert controller is not None and controller.kind == "controller" and controller.slot == 0
 
 
 def test_parse_pump_fault_reason_and_index() -> None:

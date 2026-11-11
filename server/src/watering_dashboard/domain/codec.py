@@ -14,13 +14,16 @@ from typing import Literal
 _INT32_MIN = -2147483648
 _INT32_MAX = 2147483647
 
+_REV = r"(0|[1-9][0-9]{0,2})"
+_VERSION = rf"(?: board (?P<board>{_REV}) firmware (?P<firmware>{_REV}))?"
 _ONLINE = re.compile(
-    r"^Online (?P<kind>[A-Za-z]+[0-9]*) addr=0x(?P<addr>[0-9A-Fa-f]{1,2})$"
+    rf"^Online (?P<kind>[A-Za-z]+[0-9]*) addr=0x(?P<addr>[0-9A-Fa-f]{{1,2}}){_VERSION}$"
 )
 _UNSUPPORTED = re.compile(
-    r"^Unsupported type=0x(?P<type_id>[0-9A-Fa-f]{1,4}) "
-    r"addr=0x(?P<addr>[0-9A-Fa-f]{1,2})$"
+    rf"^Unsupported type=0x(?P<type_id>[0-9A-Fa-f]{{1,4}}) "
+    rf"addr=0x(?P<addr>[0-9A-Fa-f]{{1,2}}){_VERSION}$"
 )
+_CONTROLLER = re.compile(rf"^board (?P<board>{_REV}) firmware (?P<firmware>{_REV})$")
 _FAULT = re.compile(r"^Fault(?: (?P<reason>.*))?$")
 _EXACT_SLOT: dict[str, SlotState] = {
     "Empty": "empty",
@@ -54,6 +57,7 @@ DeviceKind = Literal[
     "sensor_inventory",
     "pump_fault",
     "sensor_fault",
+    "controller",
 ]
 _PUMP_FAULT_WORDS = frozenset({"none", "slow-start", "overcurrent", "undercurrent", "stuck-on"})
 _SENSOR_FAULT_WORDS = frozenset({"none", "overcurrent"})
@@ -69,6 +73,8 @@ class SlotSnapshot:
         address: I2C address when the line carried ``addr=0xHH``.
         type_id: Unsupported module type when the line carried one.
         reason: Text after ``Fault``. Empty when the line is bare ``Fault``.
+        board: Daughter board revision when the line carried one.
+        firmware: Daughter firmware revision when the line carried one.
     """
 
     state: SlotState
@@ -76,6 +82,8 @@ class SlotSnapshot:
     address: int | None = None
     type_id: int | None = None
     reason: str | None = None
+    board: int | None = None
+    firmware: int | None = None
 
 
 @dataclass(frozen=True)
@@ -124,23 +132,77 @@ def parse_slot_line(payload: str) -> SlotSnapshot:
         return SlotSnapshot(state=exact)
     online = _ONLINE.fullmatch(text)
     if online is not None:
+        versions = _revisions(online)
+        if versions is None:
+            return SlotSnapshot(state="unknown")
+        board, firmware = versions
         return SlotSnapshot(
             state="online",
             kind=online.group("kind"),
             address=int(online.group("addr"), 16),
+            board=board,
+            firmware=firmware,
         )
     unsupported = _UNSUPPORTED.fullmatch(text)
     if unsupported is not None:
+        versions = _revisions(unsupported)
+        if versions is None:
+            return SlotSnapshot(state="unknown")
+        board, firmware = versions
         return SlotSnapshot(
             state="unsupported",
             address=int(unsupported.group("addr"), 16),
             type_id=int(unsupported.group("type_id"), 16),
+            board=board,
+            firmware=firmware,
         )
     fault = _FAULT.fullmatch(text)
     if fault is not None:
         reason = fault.group("reason")
         return SlotSnapshot(state="fault", reason="" if reason is None else reason)
     return SlotSnapshot(state="unknown")
+
+
+def parse_controller_identity(payload: str) -> tuple[int, int] | None:
+    """Parse a retained ``P/controller`` payload.
+
+    Args:
+        payload: Raw MQTT text, without the topic.
+
+    Returns:
+        Board revision and firmware revision, each 0..255, or None
+        when the text is not ``board N firmware N``.
+    """
+    match = _CONTROLLER.fullmatch(_strip_ends(payload))
+    if match is None:
+        return None
+    versions = _revisions(match)
+    if versions is None or versions[0] is None or versions[1] is None:
+        return None
+    return versions[0], versions[1]
+
+
+def _revisions(match: re.Match[str]) -> tuple[int | None, int | None] | None:
+    """Read an optional board and firmware pair from a match.
+
+    Args:
+        match: A match that may contain ``board`` and ``firmware`` groups.
+
+    Returns:
+        The two revisions, or ``(None, None)`` when the suffix is absent.
+        None when a number is above 255.
+    """
+    board_text = match.group("board")
+    firmware_text = match.group("firmware")
+    if board_text is None and firmware_text is None:
+        return (None, None)
+    if board_text is None or firmware_text is None:
+        return None
+    board = int(board_text)
+    firmware = int(firmware_text)
+    if board > 255 or firmware > 255:
+        return None
+    return (board, firmware)
 
 
 def parse_sensor_payload(payload: str) -> SensorSample | None:
@@ -314,9 +376,10 @@ def parse_device_topic(prefix: str, topic: str) -> DeviceTopic | None:
         topic: Full topic.
 
     Returns:
-        A slot, sensor, solenoid, pump, inventory, or fault reference
-        with 1-based indexes, or None if the topic is outside the
-        contract or the prefix. ``P/sensor/read`` is a command and
+        A slot, sensor, solenoid, pump, inventory, fault, or controller
+        reference. Slot indexes are 1-based. A controller topic uses
+        slot 0 because it is not a bay. None if the topic is outside
+        the contract or the prefix. ``P/sensor/read`` is a command and
         returns None. Pump ``now``, ``cycle``, and ``totals`` return
         None.
     """
@@ -326,6 +389,8 @@ def parse_device_topic(prefix: str, topic: str) -> DeviceTopic | None:
     if not topic.startswith(head):
         return None
     rest = topic[len(head):]
+    if rest == "controller":
+        return DeviceTopic(kind="controller", slot=0)
     inventory = re.fullmatch(rf"slot/({_SLOT_NUMBER})/solenoids", rest)
     if inventory is not None:
         return DeviceTopic(kind="inventory", slot=int(inventory.group(1)))

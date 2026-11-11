@@ -119,6 +119,17 @@ describe("StatusPage", () => {
     expect(renderToStaticMarkup(<StatusPage snapshot={held} />)).not.toContain("Return to schedule");
   });
 
+  it("shows board and firmware on the controller and the slot", () => {
+    const revised: WatchSnapshot = {
+      ...snapshot,
+      controllers: [{ prefix: "watering", name: "Glasshouse", board: 1, firmware: 8 }],
+      slots: [{ ...snapshot.slots[0], board: 2, firmware: 1 }],
+    };
+    const html = renderToStaticMarkup(<StatusPage snapshot={revised} />);
+    expect(html).toContain("watering · board 1 · firmware 8");
+    expect(html).toContain("Slot 1 · 0x10 · board 2 · firmware 1");
+  });
+
   it("puts the address and cutoff warnings in one note", () => {
     const warned: WatchSnapshot = {
       ...snapshot,

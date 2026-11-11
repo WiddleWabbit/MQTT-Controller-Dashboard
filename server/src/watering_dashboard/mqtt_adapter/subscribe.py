@@ -28,7 +28,8 @@ async def subscribe_status(client: SubscribeClient, prefixes: Sequence[str]) -> 
         prefixes: Controller topic prefixes.
 
     Returns:
-        The filters that were subscribed, each ``<prefix>/slot/#``.
+        The filters that were subscribed. Each prefix contributes
+        ``<prefix>/slot/#`` and ``<prefix>/controller``.
     """
     topics = subscription_topics(prefixes)
     for topic in topics:
