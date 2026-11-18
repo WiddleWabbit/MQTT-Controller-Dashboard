@@ -95,7 +95,7 @@ def test_version_8_site_gains_the_command_defaults(tmp_path) -> None:
     repository.migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 9
+    assert int(version["version"]) == 10
     site = repository.load_site()
     assert site.timezone == "Australia/Sydney"
     assert site.latitude == -33.5
@@ -105,6 +105,9 @@ def test_version_8_site_gains_the_command_defaults(tmp_path) -> None:
     assert site.solenoid_repeat_seconds == 60
     assert site.solenoid_repeat_off is True
     assert site.override_seconds == 7200
+    assert site.weather_shown is True
+    assert site.weather_fetch is True
+    assert site.weather_interval_hours == 6
     connection.close()
 
 

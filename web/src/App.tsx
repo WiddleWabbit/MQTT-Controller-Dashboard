@@ -31,7 +31,7 @@ import { ScheduleBar } from "./shell/ScheduleBar";
 import { cameraCloseUp, phoneLayout, scheduleSummaryVisible, widePage, yardScheduleFocus } from "./shell/sheets";
 import { YardTools } from "./shell/YardTools";
 import { fieldBackground, type YardStyle } from "./yard/appearance";
-import { LIVE_WEATHER } from "./yard/daylight";
+import { yardWeather } from "./yard/daylight";
 import { HOME_VIEW_BACK } from "./yard/frame";
 import { northClick } from "./yard/north";
 import { ObjectPage } from "./yard/ObjectPage";
@@ -160,6 +160,33 @@ export function App() {
       socket.onmessage = (event: MessageEvent<string>) => {
         const messageBody = JSON.parse(event.data) as WatchSnapshot;
         setSnapshot((current) => applySnapshot(current, messageBody));
+        if (
+          messageBody.weather_fetched_at !== undefined ||
+          messageBody.weather_failed_at !== undefined ||
+          messageBody.weather_failure !== undefined
+        ) {
+          setSite((current) => {
+            const fetchedAt =
+              messageBody.weather_fetched_at !== undefined ? messageBody.weather_fetched_at : current.weather_fetched_at;
+            const failedAt =
+              messageBody.weather_failed_at !== undefined ? messageBody.weather_failed_at : current.weather_failed_at;
+            const failure =
+              messageBody.weather_failure !== undefined ? messageBody.weather_failure : current.weather_failure;
+            if (
+              current.weather_fetched_at === fetchedAt &&
+              current.weather_failed_at === failedAt &&
+              current.weather_failure === failure
+            ) {
+              return current;
+            }
+            return {
+              ...current,
+              weather_fetched_at: fetchedAt,
+              weather_failed_at: failedAt,
+              weather_failure: failure,
+            };
+          });
+        }
       };
     }, 0);
     return () => {
@@ -487,7 +514,12 @@ export function App() {
       body: JSON.stringify(body),
     }).then((response) => {
       if (response.status === 204) {
-        setSite(body);
+        setSite((current) => ({
+          ...body,
+          weather_fetched_at: current.weather_fetched_at,
+          weather_failed_at: current.weather_failed_at,
+          weather_failure: current.weather_failure,
+        }));
         setNotice("");
         return;
       }
@@ -632,6 +664,8 @@ export function App() {
       setNotice("");
     });
   };
+
+  const weather = yardWeather(snapshot?.weather?.grade);
 
   if (phoneLayout(width)) {
     const home = phoneHome({
@@ -843,6 +877,7 @@ export function App() {
           editing={canEdit && editing}
           focusScheduleId={yardScheduleFocus(page, scheduleFocusId, schedulesOpen, summaryFocusId)}
           sun={sun}
+          weather={weather}
           style={style}
           onField={setPosedField}
           onView={setViewBack}
@@ -917,7 +952,7 @@ export function App() {
         }}
         onToggleSchedules={toggleSchedules}
       />
-      <WeatherVeil weather={LIVE_WEATHER} />
+      <WeatherVeil weather={weather} />
       {isWalkType(page) && shownLayout !== null ? (
         <div className={widePage(page) ? "sheet sheet-wide frost" : "sheet frost"}>
           <ObjectPage

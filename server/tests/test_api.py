@@ -563,6 +563,12 @@ def _site(**overrides: object) -> dict[str, object]:
         "solenoid_repeat_seconds": 60,
         "solenoid_repeat_off": True,
         "override_seconds": 7200,
+        "weather_shown": True,
+        "weather_fetch": True,
+        "weather_interval_hours": 6,
+        "weather_fetched_at": None,
+        "weather_failed_at": None,
+        "weather_failure": None,
     }
     body.update(overrides)
     return body

@@ -7,7 +7,8 @@ history series and samples. Version 5 adds a schedule colour. Version 6
 adds a controller display name and the MQTT message log. Version 7 adds
 ``desired_sensor``, one row per input held off. Version 8 adds
 ``channel_cache.fault_reason``. Version 9 adds the command repeat and
-the override limit on ``site``.
+the override limit on ``site``. Version 10 adds the weather switches
+on ``site`` and the forecast row.
 """
 
 from __future__ import annotations
@@ -28,6 +29,11 @@ from watering_dashboard.domain.schedule import (
     mask_to_days,
 )
 from watering_dashboard.domain.mqtt_log import LOG_RETENTION
+from watering_dashboard.domain.weather import (
+    StoredWeather,
+    forecast_document,
+    forecast_from_document,
+)
 from watering_dashboard.domain.yard import YardLayout, layout_blob, layout_from_blob
 from watering_dashboard.persistence.migrations import (
     migrate_to_2,
@@ -38,6 +44,7 @@ from watering_dashboard.persistence.migrations import (
     migrate_to_7,
     migrate_to_8,
     migrate_to_9,
+    migrate_to_10,
 )
 
 _SCHEMA = """
@@ -261,7 +268,7 @@ class Repository:
         if version_row is None:
             raise RuntimeError("unsupported schema version: None")
         version = int(version_row["version"])
-        if version > 9:
+        if version > 10:
             raise RuntimeError(f"unsupported schema version: {version}")
         if version < 2:
             migrate_to_2(self._connection)
@@ -279,6 +286,8 @@ class Repository:
             migrate_to_8(self._connection)
         if version < 9:
             migrate_to_9(self._connection)
+        if version < 10:
+            migrate_to_10(self._connection)
 
     def seed_controllers_if_empty(self, prefixes: tuple[str, ...] | list[str], now: datetime) -> None:
         """Copy config prefixes into an empty controller table.
@@ -1195,7 +1204,8 @@ class Repository:
             SELECT timezone, latitude, longitude,
                    pump_repeat_seconds, pump_repeat_off,
                    solenoid_repeat_seconds, solenoid_repeat_off,
-                   override_seconds
+                   override_seconds, weather_shown, weather_fetch,
+                   weather_interval_hours
             FROM site WHERE id = 1
             """
         ).fetchone()
@@ -1213,6 +1223,9 @@ class Repository:
             int(row["solenoid_repeat_seconds"]),
             bool(row["solenoid_repeat_off"]),
             None if override is None else int(override),
+            bool(row["weather_shown"]),
+            bool(row["weather_fetch"]),
+            int(row["weather_interval_hours"]),
         )
 
     def save_site(self, site: Site) -> None:
@@ -1227,8 +1240,9 @@ class Repository:
                 id, timezone, latitude, longitude,
                 pump_repeat_seconds, pump_repeat_off,
                 solenoid_repeat_seconds, solenoid_repeat_off,
-                override_seconds
-            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+                override_seconds, weather_shown, weather_fetch,
+                weather_interval_hours
+            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET
                 timezone = excluded.timezone,
                 latitude = excluded.latitude,
@@ -1237,7 +1251,10 @@ class Repository:
                 pump_repeat_off = excluded.pump_repeat_off,
                 solenoid_repeat_seconds = excluded.solenoid_repeat_seconds,
                 solenoid_repeat_off = excluded.solenoid_repeat_off,
-                override_seconds = excluded.override_seconds
+                override_seconds = excluded.override_seconds,
+                weather_shown = excluded.weather_shown,
+                weather_fetch = excluded.weather_fetch,
+                weather_interval_hours = excluded.weather_interval_hours
             """,
             (
                 site.timezone,
@@ -1248,6 +1265,65 @@ class Repository:
                 site.solenoid_repeat_seconds,
                 site.solenoid_repeat_off,
                 site.override_seconds,
+                site.weather_shown,
+                site.weather_fetch,
+                site.weather_interval_hours,
+            ),
+        )
+        self._connection.commit()
+
+    def load_weather(self) -> StoredWeather | None:
+        """Return the stored forecast.
+
+        Returns:
+            The last accepted forecast, or None when no reading has been
+            stored. A document this process cannot read is None.
+        """
+        row = self._connection.execute(
+            """
+            SELECT fetched_at, latitude, longitude, timezone, document
+            FROM weather WHERE id = 1
+            """
+        ).fetchone()
+        if row is None:
+            return None
+        try:
+            forecast = forecast_from_document(json.loads(str(row["document"])))
+        except (ValueError, json.JSONDecodeError):
+            return None
+        return StoredWeather(
+            _from_millis(int(row["fetched_at"])),
+            float(row["latitude"]),
+            float(row["longitude"]),
+            str(row["timezone"]),
+            forecast,
+        )
+
+    def save_weather(self, stored: StoredWeather) -> None:
+        """Replace the stored forecast.
+
+        Args:
+            stored: The forecast to keep. Its time is the moment the
+                readings were accepted.
+        """
+        self._connection.execute(
+            """
+            INSERT INTO weather (
+                id, fetched_at, latitude, longitude, timezone, document
+            ) VALUES (1, ?, ?, ?, ?, ?)
+            ON CONFLICT (id) DO UPDATE SET
+                fetched_at = excluded.fetched_at,
+                latitude = excluded.latitude,
+                longitude = excluded.longitude,
+                timezone = excluded.timezone,
+                document = excluded.document
+            """,
+            (
+                _millis(stored.fetched_at),
+                stored.latitude,
+                stored.longitude,
+                stored.timezone,
+                json.dumps(forecast_document(stored.forecast)),
             ),
         )
         self._connection.commit()

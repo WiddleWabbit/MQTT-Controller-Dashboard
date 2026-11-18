@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { siteRequest } from "./site";
+import { failureLabel, fetchedLabel, siteRequest } from "./site";
 
 const command = {
   pumpRepeatSeconds: 60,
@@ -7,6 +7,9 @@ const command = {
   solenoidRepeatSeconds: 60,
   solenoidRepeatOff: true,
   overrideSeconds: 7200,
+  weatherShown: true,
+  weatherFetch: true,
+  weatherIntervalHours: 6,
 };
 
 const stored = {
@@ -15,6 +18,9 @@ const stored = {
   solenoid_repeat_seconds: 60,
   solenoid_repeat_off: true,
   override_seconds: 7200,
+  weather_shown: true,
+  weather_fetch: true,
+  weather_interval_hours: 6,
 };
 
 describe("siteRequest", () => {
@@ -72,6 +78,12 @@ describe("siteRequest", () => {
       solenoid_repeat_seconds: 600,
       solenoid_repeat_off: true,
       override_seconds: null,
+      weather_shown: true,
+      weather_fetch: true,
+      weather_interval_hours: 6,
+    });
+    expect(siteRequest({ timezone: "UTC", latitude: "", longitude: "", ...command, weatherIntervalHours: 5 })).toEqual({
+      error: "Choose how often the forecast is fetched.",
     });
     expect(siteRequest({ timezone: "UTC", latitude: "", longitude: "", ...command, pumpRepeatSeconds: 180 })).toEqual({
       error: "Choose how often pump commands repeat.",
@@ -82,5 +94,26 @@ describe("siteRequest", () => {
     expect(siteRequest({ timezone: "UTC", latitude: "", longitude: "", ...command, overrideSeconds: 60 })).toEqual({
       error: "Choose how long an override lasts.",
     });
+  });
+});
+
+describe("fetchedLabel", () => {
+  it("shows the accepted instant in the site time zone", () => {
+    expect(fetchedLabel(null, "UTC")).toBe("Not fetched yet");
+    expect(fetchedLabel("", "UTC")).toBe("Not fetched yet");
+    expect(fetchedLabel("not-a-time", "UTC")).toBe("Not fetched yet");
+    expect(fetchedLabel("2026-11-18T06:30:00+00:00", "Asia/Singapore")).toBe("18 Nov 2026, 14:30");
+    expect(fetchedLabel("2026-11-18T06:30:00+00:00", "Not/AZone")).toBe("Not fetched yet");
+  });
+});
+
+describe("failureLabel", () => {
+  it("names the last failed attempt, and stays quiet after a reading", () => {
+    expect(failureLabel(null, "UTC", null)).toBeNull();
+    expect(failureLabel(null, "UTC", "")).toBeNull();
+    expect(failureLabel(null, "Asia/Singapore", "Timed out")).toBe("Last attempt failed. Timed out");
+    expect(failureLabel("2026-11-18T07:30:00+00:00", "Asia/Singapore", "Timed out")).toBe(
+      "Last attempt failed 18 Nov 2026, 15:30. Timed out",
+    );
   });
 });

@@ -9,6 +9,9 @@ export const SOLENOID_REPEAT_SECONDS = [30, 60, 120, 300, 600] as const;
 /** Override limits the operator may store. Null, sent as an omitted wait, means never. */
 export const OVERRIDE_SECONDS = [900, 1800, 3600, 7200, 14400, 28800, 86400] as const;
 
+/** Forecast intervals the operator may store, in hours. */
+export const WEATHER_INTERVAL_HOURS = [6, 12, 24] as const;
+
 /** Body sent to `PUT /api/site`. */
 export type SiteRequest = SiteSettings;
 
@@ -28,6 +31,9 @@ export type SiteRequest = SiteSettings;
  * @param input.solenoidRepeatSeconds - Solenoid repeat, in seconds.
  * @param input.solenoidRepeatOff - True keeps repeating an all-off mask.
  * @param input.overrideSeconds - Override limit, or null to keep it.
+ * @param input.weatherShown - True draws the current hour on the yard.
+ * @param input.weatherFetch - True requests a new forecast on the interval.
+ * @param input.weatherIntervalHours - 6, 12, or 24.
  * @returns The JSON body, or an error the form can show.
  */
 export function siteRequest(input: {
@@ -39,6 +45,9 @@ export function siteRequest(input: {
   solenoidRepeatSeconds: number;
   solenoidRepeatOff: boolean;
   overrideSeconds: number | null;
+  weatherShown: boolean;
+  weatherFetch: boolean;
+  weatherIntervalHours: number;
 }): SiteRequest | { error: string } {
   const timezone = input.timezone.trim();
   if (timezone === "") {
@@ -70,6 +79,9 @@ export function siteRequest(input: {
   if (input.overrideSeconds !== null && !listed(input.overrideSeconds, OVERRIDE_SECONDS)) {
     return { error: "Choose how long an override lasts." };
   }
+  if (!listed(input.weatherIntervalHours, WEATHER_INTERVAL_HOURS)) {
+    return { error: "Choose how often the forecast is fetched." };
+  }
   return {
     timezone,
     latitude,
@@ -79,6 +91,9 @@ export function siteRequest(input: {
     solenoid_repeat_seconds: input.solenoidRepeatSeconds,
     solenoid_repeat_off: input.solenoidRepeatOff,
     override_seconds: input.overrideSeconds,
+    weather_shown: input.weatherShown,
+    weather_fetch: input.weatherFetch,
+    weather_interval_hours: input.weatherIntervalHours,
   };
 }
 
@@ -116,6 +131,83 @@ export function overrideLabel(seconds: number | null): string {
     return hours === 1 ? "1 hour" : `${hours} hours`;
   }
   return `${seconds / 60} minutes`;
+}
+
+/**
+ * Label one forecast interval.
+ *
+ * @param hours - The stored interval.
+ * @returns The button label.
+ */
+export function weatherIntervalLabel(hours: number): string {
+  if (hours === 24) {
+    return "1 day";
+  }
+  return `${hours} hours`;
+}
+
+/**
+ * Label when the stored forecast was accepted.
+ *
+ * @param iso - ISO instant from the site document, or null.
+ * @param timeZone - IANA name used to show the clock time.
+ * @returns A date and time in that zone, or `Not fetched yet`.
+ */
+export function fetchedLabel(iso: string | null | undefined, timeZone: string): string {
+  if (iso == null || iso === "") {
+    return "Not fetched yet";
+  }
+  const instant = new Date(iso);
+  if (Number.isNaN(instant.getTime())) {
+    return "Not fetched yet";
+  }
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat("en-AU", {
+      timeZone,
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(instant);
+  } catch {
+    return "Not fetched yet";
+  }
+  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? "";
+  const day = value("day");
+  const month = value("month");
+  const year = value("year");
+  const hour = value("hour");
+  const minute = value("minute");
+  if (day === "" || month === "" || year === "" || hour === "" || minute === "") {
+    return "Not fetched yet";
+  }
+  return `${day} ${month} ${year}, ${hour}:${minute}`;
+}
+
+/**
+ * Label the last failed forecast attempt.
+ *
+ * @param iso - ISO instant of the attempt, or null.
+ * @param timeZone - IANA name used to show the clock time.
+ * @param reason - Short sentence from the attempt, or null when it succeeded.
+ * @returns The Weather tab sentence, or null when there is no failure.
+ */
+export function failureLabel(
+  iso: string | null | undefined,
+  timeZone: string,
+  reason: string | null | undefined,
+): string | null {
+  if (reason == null || reason === "") {
+    return null;
+  }
+  const when = fetchedLabel(iso, timeZone);
+  if (when === "Not fetched yet") {
+    return `Last attempt failed. ${reason}`;
+  }
+  return `Last attempt failed ${when}. ${reason}`;
 }
 
 /**

@@ -25,7 +25,13 @@ describe("SettingsPage", () => {
     expect(html).toContain('role="tablist"');
     expect(html).toContain("Pumps repeat Every minute");
     expect(html).toContain("Clear after 2 hours");
-    expect(html).toContain("Log in to change the site and the command settings.");
+    expect(html).toContain("Log in to change the site, the weather, and the command settings.");
+    expect(html).toContain("On the yard Shown");
+    expect(html).toContain("Fetching On");
+    expect(html).toContain("Every 6 hours");
+    expect(html).toContain("Last fetched Not fetched yet");
+    expect(html).not.toContain("Last attempt failed");
+    expect(html).toContain("Weather data by Open-Meteo.com");
   });
 
   it("offers the site fields and the command settings once signed in", () => {
@@ -60,6 +66,13 @@ describe("SettingsPage", () => {
     expect(html).toContain("The board turns every pump off 3 minutes");
     expect(html).toContain("One command sets every zone on that module.");
     expect(html).toContain('aria-selected="true">Site');
+    expect(html).toContain('aria-label="Weather on the yard"');
+    expect(html).toContain('aria-label="Fetching the forecast"');
+    expect(html).toContain('aria-label="Forecast fetch"');
+    expect(html).toContain(">Show<");
+    expect(html).toContain(">Hide<");
+    expect(html).toContain(">1 day<");
+    expect(html).toContain("Weather data by Open-Meteo.com");
   });
 
   it("can open on the MQTT tab", () => {
@@ -77,5 +90,35 @@ describe("SettingsPage", () => {
     expect(html).toContain('aria-selected="false">Site');
     expect(html).toMatch(/aria-label="Site"[^>]*hidden/);
     expect(html).not.toMatch(/aria-label="MQTT"[^>]*hidden/);
+  });
+
+  it("can open on the Weather tab", () => {
+    const html = renderToStaticMarkup(
+      <SettingsPage
+        site={{
+          ...DEFAULT_SITE,
+          timezone: "Asia/Singapore",
+          weather_shown: false,
+          weather_fetch: false,
+          weather_interval_hours: 24,
+          weather_fetched_at: "2026-11-18T06:30:00+00:00",
+          weather_failed_at: "2026-11-18T07:30:00+00:00",
+          weather_failure: "Timed out",
+        }}
+        authenticated={false}
+        style="infographic"
+        initialTab="weather"
+        onStyle={() => undefined}
+        onSave={() => undefined}
+      />,
+    );
+    expect(html).toContain('aria-selected="true">Weather');
+    expect(html).toContain("On the yard Hidden");
+    expect(html).toContain("Fetching Off");
+    expect(html).toContain("Every 1 day");
+    expect(html).toContain("Last fetched 18 Nov 2026, 14:30");
+    expect(html).toContain("Last attempt failed 18 Nov 2026, 15:30. Timed out");
+    expect(html).toMatch(/aria-label="Site"[^>]*hidden/);
+    expect(html).not.toMatch(/aria-label="Weather"[^>]*hidden/);
   });
 });

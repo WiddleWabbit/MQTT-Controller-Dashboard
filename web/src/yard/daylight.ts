@@ -29,11 +29,24 @@ export interface Daylight {
   aim: LightAim | null;
 }
 
-/** Weather grades the yard knows. The live page always asks for clear. */
+/** Weather grades the yard knows. */
 export type WeatherName = "clear" | "cloud" | "rain" | "storm" | "fog";
 
-/** The weather the running page passes until a forecast is wired. */
+/** Fallback grade when the snapshot has no weather. */
 export const LIVE_WEATHER: WeatherName = "clear";
+
+/**
+ * Use a snapshot grade, or clear when the snapshot has none.
+ *
+ * @param grade - Grade from the live snapshot, or null when weather is hidden.
+ * @returns A grade the yard can draw.
+ */
+export function yardWeather(grade: string | null | undefined): WeatherName {
+  if (grade === "clear" || grade === "cloud" || grade === "rain" || grade === "storm" || grade === "fog") {
+    return grade;
+  }
+  return "clear";
+}
 
 /** Solar position the grade reads. Azimuth is clockwise from north. */
 export interface SunSample {
@@ -157,7 +170,7 @@ export function daylight(sun: SunSample | null): Daylight {
  * Apply a weather grade on top of a time-of-day grade.
  *
  * Clear returns the grade unchanged. The other names darken or soften it.
- * The live yard passes {@link LIVE_WEATHER}.
+ * A snapshot with no weather passes {@link LIVE_WEATHER}.
  *
  * @param grade - Time-of-day light.
  * @param weather - Clear, cloud, rain, storm, or fog.

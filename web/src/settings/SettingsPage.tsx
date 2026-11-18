@@ -5,20 +5,24 @@ import {
   OVERRIDE_SECONDS,
   PUMP_REPEAT_SECONDS,
   SOLENOID_REPEAT_SECONDS,
+  WEATHER_INTERVAL_HOURS,
+  failureLabel,
+  fetchedLabel,
   overrideLabel,
   repeatLabel,
   siteRequest,
+  weatherIntervalLabel,
   type SiteRequest,
 } from "./site";
 
-type SettingsTab = "site" | "mqtt";
+type SettingsTab = "site" | "weather" | "mqtt";
 
 /**
- * Show the household site and the command repeats.
+ * Show the household site, the forecast, and the command repeats.
  *
- * Site and MQTT are tabs on the full-width page. Logged-out visitors can
- * read the stored values. Signed-in operators save them with `PUT /api/site`.
- * Both coordinates are sent, or neither.
+ * Site, Weather, and MQTT are tabs on the full-width page. Logged-out
+ * visitors can read the stored values. Signed-in operators save them with
+ * `PUT /api/site`. Both coordinates are sent, or neither.
  *
  * The style select is local to this browser. It is not part of the site
  * write and it stays available while signed out.
@@ -43,7 +47,7 @@ export function SettingsPage(props: {
       <header className="settings-head">
         <div>
           <h1>Settings</h1>
-          <p className="lede">The household site, and how often commands are repeated.</p>
+          <p className="lede">The household site, the forecast, and how often commands are repeated.</p>
         </div>
         {props.authenticated ? (
           <button type="submit" form="site-settings" className="save">
@@ -56,11 +60,14 @@ export function SettingsPage(props: {
       ) : null}
       {props.notice ? <p className="notice">{props.notice}</p> : null}
       {props.authenticated ? null : (
-        <p className="login-note">Log in to change the site and the command settings. Style stays on this browser.</p>
+        <p className="login-note">Log in to change the site, the weather, and the command settings. Style stays on this browser.</p>
       )}
       <div className="tabs" role="tablist" aria-label="Settings">
         <button type="button" role="tab" aria-selected={tab === "site"} onClick={() => setTab("site")}>
           Site
+        </button>
+        <button type="button" role="tab" aria-selected={tab === "weather"} onClick={() => setTab("weather")}>
+          Weather
         </button>
         <button type="button" role="tab" aria-selected={tab === "mqtt"} onClick={() => setTab("mqtt")}>
           MQTT
@@ -92,6 +99,9 @@ function SettingsReadout(props: {
         <p>Longitude {shown(props.site.longitude)}</p>
         <p className="site-note">Style is saved on this browser. Watering times use the time zone. Set both coordinates, or leave both empty. The yard light uses them.</p>
       </section>
+      <section className="settings-block" role="tabpanel" aria-label="Weather" hidden={props.tab !== "weather"}>
+        <WeatherCopy site={props.site} />
+      </section>
       <section className="settings-block" role="tabpanel" aria-label="MQTT" hidden={props.tab !== "mqtt"}>
         <MqttCopy site={props.site} />
       </section>
@@ -114,6 +124,9 @@ function SettingsForm(props: {
   const [solenoidRepeat, setSolenoidRepeat] = useState(props.site.solenoid_repeat_seconds);
   const [solenoidRepeatOff, setSolenoidRepeatOff] = useState(props.site.solenoid_repeat_off);
   const [overrideSeconds, setOverrideSeconds] = useState(props.site.override_seconds);
+  const [weatherShown, setWeatherShown] = useState(props.site.weather_shown);
+  const [weatherFetch, setWeatherFetch] = useState(props.site.weather_fetch);
+  const [weatherInterval, setWeatherInterval] = useState(props.site.weather_interval_hours);
   const [error, setError] = useState("");
   useEffect(() => {
     setTimezone(props.site.timezone);
@@ -124,6 +137,9 @@ function SettingsForm(props: {
     setSolenoidRepeat(props.site.solenoid_repeat_seconds);
     setSolenoidRepeatOff(props.site.solenoid_repeat_off);
     setOverrideSeconds(props.site.override_seconds);
+    setWeatherShown(props.site.weather_shown);
+    setWeatherFetch(props.site.weather_fetch);
+    setWeatherInterval(props.site.weather_interval_hours);
     setError("");
   }, [props.site]);
   return (
@@ -140,6 +156,9 @@ function SettingsForm(props: {
           solenoidRepeatSeconds: solenoidRepeat,
           solenoidRepeatOff,
           overrideSeconds,
+          weatherShown,
+          weatherFetch,
+          weatherIntervalHours: weatherInterval,
         });
         if ("error" in result) {
           setError(result.error);
@@ -171,6 +190,61 @@ function SettingsForm(props: {
           </label>
         </div>
         <p className="site-note">Style is saved on this browser. Watering times use the time zone. Set both coordinates, or leave both empty. The yard light uses them.</p>
+      </section>
+      <section className="settings-block" role="tabpanel" aria-label="Weather" hidden={props.tab !== "weather"}>
+        <p className="intro">The current hour is drawn on the yard. A new forecast replaces a stored reading only when that reading is supplied.</p>
+        <div className="settings-cards">
+          <article>
+            <h3>Display</h3>
+            <div className="settings-controls">
+              <Buttons
+                title="On the yard"
+                label="Weather on the yard"
+                value={weatherShown ? "show" : "hide"}
+                options={[
+                  { id: "show", label: "Show" },
+                  { id: "hide", label: "Hide" },
+                ]}
+                onChange={(value) => setWeatherShown(value === "show")}
+              />
+            </div>
+            <div className="settings-copy">
+              <p className="note">{displayNote(weatherShown)}</p>
+            </div>
+          </article>
+          <article>
+            <h3>Forecast</h3>
+            <div className="settings-controls">
+              <Buttons
+                title="Fetch"
+                label="Fetching the forecast"
+                value={weatherFetch ? "on" : "off"}
+                options={[
+                  { id: "on", label: "On" },
+                  { id: "off", label: "Off" },
+                ]}
+                onChange={(value) => setWeatherFetch(value === "on")}
+              />
+              <Buttons
+                title="Every"
+                label="Forecast fetch"
+                value={String(weatherInterval)}
+                options={WEATHER_INTERVAL_HOURS.map((hours) => ({
+                  id: String(hours),
+                  label: weatherIntervalLabel(hours),
+                }))}
+                onChange={(value) => setWeatherInterval(Number(value))}
+              />
+            </div>
+            <div className="settings-copy">
+              <p className="note">{fetchNote(weatherFetch)}</p>
+              <p className="note">The forecast uses the latitude, longitude, and time zone on Site.</p>
+              <p className="note">Last fetched {fetchedLabel(props.site.weather_fetched_at, props.site.timezone)}</p>
+              <FailureNote site={props.site} />
+              <p className="note">Weather data by Open-Meteo.com</p>
+            </div>
+          </article>
+        </div>
       </section>
       <section className="settings-block" role="tabpanel" aria-label="MQTT" hidden={props.tab !== "mqtt"}>
         <p className="intro">A change still goes out at once. These settings are how often the same command is sent again, so a board does not turn a running output off on its own clock.</p>
@@ -261,6 +335,36 @@ function SettingsForm(props: {
   );
 }
 
+/**
+ * Show the last failed forecast attempt.
+ *
+ * @param props - The stored site.
+ * @param props.site - Includes the failure time and the short reason.
+ * @returns The sentence, or nothing when the last attempt was accepted.
+ */
+function FailureNote(props: { site: SiteSettings }) {
+  const text = failureLabel(props.site.weather_failed_at, props.site.timezone, props.site.weather_failure);
+  if (text === null) {
+    return null;
+  }
+  return <p className="note">{text}</p>;
+}
+
+function WeatherCopy(props: { site: SiteSettings }) {
+  return (
+    <>
+      <p className="intro">The current hour is drawn on the yard. A new forecast replaces a stored reading only when that reading is supplied.</p>
+      <p>On the yard {props.site.weather_shown ? "Shown" : "Hidden"}</p>
+      <p>Fetching {props.site.weather_fetch ? "On" : "Off"}</p>
+      <p>Every {weatherIntervalLabel(props.site.weather_interval_hours)}</p>
+      <p>Last fetched {fetchedLabel(props.site.weather_fetched_at, props.site.timezone)}</p>
+      <FailureNote site={props.site} />
+      <p className="site-note">The forecast uses the latitude, longitude, and time zone on Site.</p>
+      <p className="site-note">Weather data by Open-Meteo.com</p>
+    </>
+  );
+}
+
 function MqttCopy(props: { site: SiteSettings }) {
   return (
     <>
@@ -287,6 +391,27 @@ function StyleField(props: { style: YardStyle; onStyle: (style: YardStyle) => vo
         <option value="pale">Pale</option>
       </select>
     </label>
+  );
+}
+
+function Buttons<T extends string>(props: {
+  title: string;
+  label: string;
+  value: T;
+  options: readonly { id: T; label: string }[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div>
+      <p className="note">{props.title}</p>
+      <div className="choice" role="group" aria-label={props.label}>
+        {props.options.map((option) => (
+          <button key={option.id} type="button" aria-pressed={option.id === props.value} onClick={() => props.onChange(option.id)}>
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -355,6 +480,32 @@ function solenoidOffNote(repeatOff: boolean): string {
     return "The all-off command is sent on every repeat.";
   }
   return "The all-off command goes out once. That module then stays quiet until a zone on it changes. Any command to the same board restarts its 15 minute timer, so a quiet module does not time out on its own.";
+}
+
+/**
+ * Describe whether the current hour is drawn.
+ *
+ * @param shown - True when the yard uses the forecast.
+ * @returns The note beside the display control.
+ */
+function displayNote(shown: boolean): string {
+  if (shown) {
+    return "The current hour is drawn on the yard: clear, cloud, rain, storm, or fog.";
+  }
+  return "The yard stays clear. The stored forecast is kept.";
+}
+
+/**
+ * Describe whether a forecast is requested.
+ *
+ * @param fetchForecast - True when the interval is active.
+ * @returns The note beside the fetch control.
+ */
+function fetchNote(fetchForecast: boolean): string {
+  if (fetchForecast) {
+    return "A forecast is requested on this interval, including when the process starts and the stored one is older than that.";
+  }
+  return "Fetching stays off. The stored forecast is kept.";
 }
 
 /**

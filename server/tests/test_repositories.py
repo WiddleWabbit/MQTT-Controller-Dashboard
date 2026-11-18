@@ -214,7 +214,7 @@ def test_version_5_controller_gains_a_name(tmp_path) -> None:
     repository.migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 9
+    assert int(version["version"]) == 10
     assert repository.controller_records() == [("watering", "watering")]
     connection.close()
 
@@ -262,7 +262,7 @@ def test_version_7_channel_gains_a_null_fault_reason(tmp_path) -> None:
     Repository(connection).migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 9
+    assert int(version["version"]) == 10
     row = connection.execute("SELECT fault_reason FROM channel_cache").fetchone()
     assert row is not None
     assert row["fault_reason"] is None

@@ -115,6 +115,7 @@ class ChannelReport:
 PUMP_REPEAT_SECONDS = frozenset({15, 30, 60, 120})
 SOLENOID_REPEAT_SECONDS = frozenset({30, 60, 120, 300, 600})
 OVERRIDE_SECONDS = frozenset({900, 1800, 3600, 7200, 14400, 28800, 86400})
+WEATHER_INTERVAL_HOURS = frozenset({6, 12, 24})
 
 
 @dataclass(frozen=True)
@@ -136,6 +137,10 @@ class Site:
         override_seconds: How long a manual hold or a sensor held off
             lasts. None keeps it until Return to schedule, or until the
             operator turns the sensor back on.
+        weather_shown: When True, the yard uses the current forecast hour.
+        weather_fetch: When True, the forecast is requested on the interval.
+        weather_interval_hours: How long an accepted forecast stays fresh.
+            One of 6, 12, or 24.
     """
 
     timezone: str = "UTC"
@@ -146,6 +151,9 @@ class Site:
     solenoid_repeat_seconds: int = 60
     solenoid_repeat_off: bool = True
     override_seconds: int | None = 7200
+    weather_shown: bool = True
+    weather_fetch: bool = True
+    weather_interval_hours: int = 6
 
 
 @dataclass(frozen=True)
@@ -275,8 +283,9 @@ def parse_site(body: Mapping[str, object], previous: Site | None = None) -> Site
     Args:
         body: JSON object with ``timezone``, ``latitude``, and ``longitude``.
             Optional ``pump_repeat_seconds``, ``pump_repeat_off``,
-            ``solenoid_repeat_seconds``, ``solenoid_repeat_off``, and
-            ``override_seconds``.
+            ``solenoid_repeat_seconds``, ``solenoid_repeat_off``,
+            ``override_seconds``, ``weather_shown``, ``weather_fetch``,
+            and ``weather_interval_hours``.
         previous: Stored site. None uses the defaults for omitted fields.
 
     Returns:
@@ -313,18 +322,32 @@ def parse_site(body: Mapping[str, object], previous: Site | None = None) -> Site
         ),
         _flag(body, "solenoid_repeat_off", stored.solenoid_repeat_off),
         _override(body, stored.override_seconds),
+        _flag(body, "weather_shown", stored.weather_shown),
+        _flag(body, "weather_fetch", stored.weather_fetch),
+        _choice(body, "weather_interval_hours", stored.weather_interval_hours, WEATHER_INTERVAL_HOURS),
     )
 
 
-def site_document(site: Site) -> dict[str, object]:
+def site_document(
+    site: Site,
+    *,
+    weather_fetched_at: str | None = None,
+    weather_failed_at: str | None = None,
+    weather_failure: str | None = None,
+) -> dict[str, object]:
     """Return the site JSON used by bootstrap and ``GET /api/site``.
 
     Args:
         site: Stored site.
+        weather_fetched_at: When the forecast was last accepted, or None
+            when no reading has been stored. The field is not a setting.
+        weather_failed_at: When the last attempt failed, or None.
+            The field is not a setting.
+        weather_failure: Short reason for that attempt, or None.
 
     Returns:
         Timezone, coordinates, repeat intervals, the off-repeat flags,
-        and ``override_seconds`` or None.
+        the weather switches, and ``override_seconds`` or None.
     """
     return {
         "timezone": site.timezone,
@@ -335,6 +358,12 @@ def site_document(site: Site) -> dict[str, object]:
         "solenoid_repeat_seconds": site.solenoid_repeat_seconds,
         "solenoid_repeat_off": site.solenoid_repeat_off,
         "override_seconds": site.override_seconds,
+        "weather_shown": site.weather_shown,
+        "weather_fetch": site.weather_fetch,
+        "weather_interval_hours": site.weather_interval_hours,
+        "weather_fetched_at": weather_fetched_at,
+        "weather_failed_at": weather_failed_at,
+        "weather_failure": weather_failure,
     }
 
 

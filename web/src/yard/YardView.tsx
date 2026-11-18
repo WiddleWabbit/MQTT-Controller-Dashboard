@@ -8,7 +8,7 @@ import type { DesiredBit, ReportedChannel } from "../live/types";
 import { activeObjectIds } from "./activity";
 import { fieldBackground, type YardStyle } from "./appearance";
 import { shellViewKey } from "./building";
-import { LIVE_WEATHER } from "./daylight";
+import { LIVE_WEATHER, type WeatherName } from "./daylight";
 import { cameraBack, cameraBackKey } from "./frame";
 import { drawYardLinks, type LinkSchedule } from "./links";
 import {
@@ -86,6 +86,8 @@ export function YardView(props: {
   editing?: boolean;
   /** Elevation and azimuth. Null keeps the daytime rig. */
   sun?: { elevation: number; azimuth: number } | null;
+  /** Forecast grade. Omitted keeps the yard clear. */
+  weather?: WeatherName;
   /** Infographic or pale. Omitted means infographic. */
   style?: YardStyle;
   /** Called with the sky CSS when the sun's place on screen changes. */
@@ -187,7 +189,7 @@ export function YardView(props: {
           selectedId: current.editing === true ? current.selected : null,
           focusId: focus,
           sun: current.sun ?? null,
-          weather: LIVE_WEATHER,
+          weather: current.weather ?? LIVE_WEATHER,
           style: current.style ?? "infographic",
           north: current.layout.north ?? 0,
           editing: current.editing === true,

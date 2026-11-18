@@ -1,0 +1,682 @@
+"""Stored forecast, and which of its hours is current.
+
+The Open-Meteo body is merged here. A finite number is a supplied
+reading, and ``0`` is a reading. ``null``, a missing series, an empty
+time list, and an error object supply nothing, so a stored reading stays.
+The module does not open a socket or read the clock.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from watering_dashboard.domain.schedule import Site
+
+
+FAILURE_BACKOFF = timedelta(minutes=30)
+
+_CLEAR = frozenset({0, 1})
+_CLOUD = frozenset({2, 3})
+_FOG = frozenset({45, 48})
+_RAIN = frozenset({51, 53, 55, 56, 57, 61, 63, 71, 73, 75, 77, 80, 81, 85, 86})
+_STORM = frozenset({65, 66, 67, 82, 95, 96, 99})
+
+
+@dataclass(frozen=True)
+class HourPoint:
+    """One local hour of the forecast.
+
+    Args:
+        time: Hour start in the forecast time zone, without an offset.
+        temperature_c: Celsius. None has never been supplied.
+        precipitation_mm: Millimetres. None has never been supplied.
+            Zero is a dry hour.
+        weather_code: WMO code. None has never been supplied. Zero is clear.
+        cloud_cover: Percent from 0 to 100. None has never been supplied.
+    """
+
+    time: str
+    temperature_c: float | None
+    precipitation_mm: float | None
+    weather_code: int | None
+    cloud_cover: float | None
+
+
+@dataclass(frozen=True)
+class DayPoint:
+    """One local day of the forecast.
+
+    Args:
+        date: Local date, ``YYYY-MM-DD``.
+        temperature_max_c: Celsius. None has never been supplied.
+        temperature_min_c: Celsius. None has never been supplied.
+        weather_code: WMO code. None has never been supplied.
+        precipitation_mm: Daily sum in millimetres. None has never been
+            supplied. Zero is a dry day.
+    """
+
+    date: str
+    temperature_max_c: float | None
+    temperature_min_c: float | None
+    weather_code: int | None
+    precipitation_mm: float | None
+
+
+@dataclass(frozen=True)
+class Forecast:
+    """Hours and days accepted so far.
+
+    Args:
+        hourly: Hour starts in API order.
+        daily: Dates in API order.
+    """
+
+    hourly: tuple[HourPoint, ...]
+    daily: tuple[DayPoint, ...]
+
+
+@dataclass(frozen=True)
+class StoredWeather:
+    """The last forecast that supplied at least one reading.
+
+    Args:
+        fetched_at: When that forecast was accepted.
+        latitude: Latitude the request used.
+        longitude: Longitude the request used.
+        timezone: IANA name the request used.
+        forecast: Hours and days after the merge.
+    """
+
+    fetched_at: datetime
+    latitude: float
+    longitude: float
+    timezone: str
+    forecast: Forecast
+
+
+def grade_for_code(code: int) -> str:
+    """Map a WMO code onto a yard grade.
+
+    Args:
+        code: WMO interpretation code.
+
+    Returns:
+        ``clear``, ``cloud``, ``fog``, ``rain``, or ``storm``. A code
+        this yard does not name is ``clear``.
+    """
+    if code in _CLOUD:
+        return "cloud"
+    if code in _FOG:
+        return "fog"
+    if code in _RAIN:
+        return "rain"
+    if code in _STORM:
+        return "storm"
+    if code in _CLEAR:
+        return "clear"
+    return "clear"
+
+
+def merge_forecast(previous: Forecast | None, payload: object) -> tuple[Forecast | None, bool]:
+    """Apply supplied readings onto the stored forecast.
+
+    Args:
+        previous: The accepted forecast. None when nothing has been stored.
+        payload: An Open-Meteo JSON object, or anything the client returned.
+
+    Returns:
+        The forecast to keep, and whether at least one reading was
+        supplied. False keeps ``previous``, including None.
+    """
+    if not isinstance(payload, dict) or payload.get("error") is True:
+        return previous, False
+    hourly, hourly_supplied = _merge_hours(
+        () if previous is None else previous.hourly,
+        payload.get("hourly"),
+    )
+    daily, daily_supplied = _merge_days(
+        () if previous is None else previous.daily,
+        payload.get("daily"),
+    )
+    if not hourly_supplied and not daily_supplied:
+        return previous, False
+    return Forecast(hourly, daily), True
+
+
+def current_hour(forecast: Forecast, at: datetime, timezone_name: str) -> HourPoint | None:
+    """Return the hour that contains an instant.
+
+    Args:
+        forecast: Accepted hours.
+        at: Timezone-aware UTC instant.
+        timezone_name: IANA name the hour strings were requested in.
+
+    Returns:
+        The latest hour starting at or before ``at`` in that zone.
+        None when every hour starts later, or the zone name is unknown.
+
+    Raises:
+        ValueError: ``at`` is naive.
+    """
+    if at.tzinfo is None:
+        raise ValueError("naive")
+    try:
+        zone = ZoneInfo(timezone_name)
+    except ZoneInfoNotFoundError:
+        return None
+    local = at.astimezone(zone)
+    chosen: tuple[datetime, HourPoint] | None = None
+    for hour in forecast.hourly:
+        start = _as_local(hour.time, zone)
+        if start is None or start > local:
+            continue
+        if chosen is None or start >= chosen[0]:
+            chosen = (start, hour)
+    if chosen is None:
+        return None
+    return chosen[1]
+
+
+def fetch_due(
+    *,
+    enabled: bool,
+    latitude: float | None,
+    longitude: float | None,
+    timezone_name: str,
+    stored_latitude: float | None,
+    stored_longitude: float | None,
+    stored_timezone: str | None,
+    fetched_at: datetime | None,
+    last_failure: datetime | None,
+    now: datetime,
+    interval_hours: int,
+) -> bool:
+    """Decide whether a forecast request should be made.
+
+    Args:
+        enabled: The site fetch switch.
+        latitude: Site latitude. None skips the call.
+        longitude: Site longitude. None skips the call.
+        timezone_name: Site time zone.
+        stored_latitude: Latitude of the stored forecast.
+        stored_longitude: Longitude of the stored forecast.
+        stored_timezone: Time zone of the stored forecast.
+        fetched_at: When the stored forecast was accepted.
+        last_failure: When the last call failed or supplied nothing.
+        now: Comparison instant.
+        interval_hours: How long an accepted forecast stays fresh.
+
+    Returns:
+        True when the call should be made. A failure inside the last
+        30 minutes waits, including after the place changes.
+    """
+    if not enabled or latitude is None or longitude is None:
+        return False
+    if last_failure is not None and now - last_failure < FAILURE_BACKOFF:
+        return False
+    if fetched_at is None:
+        return True
+    moved = (
+        stored_latitude is None
+        or stored_longitude is None
+        or stored_timezone != timezone_name
+        or round(stored_latitude, 4) != round(latitude, 4)
+        or round(stored_longitude, 4) != round(longitude, 4)
+    )
+    if moved:
+        return True
+    return now - fetched_at >= timedelta(hours=interval_hours)
+
+
+def view_weather(site: Site, stored: StoredWeather | None, now: datetime) -> dict[str, object] | None:
+    """Return the current hour for the yard, when it should be shown.
+
+    Args:
+        site: Display switch, coordinates, and time zone.
+        stored: Last accepted forecast.
+        now: Timezone-aware UTC instant.
+
+    Returns:
+        Grade, temperature, precipitation, and weather code. None when
+        display is off, the stored place is not the site place, or the
+        current hour has no weather code.
+    """
+    if not site.weather_shown or stored is None:
+        return None
+    if site.latitude is None or site.longitude is None:
+        return None
+    if site.timezone != stored.timezone:
+        return None
+    if round(site.latitude, 4) != round(stored.latitude, 4):
+        return None
+    if round(site.longitude, 4) != round(stored.longitude, 4):
+        return None
+    hour = current_hour(stored.forecast, now, stored.timezone)
+    if hour is None or hour.weather_code is None:
+        return None
+    return {
+        "grade": grade_for_code(hour.weather_code),
+        "temperature_c": hour.temperature_c,
+        "precipitation_mm": hour.precipitation_mm,
+        "weather_code": hour.weather_code,
+    }
+
+
+def forecast_document(forecast: Forecast) -> dict[str, object]:
+    """Return the JSON object stored for a forecast.
+
+    Args:
+        forecast: Accepted hours and days.
+
+    Returns:
+        Hours and days. A missing reading is JSON null.
+    """
+    return {
+        "hourly": [
+            {
+                "time": hour.time,
+                "temperature_c": hour.temperature_c,
+                "precipitation_mm": hour.precipitation_mm,
+                "weather_code": hour.weather_code,
+                "cloud_cover": hour.cloud_cover,
+            }
+            for hour in forecast.hourly
+        ],
+        "daily": [
+            {
+                "date": day.date,
+                "temperature_max_c": day.temperature_max_c,
+                "temperature_min_c": day.temperature_min_c,
+                "weather_code": day.weather_code,
+                "precipitation_mm": day.precipitation_mm,
+            }
+            for day in forecast.daily
+        ],
+    }
+
+
+def forecast_from_document(raw: object) -> Forecast:
+    """Read a forecast document written by this process.
+
+    Args:
+        raw: Parsed JSON object.
+
+    Returns:
+        Hours and days. A missing field is an empty series.
+
+    Raises:
+        ValueError: ``raw`` is not an object, or a row has no time.
+    """
+    if not isinstance(raw, dict):
+        raise ValueError("forecast")
+    return Forecast(_hours_from_document(raw.get("hourly")), _days_from_document(raw.get("daily")))
+
+
+def _merge_hours(
+    previous: tuple[HourPoint, ...],
+    block: object,
+) -> tuple[tuple[HourPoint, ...], bool]:
+    """Merge one hourly block onto the stored hours.
+
+    Args:
+        previous: Stored hours.
+        block: The ``hourly`` object, or anything else.
+
+    Returns:
+        The hours to keep, and whether a reading was supplied.
+    """
+    times = _indexed_text(block, hour=True)
+    if times is None:
+        return previous, False
+    by_time = {hour.time: hour for hour in previous}
+    temperature = _column(block, "temperature_2m")
+    precipitation = _column(block, "precipitation")
+    codes = _column(block, "weather_code")
+    cloud = _column(block, "cloud_cover")
+    merged: list[HourPoint] = []
+    supplied = False
+    seen: dict[str, int] = {}
+    for index, time in times:
+        base = by_time.get(time, HourPoint(time, None, None, None, None))
+        next_temperature, temperature_supplied = _keep(
+            base.temperature_c, _at(temperature, index), _temperature
+        )
+        next_precipitation, precipitation_supplied = _keep(
+            base.precipitation_mm, _at(precipitation, index), _precipitation
+        )
+        next_code, code_supplied = _keep(base.weather_code, _at(codes, index), _code)
+        next_cloud, cloud_supplied = _keep(base.cloud_cover, _at(cloud, index), _cloud)
+        supplied = supplied or temperature_supplied or precipitation_supplied or code_supplied or cloud_supplied
+        point = HourPoint(time, next_temperature, next_precipitation, next_code, next_cloud)
+        if time in seen:
+            merged[seen[time]] = point
+            continue
+        seen[time] = len(merged)
+        merged.append(point)
+    if not supplied:
+        return previous, False
+    return tuple(merged), True
+
+
+def _merge_days(
+    previous: tuple[DayPoint, ...],
+    block: object,
+) -> tuple[tuple[DayPoint, ...], bool]:
+    """Merge one daily block onto the stored days.
+
+    Args:
+        previous: Stored days.
+        block: The ``daily`` object, or anything else.
+
+    Returns:
+        The days to keep, and whether a reading was supplied.
+    """
+    dates = _indexed_text(block, hour=False)
+    if dates is None:
+        return previous, False
+    by_date = {day.date: day for day in previous}
+    maximum = _column(block, "temperature_2m_max")
+    minimum = _column(block, "temperature_2m_min")
+    codes = _column(block, "weather_code")
+    precipitation = _column(block, "precipitation_sum")
+    merged: list[DayPoint] = []
+    supplied = False
+    seen: dict[str, int] = {}
+    for index, date in dates:
+        base = by_date.get(date, DayPoint(date, None, None, None, None))
+        next_max, max_supplied = _keep(base.temperature_max_c, _at(maximum, index), _temperature)
+        next_min, min_supplied = _keep(base.temperature_min_c, _at(minimum, index), _temperature)
+        next_code, code_supplied = _keep(base.weather_code, _at(codes, index), _code)
+        next_precipitation, precipitation_supplied = _keep(
+            base.precipitation_mm, _at(precipitation, index), _precipitation
+        )
+        supplied = supplied or max_supplied or min_supplied or code_supplied or precipitation_supplied
+        point = DayPoint(date, next_max, next_min, next_code, next_precipitation)
+        if date in seen:
+            merged[seen[date]] = point
+            continue
+        seen[date] = len(merged)
+        merged.append(point)
+    if not supplied:
+        return previous, False
+    return tuple(merged), True
+
+
+def _indexed_text(block: object, *, hour: bool) -> list[tuple[int, str]] | None:
+    """Return parseable times and the series index of each.
+
+    Args:
+        block: The ``hourly`` or ``daily`` object.
+        hour: True keeps the hour string. False stores the local date.
+
+    Returns:
+        Pairs of series index and text. None when no time was supplied.
+    """
+    column = _column(block, "time")
+    if not column:
+        return None
+    found: list[tuple[int, str]] = []
+    for index, item in enumerate(column):
+        if not isinstance(item, str):
+            continue
+        parsed = _parse_time(item)
+        if parsed is None:
+            continue
+        found.append((index, item if hour else parsed.date().isoformat()))
+    if not found:
+        return None
+    return found
+
+
+def _column(block: object, name: str) -> list[object] | None:
+    """Return one series list.
+
+    Args:
+        block: ``hourly`` or ``daily``.
+        name: Series name.
+
+    Returns:
+        The list, or None when the series was not supplied.
+    """
+    if not isinstance(block, dict):
+        return None
+    value = block.get(name)
+    if not isinstance(value, list):
+        return None
+    return value
+
+
+def _at(column: list[object] | None, index: int) -> object:
+    """Return one series value.
+
+    Args:
+        column: Series, or None when it was not supplied.
+        index: Position in the time list.
+
+    Returns:
+        The value, or None when that position was not supplied.
+    """
+    if column is None or index >= len(column):
+        return None
+    return column[index]
+
+
+def _keep[Value](
+    previous: Value | None,
+    raw: object,
+    parse: object,
+) -> tuple[Value | None, bool]:
+    """Keep a stored reading unless a new reading was supplied.
+
+    Args:
+        previous: Stored value. None has never been supplied.
+        raw: The JSON value at this time.
+        parse: Turns a supplied JSON value into ``Value``.
+
+    Returns:
+        The value to store, and whether ``raw`` was a reading.
+    """
+    parsed = parse(raw)  # type: ignore[operator]
+    if parsed is None:
+        return previous, False
+    return parsed, True
+
+
+def _temperature(value: object) -> float | None:
+    """Return a supplied temperature.
+
+    Args:
+        value: JSON value.
+
+    Returns:
+        Celsius, or None when the value is not a finite number.
+    """
+    return _number(value)
+
+
+def _precipitation(value: object) -> float | None:
+    """Return a supplied precipitation total.
+
+    Args:
+        value: JSON value.
+
+    Returns:
+        Millimetres of zero or more, or None when the value is missing
+        or negative.
+    """
+    number = _number(value)
+    if number is None or number < 0:
+        return None
+    return number
+
+
+def _cloud(value: object) -> float | None:
+    """Return a supplied cloud cover.
+
+    Args:
+        value: JSON value.
+
+    Returns:
+        Percent from 0 to 100, or None when the value is outside that.
+    """
+    number = _number(value)
+    if number is None or number < 0 or number > 100:
+        return None
+    return number
+
+
+def _code(value: object) -> int | None:
+    """Return a supplied WMO code.
+
+    Args:
+        value: JSON value.
+
+    Returns:
+        A whole number of zero or more, or None.
+    """
+    number = _number(value)
+    if number is None or number < 0 or not number.is_integer():
+        return None
+    return int(number)
+
+
+def _number(value: object) -> float | None:
+    """Return a finite JSON number.
+
+    Args:
+        value: JSON value. A boolean is not a number.
+
+    Returns:
+        The number, or None.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number):
+        return None
+    return number
+
+
+def _parse_time(text: str) -> datetime | None:
+    """Parse an ISO time without choosing a zone.
+
+    Args:
+        text: ISO date or time.
+
+    Returns:
+        The parsed value, or None when it is not a time.
+    """
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def _as_local(text: str, zone: ZoneInfo) -> datetime | None:
+    """Parse an Open-Meteo time in one zone.
+
+    Args:
+        text: ISO time. A value without an offset is in ``zone``.
+        zone: Zone used when the text has no offset.
+
+    Returns:
+        An aware instant, or None when the text is not a time.
+    """
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=zone)
+    return parsed.astimezone(zone)
+
+
+def _hours_from_document(raw: object) -> tuple[HourPoint, ...]:
+    """Read stored hours.
+
+    Args:
+        raw: The ``hourly`` list.
+
+    Returns:
+        Hours. A row without a time is skipped.
+
+    Raises:
+        ValueError: ``raw`` is present and is not a list.
+    """
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise ValueError("hourly")
+    hours: list[HourPoint] = []
+    for item in raw:
+        if not isinstance(item, dict) or not isinstance(item.get("time"), str):
+            raise ValueError("hourly")
+        hours.append(
+            HourPoint(
+                str(item["time"]),
+                _optional_number(item.get("temperature_c")),
+                _optional_number(item.get("precipitation_mm")),
+                _optional_code(item.get("weather_code")),
+                _optional_number(item.get("cloud_cover")),
+            )
+        )
+    return tuple(hours)
+
+
+def _days_from_document(raw: object) -> tuple[DayPoint, ...]:
+    """Read stored days.
+
+    Args:
+        raw: The ``daily`` list.
+
+    Returns:
+        Days.
+
+    Raises:
+        ValueError: ``raw`` is present and is not a list, or a row has no date.
+    """
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise ValueError("daily")
+    days: list[DayPoint] = []
+    for item in raw:
+        if not isinstance(item, dict) or not isinstance(item.get("date"), str):
+            raise ValueError("daily")
+        days.append(
+            DayPoint(
+                str(item["date"]),
+                _optional_number(item.get("temperature_max_c")),
+                _optional_number(item.get("temperature_min_c")),
+                _optional_code(item.get("weather_code")),
+                _optional_number(item.get("precipitation_mm")),
+            )
+        )
+    return tuple(days)
+
+
+def _optional_number(value: object) -> float | None:
+    """Return a stored number or None.
+
+    Args:
+        value: JSON value from this process's document.
+
+    Returns:
+        The number, or None.
+    """
+    return _number(value)
+
+
+def _optional_code(value: object) -> int | None:
+    """Return a stored weather code or None.
+
+    Args:
+        value: JSON value from this process's document.
+
+    Returns:
+        The code, or None.
+    """
+    return _code(value)

@@ -33,7 +33,6 @@ from watering_dashboard.domain.repeater import (
     pump_heartbeats_due,
     solenoid_masks_due,
 )
-from watering_dashboard.domain.schedule import site_document
 from watering_dashboard.domain.yard import (
     RevisionConflict,
     YardLayout,
@@ -99,11 +98,10 @@ def install_yard_routes(
             the site slice. The yard is the copy kept in memory.
         """
         layout, revision, items = _cached(app)
-        site = app.state.plan["site"]
         return {
             "layout": layout_document(layout),
             "bindings": binding_document(revision, items),
-            "site": site_document(site),
+            "site": app.state.site_body(),
             "live": document(),
         }
 

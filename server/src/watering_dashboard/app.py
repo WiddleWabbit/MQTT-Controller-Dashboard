@@ -31,7 +31,8 @@ from watering_dashboard.domain.live import LiveState, online_channel_kind
 from watering_dashboard.domain.mqtt_log import object_for_message, outbound_command
 from watering_dashboard.domain.advisors import AlwaysAllow, NoSun
 from watering_dashboard.domain.history import DELETE_BATCH, RETENTION
-from watering_dashboard.domain.schedule import Site, active_ids, idle_runtime, persisted_key
+from watering_dashboard.domain.schedule import Site, active_ids, idle_runtime, persisted_key, site_document
+from watering_dashboard.domain.weather import StoredWeather, view_weather
 from watering_dashboard.domain.repeater import (
     Discovery,
     inventory_queries_due,
@@ -48,6 +49,8 @@ from watering_dashboard.persistence.database import connect
 from watering_dashboard.persistence.repository import Repository
 from watering_dashboard.schedule_service import advance_plan, due_outbounds, release_one
 from watering_dashboard.snapshot import compose_snapshot
+from watering_dashboard.weather_client import ForecastReply, OpenMeteoClient
+from watering_dashboard.weather_refresh import ForecastSource, WeatherRefresh, refresh_weather
 from watering_dashboard.write_routes import install_write_routes
 
 _LOG = logging.getLogger(__name__)
@@ -183,6 +186,31 @@ class _PublisherGate:
         self.inner.unsubscribe_prefix(prefix)  # type: ignore[attr-defined]
 
 
+class _IdleWeatherClient:
+    """Forecast client that refuses the network.
+
+    Tests pass their own client. The process entry point passes the
+    Open-Meteo client.
+    """
+
+    def fetch(self, latitude: float, longitude: float, timezone_name: str) -> ForecastReply:
+        """Refuse the call.
+
+        Args:
+            latitude: Unused site latitude.
+            longitude: Unused site longitude.
+            timezone_name: Unused site time zone.
+
+        Returns:
+            Nothing. The call raises before a request is made.
+
+        Raises:
+            RuntimeError: A fetch was attempted without a client.
+        """
+        del latitude, longitude, timezone_name
+        raise RuntimeError("weather client is not open")
+
+
 class _Cadence:
     """Separate clocks for pump, solenoid, and sensor repeats.
 
@@ -224,6 +252,8 @@ def create_app(
     start_mqtt: bool = True,
     hasher: object | None = None,
     login_delay: Callable[[float], Awaitable[None]] | None = None,
+    weather_client: ForecastSource | None = None,
+    start_weather: bool = False,
 ) -> FastAPI:
     """Build the watcher application.
 
@@ -234,6 +264,10 @@ def create_app(
         start_mqtt: When False, tests drive ``ingest`` and no broker is opened.
         hasher: Password hasher. Defaults to argon2id. Tests pass a stand-in.
         login_delay: Wait after repeated login failures. Defaults to sleep.
+        weather_client: Forecast request. None refuses to call the network.
+            The process entry point passes the Open-Meteo client.
+        start_weather: When True, a task fetches on startup and once a
+            minute thereafter. Tests call ``refresh_weather`` themselves.
 
     Returns:
         A FastAPI app with ``ingest`` on ``app.state``.
@@ -270,6 +304,8 @@ def create_app(
         "retiring": set(),
         "active": [],
     }
+    weather_box: dict[str, object] = {"stored": None, "last_failure": None, "last_reason": None}
+    forecast_client = weather_client if weather_client is not None else _IdleWeatherClient()
 
     def refresh_yard() -> None:
         """Copy the yard out of SQLite for the live document.
@@ -295,6 +331,19 @@ def create_app(
             return
         names_box["rows"] = repository.controller_records()
 
+    def _failure_fields() -> tuple[str | None, str | None]:
+        """Return the last failed attempt for the live document.
+
+        Returns:
+            The ISO time and the short reason. Both are None when the
+            last attempt was accepted, or no attempt has failed.
+        """
+        failed = weather_box.get("last_failure")
+        reason = weather_box.get("last_reason")
+        when = failed.isoformat() if isinstance(failed, datetime) else None
+        text = reason if isinstance(reason, str) else None
+        return when, text
+
     def document() -> dict:
         """Build the current live document.
 
@@ -307,8 +356,9 @@ def create_app(
         items = yard_box.get("items")
         active = plan_box.get("active")
         site = plan_box.get("site")
-        latitude = site.latitude if isinstance(site, Site) else None
-        longitude = site.longitude if isinstance(site, Site) else None
+        site_row = site if isinstance(site, Site) else Site()
+        stored_weather = weather_box.get("stored")
+        forecast = stored_weather if isinstance(stored_weather, StoredWeather) else None
         document_body = compose_snapshot(
             cache,
             desired,
@@ -318,8 +368,11 @@ def create_app(
             layout if isinstance(layout, YardLayout) else None,
             items if isinstance(items, list) else [],
             active if isinstance(active, list) else [],
-            latitude,
-            longitude,
+            site_row.latitude,
+            site_row.longitude,
+            view_weather(site_row, forecast, now()),
+            None if forecast is None else forecast.fetched_at.isoformat(),
+            *_failure_fields(),
         )
         by_name = {prefix: label for prefix, label in names_box["rows"]}
         by_revision = {
@@ -339,7 +392,91 @@ def create_app(
         document_body.pop("revisions", None)
         return document_body
 
+    def site_body() -> dict[str, object]:
+        """Return the site document, including when the forecast was accepted.
+
+        Returns:
+            Settings, and ``weather_fetched_at`` or None.
+        """
+        site = plan_box.get("site")
+        site_row = site if isinstance(site, Site) else Site()
+        stored_weather = weather_box.get("stored")
+        forecast = stored_weather if isinstance(stored_weather, StoredWeather) else None
+        fetched = None if forecast is None else forecast.fetched_at.isoformat()
+        failed_at, failure = _failure_fields()
+        return site_document(
+            site_row,
+            weather_fetched_at=fetched,
+            weather_failed_at=failed_at,
+            weather_failure=failure,
+        )
+
+    def commit_weather(result: WeatherRefresh) -> None:
+        """Store an accepted forecast and wake listeners when the yard changes.
+
+        Args:
+            result: The merge result. The caller fetched it.
+        """
+        repository = repo_box.get("repo")
+        previous = view_weather(_site_row(), _forecast(), now())
+        previous_failure = weather_box.get("last_failure")
+        previous_reason = weather_box.get("last_reason")
+        if result.changed and result.stored is not None and repository is not None:
+            repository.save_weather(result.stored)
+        weather_box["stored"] = result.stored
+        weather_box["last_failure"] = result.last_failure
+        weather_box["last_reason"] = result.failure_reason
+        current = view_weather(_site_row(), result.stored, now())
+        if (
+            result.changed
+            or current != previous
+            or result.last_failure != previous_failure
+            or result.failure_reason != previous_reason
+        ):
+            hub.notify()
+
+    def refresh_forecast() -> None:
+        """Fetch when one is due, on this thread.
+
+        Tests call this. The weather task uses the same merge after its
+        own request, so SQLite stays on the asyncio thread.
+        """
+        site_row = _site_row()
+        stored = _forecast()
+        failure = weather_box.get("last_failure")
+        reason = weather_box.get("last_reason")
+        commit_weather(
+            refresh_weather(
+                site_row,
+                stored,
+                now(),
+                forecast_client,
+                failure if isinstance(failure, datetime) else None,
+                reason if isinstance(reason, str) else None,
+            )
+        )
+
+    def _site_row() -> Site:
+        """Return the site held in memory.
+
+        Returns:
+            The stored site, or the household default.
+        """
+        site = plan_box.get("site")
+        return site if isinstance(site, Site) else Site()
+
+    def _forecast() -> StoredWeather | None:
+        """Return the forecast held in memory.
+
+        Returns:
+            The accepted forecast, or None.
+        """
+        stored = weather_box.get("stored")
+        return stored if isinstance(stored, StoredWeather) else None
+
     app = build_api(cache, now, connection.get, hub, document)
+    app.state.site_body = site_body
+    app.state.refresh_weather = refresh_forecast
 
     def publish_inventory() -> None:
         """Ask slots that have not reported an output list or a sensor count."""
@@ -691,6 +828,7 @@ def create_app(
         plan_box["schedules"] = repository.list_schedules()
         plan_box["runtime"] = repository.load_runtime()
         plan_box["site"] = repository.load_site()
+        weather_box["stored"] = repository.load_weather()
         plan_box["active"] = active_ids(plan_box["runtime"])  # type: ignore[arg-type]
         app.state.accounts = accounts
         app.state.refresh_yard = refresh_yard
@@ -751,6 +889,31 @@ def create_app(
                 await asyncio.sleep(3600)
 
         retain = asyncio.create_task(_retain())
+        forecast_task: asyncio.Task[None] | None = None
+
+        async def _forecast_loop() -> None:
+            while True:
+                try:
+                    site_row = _site_row()
+                    stored = _forecast()
+                    failure = weather_box.get("last_failure")
+                    reason = weather_box.get("last_reason")
+                    result = await asyncio.to_thread(
+                        refresh_weather,
+                        site_row,
+                        stored,
+                        now(),
+                        forecast_client,
+                        failure if isinstance(failure, datetime) else None,
+                        reason if isinstance(reason, str) else None,
+                    )
+                    commit_weather(result)
+                except Exception:
+                    _LOG.exception("weather fetch failed")
+                await asyncio.sleep(60)
+
+        if start_weather:
+            forecast_task = asyncio.create_task(_forecast_loop())
         from watering_dashboard.mqtt_adapter.session import MqttWatchThread
 
         mqtt: MqttWatchThread | None = None
@@ -779,10 +942,17 @@ def create_app(
             yield
         finally:
             retain.cancel()
+            if forecast_task is not None:
+                forecast_task.cancel()
             try:
                 await retain
             except asyncio.CancelledError:
                 pass
+            if forecast_task is not None:
+                try:
+                    await forecast_task
+                except asyncio.CancelledError:
+                    pass
             if beat is not None:
                 beat.cancel()
                 try:
@@ -1058,7 +1228,11 @@ def app_from_env() -> FastAPI:
         The process application, including the MQTT task.
     """
     logging.basicConfig(level=logging.INFO)
-    return create_app(load_config(config_path()))
+    return create_app(
+        load_config(config_path()),
+        weather_client=OpenMeteoClient(),
+        start_weather=True,
+    )
 
 
 def main() -> None:

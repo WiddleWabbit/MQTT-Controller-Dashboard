@@ -74,6 +74,22 @@ export interface WatchSnapshot {
    * Null when the site has no coordinates. Absent on an older snapshot.
    */
   sun?: { elevation: number; azimuth: number } | null;
+  /**
+   * Current forecast hour. Null when weather is hidden or no hour is stored.
+   * Absent on an older snapshot.
+   */
+  weather?: {
+    grade: "clear" | "cloud" | "rain" | "storm" | "fog";
+    temperature_c: number | null;
+    precipitation_mm: number | null;
+    weather_code: number | null;
+  } | null;
+  /** When the forecast was accepted. Null until the first reading. Absent on an older snapshot. */
+  weather_fetched_at?: string | null;
+  /** When the last forecast attempt failed. Null after a reading is accepted. */
+  weather_failed_at?: string | null;
+  /** Short reason for that attempt. Null when the last attempt succeeded. */
+  weather_failure?: string | null;
   /** Tank fills computed by the server. Absent on an older snapshot. */
   levels?: {
     object_id: string;

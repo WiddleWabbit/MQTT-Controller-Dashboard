@@ -30,6 +30,10 @@ def compose_snapshot(
     active_schedule_ids: Sequence[str] = (),
     latitude: float | None = None,
     longitude: float | None = None,
+    weather: dict | None = None,
+    weather_fetched_at: str | None = None,
+    weather_failed_at: str | None = None,
+    weather_failure: str | None = None,
 ) -> dict:
     """Build the document ``GET /api/live`` and the WebSocket send.
 
@@ -47,11 +51,18 @@ def compose_snapshot(
             or stopping.
         latitude: Site latitude. None leaves ``sun`` null.
         longitude: Site longitude. None leaves ``sun`` null.
+        weather: Current hour for the yard. None leaves the yard clear.
+        weather_fetched_at: When the forecast was accepted. None when
+            no reading is stored.
+        weather_failed_at: When the last attempt failed. None when the
+            last attempt was accepted, or none has been made.
+        weather_failure: Short reason for that attempt. None when
+            ``weather_failed_at`` is None.
 
     Returns:
         The live document. ``levels`` is one row per tank. ``sun`` is
         elevation and azimuth in degrees, or null when a coordinate is
-        missing.
+        missing. ``weather`` is the current grade, or null.
     """
     document = live.snapshot(now, mqtt_connected)
     document["desired"] = desired.snapshot_rows()
@@ -66,6 +77,10 @@ def compose_snapshot(
         if position is None
         else {"elevation": position.elevation, "azimuth": position.azimuth}
     )
+    document["weather"] = weather
+    document["weather_fetched_at"] = weather_fetched_at
+    document["weather_failed_at"] = weather_failed_at
+    document["weather_failure"] = weather_failure
     return document
 
 

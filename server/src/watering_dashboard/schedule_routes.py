@@ -21,7 +21,6 @@ from watering_dashboard.domain.schedule import (
     parse_schedule,
     parse_site,
     schedule_document,
-    site_document,
 )
 from watering_dashboard.domain.yard import YardLayout
 from watering_dashboard.persistence.repository import Repository
@@ -179,7 +178,7 @@ def install_schedule_routes(
         Returns:
             The site document.
         """
-        return site_document(app.state.plan["site"])
+        return app.state.site_body()
 
     @app.put("/api/site")
     async def put_site(request: Request) -> Response:

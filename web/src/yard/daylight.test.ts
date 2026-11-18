@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LIVE_WEATHER, applyWeather, daylight, skyWash } from "./daylight";
+import { LIVE_WEATHER, applyWeather, daylight, skyWash, yardWeather } from "./daylight";
 
 const DAY_AMBIENT = Math.PI * 0.22;
 const DAY_SUN = Math.PI * 0.38;
@@ -162,8 +162,12 @@ describe("skyWash", () => {
 describe("applyWeather", () => {
   const day = daylight(null);
 
-  it("leaves clear unchanged and is what the live yard asks for", () => {
+  it("leaves clear unchanged, which is the fallback when the snapshot has no weather", () => {
     expect(LIVE_WEATHER).toBe("clear");
+    expect(yardWeather(undefined)).toBe("clear");
+    expect(yardWeather(null)).toBe("clear");
+    expect(yardWeather("rain")).toBe("rain");
+    expect(yardWeather("other")).toBe("clear");
     expect(applyWeather(day, "clear")).toEqual(day);
   });
 

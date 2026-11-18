@@ -1,10 +1,10 @@
 # Site, weather, and sun
 
-The household time zone and coordinates. Weather is still a stub: nothing is fetched and there is no API key. When both coordinates are set, the live snapshot still carries a sun position. The yard light does not follow that snapshot. The browser recomputes the sun about once a minute from the same coordinates. Without them the yard stays on the daytime rig.
+The household time zone, coordinates, and forecast. Fetching is on by default, every 6 hours, and only when both coordinates are set. The process asks Open-Meteo then, and again when the stored forecast is older than the interval. A restart does not ask again while that forecast is still fresh. The current hour is on the live snapshot and the yard follows its grade. The yard light follows the sun the browser computes about once a minute from the same coordinates. Without coordinates the yard stays on the daytime rig and no forecast is requested. `AlwaysAllow` still lets every schedule start. Precipitation is stored for a later rain rule.
 
 ## Purpose
 
-Store an IANA time zone, an optional coordinate pair, and the command settings. The schedule tick asks `AlwaysAllow` once when an occurrence would start. The live snapshot asks `solar_position` with the same clock instant and the stored coordinates. The repeater reads the repeat intervals from the same row.
+Store an IANA time zone, an optional coordinate pair, the command settings, and the latest forecast that supplied a reading. The schedule tick asks `AlwaysAllow` once when an occurrence would start. The live snapshot asks `solar_position` with the same clock instant and the stored coordinates, and `view_weather` for the current hour. The repeater reads the repeat intervals from the same row.
 
 ## Classes
 
@@ -12,25 +12,31 @@ Store an IANA time zone, an optional coordinate pair, and the command settings. 
 
 `NoSun.elevation(at)` returns None. The schedule path still uses that stub. The yard does not.
 
+`merge_forecast` keeps a stored reading when the new body does not supply that reading. A finite number is supplied, and `0` is supplied, including `0.0` millimetres and weather code `0`. `null`, a missing or empty series, a short series, a non-numeric value, an error object, and a failed call leave the stored forecast and its `fetched_at` unchanged. A supplied `0` replaces an earlier rain total. The first body that supplies no number stores nothing. Hours absent from a supplied time list drop because the window moved. A section that supplies no number keeps its previous times.
+
+`grade_for_code` maps WMO `0` and `1` to clear, `2` and `3` to cloud, and `45` and `48` to fog. Rain is `51`, `53`, `55`, `56`, `57`, `61`, `63`, `80`, `81`, and the snow codes `71`, `73`, `75`, `77`, `85`, and `86`. Storm is `65`, `66`, `67`, `82`, `95`, `96`, and `99`. Any other code is clear and is still stored.
+
+`view_weather` returns the latest hourly time at or before now in the site time zone, as `{grade, temperature_c, precipitation_mm, weather_code}`. It returns None when display is off, a coordinate is missing, the stored place or time zone does not match the site, or that hour has no weather code. Open-Meteo times are local ISO text without an offset. The request stores the coordinates it asked for, to four decimal places, so the API's grid point does not look like a move.
+
 `solar_position(at, latitude, longitude)` returns elevation and azimuth in degrees, or None when either coordinate is missing. Azimuth is clockwise from north. The instant must be timezone-aware. Sea level is assumed. The library is `astral`. The check against the NREL SPA example is in `server/tests/test_sun.py`.
 
-`parse_site` accepts a time zone `zoneinfo` knows. Latitude and longitude are both null, or both set. Latitude is -90 to 90 and longitude is -180 to 180, inclusive. One side set, a boolean, or a value outside the range is rejected. Pump repeats are 15, 30, 60, or 120 seconds. Solenoid repeats are 30, 60, 120, 300, or 600 seconds. `pump_repeat_off` and `solenoid_repeat_off` are booleans. `override_seconds` is 900, 1800, 3600, 7200, 14400, 28800, 86400, or null. A boolean where a number is required is rejected. A field the body omits stays as stored, or uses the default when there is no previous site: repeat every 60 seconds, keep repeating offs, and clear overrides after 7200 seconds.
+`parse_site` accepts a time zone `zoneinfo` knows. Latitude and longitude are both null, or both set. Latitude is -90 to 90 and longitude is -180 to 180, inclusive. One side set, a boolean, or a value outside the range is rejected. Pump repeats are 15, 30, 60, or 120 seconds. Solenoid repeats are 30, 60, 120, 300, or 600 seconds. `pump_repeat_off` and `solenoid_repeat_off` are booleans. `override_seconds` is 900, 1800, 3600, 7200, 14400, 28800, 86400, or null. `weather_shown` and `weather_fetch` are booleans. `weather_interval_hours` is 6, 12, or 24. A boolean where a number is required is rejected. A field the body omits stays as stored, or uses the default when there is no previous site: repeat every 60 seconds, keep repeating offs, clear overrides after 7200 seconds, show the forecast, fetch it, and use a 6 hour interval. `weather_fetched_at` is not a setting. A time-zone-only save keeps the weather switches.
 
 The yard grades are in `docs/isometric-view.md`. `daylight` there takes elevation and azimuth. A missing coordinate still keeps the daytime pair and the fixed rig. The browser calculation is `web/src/yard/solar.ts`. The server function remains for the snapshot.
 
 ## Sequences
 
-The Settings page is the full-width sheet. Site and MQTT are tabs under the title. Site shows the time zone, latitude, longitude, and a Style select. MQTT shows the pump repeat, whether pump offs keep repeating, the solenoid repeat, whether an all-off mask keeps repeating, and how long a manual override lasts. While the time zone is `UTC` it shows "Watering times are UTC until a time zone is set." Signed in, Save sends `PUT /api/site` with both coordinates or with both null, and with the command settings. Style stays in this browser and is not in that body. Logged out, the fields are read-only and Style stays editable. The schedules page can still save a time zone, and that save keeps the coordinates and the command settings already stored. Opening Settings does not discard an open yard edit.
+The Settings page is the full-width sheet. Site, Weather, and MQTT are tabs under the title. Site shows the time zone, latitude, longitude, and a Style select. Weather shows or hides the hour on the yard, turns fetching on or off, and chooses 6 hours, 12 hours, or 1 day. It names the last accepted fetch, the last failed attempt when there is one, and attributes the data to Open-Meteo.com. The forecast uses the coordinates and time zone on Site. MQTT shows the pump repeat, whether pump offs keep repeating, the solenoid repeat, whether an all-off mask keeps repeating, and how long a manual override lasts. While the time zone is `UTC` it shows "Watering times are UTC until a time zone is set." Signed in, Save sends `PUT /api/site` with both coordinates or with both null, the weather switches, and the command settings. Style stays in this browser and is not in that body. Logged out, the fields are read-only and Style stays editable. The schedules page can still save a time zone, and that save keeps the coordinates, the weather switches, and the command settings already stored. Opening Settings does not discard an open yard edit.
 
-`create_app` keeps `AlwaysAllow` on `app.state.advisor` and passes it into each tick. `NoSun` stays on `app.state.sun` for that stub. `compose_snapshot` fills `sun` from the site coordinates held in memory. Nothing calls a weather service.
+`create_app` keeps `AlwaysAllow` on `app.state.advisor` and passes it into each tick. `NoSun` stays on `app.state.sun` for that stub. `compose_snapshot` fills `sun` from the site coordinates held in memory, and `weather` from the stored forecast. The production process starts the forecast loop. Tests pass `start_weather=False` and their own client, and the default client refuses the network. A fetch is due when fetching is on, both coordinates are set, and the stored forecast is missing, the place or time zone changed, or the age has reached the interval. After a failed call or a body with no supplied number, the loop waits 30 minutes and does not change `fetched_at`. It wakes about once a minute so a settings change or an hour boundary updates the snapshot without another HTTP call. SQLite is touched on the asyncio thread. The HTTP call runs on a worker thread. Hiding the hour leaves the stored forecast in place. Turning fetch off stops requests and leaves that forecast in place. A place that does not match the stored row shows no hour and does not delete the row.
 
 ## Errors
 
-`PUT /api/site` without a session is 401. A bad time zone, a coordinate pair that fails the rules, or a command field outside the lists is 400 `bad_body`, and the stored site is left as it was.
+`PUT /api/site` without a session is 401. A bad time zone, a coordinate pair that fails the rules, a command field outside the lists, or a weather interval outside 6, 12, and 24 is 400 `bad_body`, and the stored site is left as it was. A failed forecast call leaves the stored forecast as it was. The Weather tab shows the time of that attempt and a short reason, such as `Timed out` or `The reply had no readings`. A later reading clears the line. The reason is kept in memory, so a restart clears it until the next attempt.
 
 ## Configuration
 
-No new config key. Schema version 9 adds the five command columns to `site`. A new file and an older file opened by this process migrate. Existing rows gain the defaults, including a two hour override limit. `tzdata` supplies the time-zone database on Windows. Restart the Python process so an existing database migrates.
+No API key and no new config key. The request is the Open-Meteo forecast URL with the site latitude, longitude, and time zone, `forecast_days` 7, and the hourly and daily variables named above. The client sends `User-Agent: watering-dashboard/0.1 (household forecast cache)` and gives up after 10 seconds. Schema version 9 adds the five command columns to `site`. Schema version 10 adds `weather_shown`, `weather_fetch`, and `weather_interval_hours` to `site`, and a `weather` row for the accepted forecast. Existing rows show the forecast, fetch it, and use 6 hours. A new file and an older file opened by this process migrate. `tzdata` supplies the time-zone database on Windows. Restart the Python process so an existing database migrates.
 
 ## Tests
 
@@ -45,9 +51,11 @@ No new config key. Schema version 9 adds the five command columns to `site`. A n
 
 `server/tests/test_api.py` `test_site_coordinates_are_stored_as_a_pair` stores -33.5, 151.25 and leaves that pair in place when a later write is rejected. `test_site_command_settings_merge_and_reject_a_repeat_the_board_would_outlast` stores the repeats, keeps them when only the time zone is saved, and rejects 180 seconds. `test_live_sun_is_null_until_coordinates_are_stored` checks that `sun` appears only after both coordinates are saved.
 
-`server/tests/test_command_settings.py` covers parse, the repository round trip, the version 8 migration, and override expiry.
+`server/tests/test_command_settings.py` covers parse, the repository round trip, the version 8 migration through the current schema, and override expiry.
 
-`web/src/settings/site.test.ts` covers the form body, including a rejected repeat. `web/src/settings/SettingsPage.test.tsx` covers the read-only page, the signed-in fields, the tabs, and the Style select. `web/src/yard/solar.test.ts` checks the NREL example within half a degree. `web/src/yard/daylight.test.ts` covers the daytime pair, the longer eastern sunrise, the two low-sun colours, the moon, the sky wash, and the weather grades. `web/src/yard/appearance.test.ts` covers the field plates and the fade of the warm sky. The live page still requests clear.
+`server/tests/test_weather.py` covers a dry body storing `0.0` millimetres and code `0`, rain replaced by zero, a null or missing value keeping the stored reading, an empty or failed body leaving the forecast, a first empty body storing nothing, the WMO grades, the current hour, when a fetch is due, a hidden or moved place, the site field merge, the client query, why a call failed, a recorded failure cleared by the next reading, the version 9 migration, and a fetch that stores rain, then zero, then keeps both when the next body is empty. The suite does not call Open-Meteo.
+
+`web/src/settings/site.test.ts` covers the form body, including a rejected repeat and a rejected forecast interval, and the fetched-at label. `web/src/settings/SettingsPage.test.tsx` covers the read-only page, the signed-in fields, the Site, Weather, and MQTT tabs, and the Style select. `web/src/yard/solar.test.ts` checks the NREL example within half a degree. `web/src/yard/daylight.test.ts` covers the daytime pair, the longer eastern sunrise, the two low-sun colours, the moon, the sky wash, and the weather grades. `web/src/yard/appearance.test.ts` covers the field plates and the fade of the warm sky. The live page uses the snapshot grade, and clear when that hour is absent.
 
 ## Source
 
@@ -56,6 +64,12 @@ No new config key. Schema version 9 adds the five command columns to `site`. A n
 `server/src/watering_dashboard/domain/sun.py`
 
 `server/src/watering_dashboard/domain/schedule.py` (`parse_site`)
+
+`server/src/watering_dashboard/domain/weather.py`
+
+`server/src/watering_dashboard/weather_client.py`
+
+`server/src/watering_dashboard/weather_refresh.py`
 
 `server/src/watering_dashboard/app.py`
 

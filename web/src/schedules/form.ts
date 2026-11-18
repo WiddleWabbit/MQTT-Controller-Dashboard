@@ -42,6 +42,18 @@ export interface SiteSettings {
   solenoid_repeat_off: boolean;
   /** Seconds before a manual override clears. Null keeps it until it is released. */
   override_seconds: number | null;
+  /** When true, the yard uses the current forecast hour. */
+  weather_shown: boolean;
+  /** When true, the forecast is fetched on the interval. */
+  weather_fetch: boolean;
+  /** Hours between accepted forecasts. 6, 12, or 24. */
+  weather_interval_hours: number;
+  /** When the forecast was last accepted. Null until the first reading. */
+  weather_fetched_at?: string | null;
+  /** When the last forecast attempt failed. Null after a reading is accepted. */
+  weather_failed_at?: string | null;
+  /** Short reason for that attempt. Null when the last attempt succeeded. */
+  weather_failure?: string | null;
 }
 
 /** Household defaults until bootstrap returns the stored site. */
@@ -54,6 +66,12 @@ export const DEFAULT_SITE: SiteSettings = {
   solenoid_repeat_seconds: 60,
   solenoid_repeat_off: true,
   override_seconds: 7200,
+  weather_shown: true,
+  weather_fetch: true,
+  weather_interval_hours: 6,
+  weather_fetched_at: null,
+  weather_failed_at: null,
+  weather_failure: null,
 };
 
 /** Body sent to `POST /api/schedules` and `PUT /api/schedules/{id}`. */
