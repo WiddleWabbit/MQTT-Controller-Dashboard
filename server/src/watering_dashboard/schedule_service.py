@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from watering_dashboard.domain.advisors import AlwaysAllow
@@ -50,10 +50,13 @@ class Advance:
     Args:
         result: New runtime and holds.
         changed: Desired rows that were written.
+        cleared_sensors: Sensor inputs whose override reached the time
+            limit. The caller deletes those rows and commands them on.
     """
 
     result: TickResult
     changed: tuple[ChannelId, ...]
+    cleared_sensors: tuple[tuple[str, int, int], ...] = ()
 
 
 def reports_from(
@@ -172,20 +175,28 @@ def advance_plan(
         live: Reported cache.
         discovery: Live-delivery marks and module kinds.
         items: Binding rows.
-        site: Timezone for civil windows.
+        site: Timezone for civil windows, and the override limit.
         at: Timezone-aware UTC instant.
         synthesize: True before a session's first publish. A missed stop
-            does not clear holds or the post-reset latch.
+            does not clear holds or the post-reset latch. An override
+            that has already reached its limit still drops.
         advisor: Consulted once when a schedule would enter its window.
             Defaults to ``AlwaysAllow``.
 
     Returns:
-        The new runtime and the channels whose rows changed.
+        The new runtime, the channels whose rows changed, and the sensor
+        inputs whose override expired.
     """
     zone = ZoneInfo(site.timezone)
     reports = reports_from(live, discovery, at)
     bindings = index_bindings(items, discovery)
-    holds = desired.manual_holds()
+    holds, expired = _drop_expired_holds(
+        desired,
+        desired.manual_holds(),
+        at,
+        site.override_seconds,
+    )
+    cleared_sensors = desired.clear_expired_sensors(at, site.override_seconds)
     suppress = _suppress(desired)
     result = schedule_tick(
         schedules,
@@ -200,6 +211,9 @@ def advance_plan(
         synthesize=synthesize,
     )
     channels = channels_for(schedules, result.runtime, result.holds, result.suppress_auto_on)
+    for channel in expired:
+        if channel not in channels:
+            channels.append(channel)
     resolved = resolve_desired(
         channels,
         schedules,
@@ -211,7 +225,7 @@ def advance_plan(
         zone,
     )
     changed = apply_resolution(desired, resolved, result.holds, result.suppress_auto_on, at)
-    return Advance(result, tuple(changed))
+    return Advance(result, tuple(changed), cleared_sensors)
 
 
 def release_one(
@@ -264,6 +278,38 @@ def release_one(
     )
     changed = apply_resolution(desired, resolved, holds, suppress, at)
     return refreshed, tuple(changed)
+
+
+def _drop_expired_holds(
+    desired: DesiredState,
+    holds: Mapping[ChannelId, ManualHold],
+    at: datetime,
+    seconds: int | None,
+) -> tuple[dict[ChannelId, ManualHold], tuple[ChannelId, ...]]:
+    """Drop holds whose command time has reached the limit.
+
+    Args:
+        desired: Stored bits. Read for the command time.
+        holds: Manual holds still in force.
+        at: Timezone-aware UTC instant.
+        seconds: How long a hold lasts. None keeps every hold.
+
+    Returns:
+        The holds that remain, and the channels that were dropped. A
+        dropped channel is resolved again without a hold.
+    """
+    if seconds is None:
+        return dict(holds), ()
+    limit = timedelta(seconds=seconds)
+    kept: dict[ChannelId, ManualHold] = {}
+    expired: list[ChannelId] = []
+    for channel, hold in holds.items():
+        started = desired.hold_started(channel)
+        if started is not None and at - started >= limit:
+            expired.append(channel)
+            continue
+        kept[channel] = hold
+    return kept, tuple(expired)
 
 
 def _refresh(

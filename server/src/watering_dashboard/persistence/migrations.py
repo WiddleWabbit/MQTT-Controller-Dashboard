@@ -5,6 +5,7 @@ Version 3 adds the site, schedules, and schedule runtime. Version 4 adds
 the history series and samples. Version 5 adds ``schedule.colour``.
 Version 6 adds the controller name and the MQTT log. Version 7 adds
 ``desired_sensor``. Version 8 adds ``channel_cache.fault_reason``.
+Version 9 adds the command repeat and the override limit on ``site``.
 """
 
 from __future__ import annotations
@@ -222,4 +223,28 @@ def migrate_to_8(connection: sqlite3.Connection) -> None:
     if columns and "fault_reason" not in columns:
         connection.execute("ALTER TABLE channel_cache ADD COLUMN fault_reason TEXT")
     connection.execute("UPDATE schema_version SET version = 8")
+    connection.commit()
+
+
+def migrate_to_9(connection: sqlite3.Connection) -> None:
+    """Add command repeat and override columns to the site row.
+
+    Args:
+        connection: Open dashboard database on version 8. Existing rows
+            gain the household defaults: repeat every 60 seconds, keep
+            repeating offs, and clear overrides after two hours. A file
+            that has no site table still advances the version.
+    """
+    columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(site)")}
+    additions = (
+        ("pump_repeat_seconds", "INTEGER NOT NULL DEFAULT 60"),
+        ("pump_repeat_off", "INTEGER NOT NULL DEFAULT 1"),
+        ("solenoid_repeat_seconds", "INTEGER NOT NULL DEFAULT 60"),
+        ("solenoid_repeat_off", "INTEGER NOT NULL DEFAULT 1"),
+        ("override_seconds", "INTEGER DEFAULT 7200"),
+    )
+    for name, declaration in additions:
+        if columns and name not in columns:
+            connection.execute(f"ALTER TABLE site ADD COLUMN {name} {declaration}")
+    connection.execute("UPDATE schema_version SET version = 9")
     connection.commit()

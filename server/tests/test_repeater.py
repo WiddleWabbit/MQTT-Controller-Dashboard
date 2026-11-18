@@ -11,8 +11,10 @@ from watering_dashboard.domain.desired import (
 )
 from watering_dashboard.domain.repeater import (
     Discovery,
+    Outbound,
     cutoff_unprotected,
     inventory_queries_due,
+    keeping_repeated_off,
     periodic_due,
     pump_heartbeats_due,
     reset_sequence,
@@ -280,6 +282,26 @@ def test_desired_change_publishes_immediately_without_advancing_60s() -> None:
     assert immediate[0].payload == "1 on off"
     assert not periodic_due(last, _at(59))
     assert periodic_due(last, _at(60))
+
+
+def test_periodic_due_uses_the_interval_it_is_given() -> None:
+    """A 15 second clock is due at 15 seconds, and the default stays 60."""
+    last = _T0
+    assert not periodic_due(last, _at(14), timedelta(seconds=15))
+    assert periodic_due(last, _at(15), timedelta(seconds=15))
+    assert not periodic_due(last, _at(59))
+
+
+def test_keeping_repeated_off_drops_only_quiet_periodic_commands() -> None:
+    """Send once skips an off pump and an all-off mask. A change is not this list."""
+    pump_off = Outbound(topic="watering/pump", payload="2 off")
+    pump_on = Outbound(topic="watering/pump", payload="2 on")
+    mask_off = Outbound(topic="watering/solenoids", payload="1 off off")
+    mask_mixed = Outbound(topic="watering/solenoids", payload="1 on off")
+    reset = Outbound(topic="watering/pump", payload="2 reset")
+    items = [pump_off, pump_on, mask_off, mask_mixed, reset]
+    assert keeping_repeated_off(items, True) == items
+    assert keeping_repeated_off(items, False) == [pump_on, mask_mixed, reset]
 
 
 def test_reset_publishes_off_then_reset_once_and_heartbeat_does_not_repeat_reset() -> None:

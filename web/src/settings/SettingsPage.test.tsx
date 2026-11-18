@@ -1,12 +1,13 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { DEFAULT_SITE } from "../schedules/form";
 import { SettingsPage } from "./SettingsPage";
 
 describe("SettingsPage", () => {
   it("shows the time zone and empty coordinates until login", () => {
     const html = renderToStaticMarkup(
       <SettingsPage
-        site={{ timezone: "UTC", latitude: null, longitude: null }}
+        site={DEFAULT_SITE}
         authenticated={false}
         style="infographic"
         onStyle={() => undefined}
@@ -17,16 +18,20 @@ describe("SettingsPage", () => {
     expect(html).toContain("Time zone UTC");
     expect(html).toContain("Latitude not set");
     expect(html).toContain("Longitude not set");
-    expect(html).not.toContain("Save site");
+    expect(html).not.toContain(">Save<");
     expect(html).toContain('aria-label="Style"');
     expect(html).toContain("Infographic");
     expect(html).toContain("Pale");
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain("Pumps repeat Every minute");
+    expect(html).toContain("Clear after 2 hours");
+    expect(html).toContain("Log in to change the site and the command settings.");
   });
 
-  it("offers the three fields once signed in", () => {
+  it("offers the site fields and the command settings once signed in", () => {
     const html = renderToStaticMarkup(
       <SettingsPage
-        site={{ timezone: "Australia/Sydney", latitude: -33.5, longitude: 151.25 }}
+        site={{ ...DEFAULT_SITE, timezone: "Australia/Sydney", latitude: -33.5, longitude: 151.25 }}
         authenticated={true}
         style="pale"
         onStyle={() => undefined}
@@ -39,11 +44,38 @@ describe("SettingsPage", () => {
     expect(html).toContain("Australia/Sydney");
     expect(html).toContain("-33.5");
     expect(html).toContain("151.25");
-    expect(html).toContain("Save site");
+    expect(html).toContain(">Save<");
     expect(html).not.toContain("Watering times are UTC until a time zone is set.");
     expect(html).toContain('aria-label="Style"');
-    expect(html).toContain("Infographic");
-    expect(html).toContain("Pale");
     expect(html).toContain('value="pale"');
+    expect(html).toContain('aria-selected="true"');
+    expect(html).toContain('aria-label="Pump command repeat"');
+    expect(html).toContain('aria-label="Solenoid command repeat"');
+    expect(html).toContain('aria-label="Clear manual overrides after"');
+    expect(html).toContain("Every 15 seconds");
+    expect(html).toContain("Every 10 minutes");
+    expect(html).toContain("Keep repeating");
+    expect(html).toContain("Send once");
+    expect(html).toContain("2 hours");
+    expect(html).toContain("The board turns every pump off 3 minutes");
+    expect(html).toContain("One command sets every zone on that module.");
+    expect(html).toContain('aria-selected="true">Site');
+  });
+
+  it("can open on the MQTT tab", () => {
+    const html = renderToStaticMarkup(
+      <SettingsPage
+        site={DEFAULT_SITE}
+        authenticated={true}
+        style="infographic"
+        initialTab="mqtt"
+        onStyle={() => undefined}
+        onSave={() => undefined}
+      />,
+    );
+    expect(html).toContain('aria-selected="true">MQTT');
+    expect(html).toContain('aria-selected="false">Site');
+    expect(html).toMatch(/aria-label="Site"[^>]*hidden/);
+    expect(html).not.toMatch(/aria-label="MQTT"[^>]*hidden/);
   });
 });

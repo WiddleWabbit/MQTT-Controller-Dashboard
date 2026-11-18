@@ -1,14 +1,14 @@
 /**
  * Whether a page fills the width beside the rail.
  *
- * Hardware, Schedules, and Reports use that width. The yard, the object
- * pages, and Settings stay on the narrower card so the map remains visible.
+ * Hardware, Schedules, Reports, and Settings use that width. The yard
+ * and the object pages stay on the narrower card so the map remains visible.
  *
  * @param page - The open page id.
- * @returns True for Hardware, Schedules, and Reports.
+ * @returns True for Hardware, Schedules, Reports, and Settings.
  */
 export function widePage(page: string): boolean {
-  return page === "hardware" || page === "schedules" || page === "reports";
+  return page === "hardware" || page === "schedules" || page === "reports" || page === "settings";
 }
 
 /**
@@ -27,12 +27,12 @@ export function phoneLayout(widthPx: number): boolean {
 /**
  * Whether the top-right schedule clock is mounted.
  *
- * Hardware, Schedules, and Reports fill the width, so the clock sits on
- * the card. The controller page hides it too. The yard, the other object
- * pages, and Settings keep it.
+ * Hardware, Schedules, Reports, and Settings fill the width, so the clock
+ * sits on the card. The controller page hides it too. The yard and the
+ * other object pages keep it.
  *
  * @param page - The open page id.
- * @returns False on the controller page, Hardware, Schedules, and Reports.
+ * @returns False on the controller page and the full-width pages.
  */
 export function scheduleToggleVisible(page: string): boolean {
   return !widePage(page) && page !== "controller";
@@ -42,8 +42,8 @@ export function scheduleToggleVisible(page: string): boolean {
  * Whether the bottom schedule summary is drawn.
  *
  * It follows the remembered clock choice, and only on a page that still
- * shows that clock. The controller page, Hardware, Schedules, and
- * Reports leave the summary off, so an open choice is not stranded
+ * shows that clock. The controller page, Hardware, Schedules, Reports,
+ * and Settings leave the summary off, so an open choice is not stranded
  * without a close control. The choice itself stays remembered.
  *
  * @param page - The open page id.
@@ -58,8 +58,8 @@ export function scheduleSummaryVisible(page: string, barOpen: boolean): boolean 
  * Whether a visible surface is drawing the schedule list.
  *
  * The Schedules page always draws it. The bottom summary draws it on the
- * yard, the tank, zone, and pump pages, and Settings, and only while that
- * summary is open. The controller page, Hardware, Reports, and a closed
+ * yard and the tank, zone, and pump pages, and only while that summary
+ * is open. The controller page, Hardware, Reports, Settings, and a closed
  * summary leave the list alone. The yard still loads the list, so a running
  * schedule can draw its lines while this is false.
  *

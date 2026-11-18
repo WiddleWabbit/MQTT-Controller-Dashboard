@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { SceneObject } from "../yard/types";
 import { SchedulesPage, shouldApplyAgendaFocus } from "./SchedulesPage";
-import type { ScheduleRow, SiteSettings } from "./form";
+import { DEFAULT_SITE, type ScheduleRow, type SiteSettings } from "./form";
 
 const zone: SceneObject = {
   id: "zone-garden",
@@ -38,7 +38,7 @@ const morning: ScheduleRow = {
   colour: "amber",
 };
 
-const utc: SiteSettings = { timezone: "UTC", latitude: null, longitude: null };
+const utc: SiteSettings = DEFAULT_SITE;
 
 describe("SchedulesPage", () => {
   it("banners UTC and stays read-only until login", () => {
@@ -110,7 +110,7 @@ describe("SchedulesPage", () => {
     const html = renderToStaticMarkup(
       <SchedulesPage
         schedules={[]}
-        site={{ timezone: "Australia/Sydney", latitude: null, longitude: null }}
+        site={{ ...DEFAULT_SITE, timezone: "Australia/Sydney" }}
         objects={[]}
         authenticated={false}
         onSave={() => undefined}

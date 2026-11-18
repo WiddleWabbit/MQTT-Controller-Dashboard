@@ -21,6 +21,7 @@ from watering_dashboard.domain.schedule import (
     parse_schedule,
     parse_site,
     schedule_document,
+    site_document,
 )
 from watering_dashboard.domain.yard import YardLayout
 from watering_dashboard.persistence.repository import Repository
@@ -173,29 +174,26 @@ def install_schedule_routes(
 
     @app.get("/api/site")
     def get_site() -> dict:
-        """Return the site timezone and coordinates.
+        """Return the site timezone, coordinates, and command settings.
 
         Returns:
-            ``timezone``, ``latitude``, and ``longitude``.
+            The site document.
         """
-        site = app.state.plan["site"]
-        return {
-            "timezone": site.timezone,
-            "latitude": site.latitude,
-            "longitude": site.longitude,
-        }
+        return site_document(app.state.plan["site"])
 
     @app.put("/api/site")
     async def put_site(request: Request) -> Response:
-        """Replace the site timezone and coordinates.
+        """Replace the site timezone, coordinates, and command settings.
+
+        Command fields the body omits stay as stored. A schedules-page
+        save of the time zone therefore keeps the repeater settings.
 
         Args:
             request: JSON site. Latitude and longitude are both null or
                 both set.
 
         Returns:
-            204, 400 when the timezone is not an IANA name or the
-            coordinates disagree, or 401 when logged out.
+            204, 400 when a field is not allowed, or 401 when logged out.
         """
         if not _authorized(request):
             return JSONResponse({"error": "unauthorized"}, status_code=401)
@@ -203,7 +201,7 @@ def install_schedule_routes(
         if body is None:
             return JSONResponse({"error": "bad_body"}, status_code=400)
         try:
-            site = parse_site(body)
+            site = parse_site(body, app.state.plan["site"])
         except ValueError:
             return JSONResponse({"error": "bad_body"}, status_code=400)
         repository.save_site(site)

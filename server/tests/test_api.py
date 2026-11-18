@@ -545,6 +545,29 @@ async def _await_call(function: object) -> None:
     function()  # type: ignore[operator]
 
 
+def _site(**overrides: object) -> dict[str, object]:
+    """Return the site document a fresh database serves.
+
+    Args:
+        overrides: Fields to replace.
+
+    Returns:
+        Timezone, coordinates, and the command defaults.
+    """
+    body: dict[str, object] = {
+        "timezone": "UTC",
+        "latitude": None,
+        "longitude": None,
+        "pump_repeat_seconds": 60,
+        "pump_repeat_off": True,
+        "solenoid_repeat_seconds": 60,
+        "solenoid_repeat_off": True,
+        "override_seconds": 7200,
+    }
+    body.update(overrides)
+    return body
+
+
 def _setup(client: TestClient) -> None:
     """Create the operator from loopback.
 
@@ -1090,7 +1113,7 @@ def test_bootstrap_returns_the_seeded_yard_and_live_snapshot() -> None:
             "decor",
         }
         assert body["bindings"] == {"revision": 1, "items": []}
-        assert body["site"] == {"timezone": "UTC", "latitude": None, "longitude": None}
+        assert body["site"] == _site()
         assert body["live"]["prefixes"] == ["watering"]
         assert body["live"]["levels"][0]["object_id"] == "tank-main"
         assert body["live"]["levels"][0]["fill_fraction"] == 0
@@ -1405,11 +1428,7 @@ def test_schedule_round_trip_and_layout_conflict() -> None:
     app = _client_app()
     with TestClient(app) as client:
         assert client.get("/api/schedules").json() == {"schedules": []}
-        assert client.get("/api/site").json() == {
-            "timezone": "UTC",
-            "latitude": None,
-            "longitude": None,
-        }
+        assert client.get("/api/site").json() == _site()
         _setup(client)
         created = client.post("/api/schedules", json=_later_schedule())
         assert created.status_code == 204
@@ -1502,13 +1521,63 @@ def test_site_coordinates_are_stored_as_a_pair() -> None:
         )
         assert stored.status_code == 204
         body = client.get("/api/site").json()
-        assert body == {"timezone": "Australia/Sydney", "latitude": -33.5, "longitude": 151.25}
+        assert body == _site(timezone="Australia/Sydney", latitude=-33.5, longitude=151.25)
         outside = client.put(
             "/api/site",
             json={"timezone": "UTC", "latitude": 91, "longitude": 0},
         )
         assert outside.status_code == 400
         assert client.get("/api/site").json()["latitude"] == -33.5
+
+
+def test_site_command_settings_merge_and_reject_a_repeat_the_board_would_outlast() -> None:
+    """A time-zone save keeps the repeater settings. 180 seconds is rejected."""
+    app = _client_app()
+    with TestClient(app) as client:
+        _setup(client)
+        assert client.get("/api/site").json() == _site()
+        stored = client.put(
+            "/api/site",
+            json=_site(
+                pump_repeat_seconds=15,
+                pump_repeat_off=False,
+                solenoid_repeat_seconds=300,
+                solenoid_repeat_off=False,
+                override_seconds=None,
+            ),
+        )
+        assert stored.status_code == 204
+        assert client.get("/api/site").json() == _site(
+            pump_repeat_seconds=15,
+            pump_repeat_off=False,
+            solenoid_repeat_seconds=300,
+            solenoid_repeat_off=False,
+            override_seconds=None,
+        )
+        zone = client.put(
+            "/api/site",
+            json={"timezone": "Australia/Sydney", "latitude": None, "longitude": None},
+        )
+        assert zone.status_code == 204
+        assert client.get("/api/site").json() == _site(
+            timezone="Australia/Sydney",
+            pump_repeat_seconds=15,
+            pump_repeat_off=False,
+            solenoid_repeat_seconds=300,
+            solenoid_repeat_off=False,
+            override_seconds=None,
+        )
+        rejected = client.put(
+            "/api/site",
+            json=_site(timezone="Australia/Sydney", pump_repeat_seconds=180),
+        )
+        assert rejected.status_code == 400
+        assert client.get("/api/site").json()["pump_repeat_seconds"] == 15
+        flag = client.put(
+            "/api/site",
+            json=_site(timezone="Australia/Sydney", pump_repeat_off=1),
+        )
+        assert flag.status_code == 400
 
 
 def test_live_sun_is_null_until_coordinates_are_stored() -> None:

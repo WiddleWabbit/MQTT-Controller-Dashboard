@@ -6,7 +6,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import uvicorn
 from fastapi import FastAPI
@@ -35,6 +35,8 @@ from watering_dashboard.domain.schedule import Site, active_ids, idle_runtime, p
 from watering_dashboard.domain.repeater import (
     Discovery,
     inventory_queries_due,
+    keeping_repeated_off,
+    matching_sensor_commands,
     periodic_due,
     pump_heartbeats_due,
     sensor_commands_due,
@@ -182,24 +184,35 @@ class _PublisherGate:
 
 
 class _Cadence:
-    """Periodic heartbeat clock. Immediate publishes do not move it."""
+    """Separate clocks for pump, solenoid, and sensor repeats.
+
+    Immediate publishes do not move a clock. Sensor commands stay on
+    60 seconds. Pump and solenoid intervals come from the site.
+    """
 
     def __init__(self) -> None:
         """No periodic pass has run."""
-        self.last: datetime | None = None
+        self._last: dict[str, datetime | None] = {
+            "pump": None,
+            "solenoid": None,
+            "sensor": None,
+        }
 
-    def take(self, now: datetime) -> bool:
-        """Return whether a periodic pass should run, and record it.
+    def take(self, name: str, now: datetime, interval: timedelta) -> bool:
+        """Return whether this clock should publish, and record it.
 
         Args:
+            name: ``pump``, ``solenoid``, or ``sensor``.
             now: Comparison instant.
+            interval: How long this clock waits.
 
         Returns:
             True when a pass is due.
         """
-        if not periodic_due(self.last, now):
+        last = self._last.get(name)
+        if not periodic_due(last, now, interval):
             return False
-        self.last = now
+        self._last[name] = now
         return True
 
 
@@ -338,27 +351,44 @@ def create_app(
             publisher.submit(due)
 
     def publish_periodic() -> None:
-        """Publish every eligible slot when the 60-second pass is due."""
-        if not cadence.take(now()):
-            return
+        """Publish each command kind on its own repeat.
+
+        A change is published by the tick, not here. This pass only
+        repeats a command that is still wanted. An off is left out when
+        the site says to send that off once.
+        """
         moment = now()
+        site = plan_box["site"] if isinstance(plan_box["site"], Site) else Site()
+        solenoid_due = cadence.take(
+            "solenoid",
+            moment,
+            timedelta(seconds=site.solenoid_repeat_seconds),
+        )
+        pump_due = cadence.take("pump", moment, timedelta(seconds=site.pump_repeat_seconds))
+        sensor_due = cadence.take("sensor", moment, timedelta(seconds=60))
+        if not solenoid_due and not pump_due and not sensor_due:
+            return
         stored_items = yard_box.get("items")
         items = stored_items if isinstance(stored_items, list) else []
-        outbounds = [
-            *solenoid_masks_due(
+        outbounds = []
+        if solenoid_due:
+            masks = solenoid_masks_due(
                 discovery,
                 desired.solenoid_bits(),
                 solenoid_kind_conflicts(items, discovery),
                 moment,
-            ),
-            *pump_heartbeats_due(
+            )
+            outbounds.extend(keeping_repeated_off(masks, site.solenoid_repeat_off))
+        if pump_due:
+            beats = pump_heartbeats_due(
                 discovery,
                 desired.pump_bits(),
                 desired.suppress_auto_on(),
                 pump_kind_conflicts(items, discovery),
-            ),
-            *sensor_commands_due(discovery, desired.sensor_overrides()),
-        ]
+            )
+            outbounds.extend(keeping_repeated_off(beats, site.pump_repeat_off))
+        if sensor_due:
+            outbounds.extend(sensor_commands_due(discovery, desired.sensor_overrides()))
         if outbounds:
             publisher.submit(outbounds)
 
@@ -464,6 +494,15 @@ def create_app(
         plan_box["runtime"] = advanced.result.runtime
         plan_box["active"] = active_ids(advanced.result.runtime)
         _persist_changed(advanced.changed)
+        for prefix, slot, channel in advanced.cleared_sensors:
+            repository.delete_sensor_override(prefix, slot, channel)
+        if advanced.cleared_sensors:
+            turned_on = matching_sensor_commands(
+                sensor_commands_due(discovery, desired.sensor_overrides()),
+                set(advanced.cleared_sensors),
+            )
+            if turned_on:
+                publisher.submit(turned_on)
         changed_runtime = False
         for schedule in schedules if isinstance(schedules, list) else []:
             row = advanced.result.runtime.get(schedule.id)
@@ -498,7 +537,14 @@ def create_app(
         fresh = [item for item in after if (item.topic, item.payload) not in seen]
         if fresh:
             publisher.submit(fresh)
-        if fresh or changed_runtime or removed or active_ids(previous) != plan_box["active"]:
+        if (
+            fresh
+            or changed_runtime
+            or removed
+            or advanced.changed
+            or advanced.cleared_sensors
+            or active_ids(previous) != plan_box["active"]
+        ):
             hub.notify()
 
     def reapply(channel: ChannelId) -> CommandOutcome:

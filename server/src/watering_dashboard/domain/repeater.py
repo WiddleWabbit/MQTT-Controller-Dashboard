@@ -89,21 +89,56 @@ class _SlotPoll:
     sensor_payloads: dict[int, str] = field(default_factory=dict)
 
 
-def periodic_due(last_periodic: datetime | None, now: datetime) -> bool:
-    """Decide whether the 60-second heartbeat is due.
+def periodic_due(
+    last_periodic: datetime | None,
+    now: datetime,
+    interval: timedelta = _HEARTBEAT,
+) -> bool:
+    """Decide whether a periodic pass is due.
 
     Args:
-        last_periodic: When the last periodic pass published. None at start.
+        last_periodic: When this clock last published. None at start.
         now: Comparison instant.
+        interval: How long to wait. The default is 60 seconds, which is
+            also the sensor-command clock. Pump and solenoid clocks pass
+            the site interval.
 
     Returns:
-        True at the first pass and when ``now`` is at least 60 seconds
+        True at the first pass and when ``now`` is at least ``interval``
         after ``last_periodic``. An immediate publish must not be stored
         as ``last_periodic``.
     """
     if last_periodic is None:
         return True
-    return now - last_periodic >= _HEARTBEAT
+    return now - last_periodic >= interval
+
+
+def keeping_repeated_off(outbounds: Sequence[Outbound], repeat_off: bool) -> list[Outbound]:
+    """Drop periodic offs when the site says to send them once.
+
+    Args:
+        outbounds: Pump heartbeats or solenoid masks from one periodic
+            pass. An immediate change is not filtered here.
+        repeat_off: True keeps every item. False drops a pump payload
+            that ends in ``off``, and a solenoid mask whose words after
+            the slot are all ``off``.
+
+    Returns:
+        The publishes that should still go out. ``on``, a mixed mask,
+        and ``reset`` stay.
+    """
+    if repeat_off:
+        return list(outbounds)
+    kept: list[Outbound] = []
+    for item in outbounds:
+        if item.topic.endswith("/pump") and item.payload.endswith(" off"):
+            continue
+        if item.topic.endswith("/solenoids"):
+            words = item.payload.split()
+            if len(words) > 1 and all(word == "off" for word in words[1:]):
+                continue
+        kept.append(item)
+    return kept
 
 
 def solenoid_command(
@@ -794,6 +829,38 @@ def sensor_commands_due(
             if report is None or report == "off":
                 outbounds.append(sensor_command(prefix, slot, channel, "on"))
     return outbounds
+
+
+def matching_sensor_commands(
+    outbounds: Sequence[Outbound],
+    inputs: set[tuple[str, int, int]],
+) -> list[Outbound]:
+    """Keep sensor publishes that name one of the inputs.
+
+    Args:
+        outbounds: Publishes, usually from ``sensor_commands_due``.
+        inputs: ``(prefix, slot, channel)`` triples.
+
+    Returns:
+        Items whose topic ends with ``/sensor`` and whose payload starts
+        with that slot and channel. Other topics are dropped.
+    """
+    kept: list[Outbound] = []
+    for item in outbounds:
+        if not item.topic.endswith("/sensor"):
+            continue
+        prefix = item.topic[: -len("/sensor")]
+        words = item.payload.split()
+        if len(words) < 2:
+            continue
+        try:
+            slot = int(words[0])
+            channel = int(words[1])
+        except ValueError:
+            continue
+        if (prefix, slot, channel) in inputs:
+            kept.append(item)
+    return kept
 
 
 def sensor_queries_due(

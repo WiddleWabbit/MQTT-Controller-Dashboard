@@ -6,7 +6,8 @@ adds the site, the schedules, and the schedule runtime. Version 4 adds
 history series and samples. Version 5 adds a schedule colour. Version 6
 adds a controller display name and the MQTT message log. Version 7 adds
 ``desired_sensor``, one row per input held off. Version 8 adds
-``channel_cache.fault_reason``.
+``channel_cache.fault_reason``. Version 9 adds the command repeat and
+the override limit on ``site``.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ from watering_dashboard.persistence.migrations import (
     migrate_to_6,
     migrate_to_7,
     migrate_to_8,
+    migrate_to_9,
 )
 
 _SCHEMA = """
@@ -259,7 +261,7 @@ class Repository:
         if version_row is None:
             raise RuntimeError("unsupported schema version: None")
         version = int(version_row["version"])
-        if version > 8:
+        if version > 9:
             raise RuntimeError(f"unsupported schema version: {version}")
         if version < 2:
             migrate_to_2(self._connection)
@@ -275,6 +277,8 @@ class Repository:
             migrate_to_7(self._connection)
         if version < 8:
             migrate_to_8(self._connection)
+        if version < 9:
+            migrate_to_9(self._connection)
 
     def seed_controllers_if_empty(self, prefixes: tuple[str, ...] | list[str], now: datetime) -> None:
         """Copy config prefixes into an empty controller table.
@@ -1183,32 +1187,68 @@ class Repository:
         """Return the stored site.
 
         Returns:
-            Timezone and coordinates. A missing row is UTC with null coordinates.
+            Timezone, coordinates, and command settings. A missing row is
+            the household default.
         """
         row = self._connection.execute(
-            "SELECT timezone, latitude, longitude FROM site WHERE id = 1"
+            """
+            SELECT timezone, latitude, longitude,
+                   pump_repeat_seconds, pump_repeat_off,
+                   solenoid_repeat_seconds, solenoid_repeat_off,
+                   override_seconds
+            FROM site WHERE id = 1
+            """
         ).fetchone()
         if row is None:
             return Site()
         latitude = None if row["latitude"] is None else float(row["latitude"])
         longitude = None if row["longitude"] is None else float(row["longitude"])
-        return Site(str(row["timezone"]), latitude, longitude)
+        override = row["override_seconds"]
+        return Site(
+            str(row["timezone"]),
+            latitude,
+            longitude,
+            int(row["pump_repeat_seconds"]),
+            bool(row["pump_repeat_off"]),
+            int(row["solenoid_repeat_seconds"]),
+            bool(row["solenoid_repeat_off"]),
+            None if override is None else int(override),
+        )
 
     def save_site(self, site: Site) -> None:
         """Replace the site row.
 
         Args:
-            site: Timezone and coordinates.
+            site: Timezone, coordinates, and command settings.
         """
         self._connection.execute(
             """
-            INSERT INTO site (id, timezone, latitude, longitude) VALUES (1, ?, ?, ?)
+            INSERT INTO site (
+                id, timezone, latitude, longitude,
+                pump_repeat_seconds, pump_repeat_off,
+                solenoid_repeat_seconds, solenoid_repeat_off,
+                override_seconds
+            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET
                 timezone = excluded.timezone,
                 latitude = excluded.latitude,
-                longitude = excluded.longitude
+                longitude = excluded.longitude,
+                pump_repeat_seconds = excluded.pump_repeat_seconds,
+                pump_repeat_off = excluded.pump_repeat_off,
+                solenoid_repeat_seconds = excluded.solenoid_repeat_seconds,
+                solenoid_repeat_off = excluded.solenoid_repeat_off,
+                override_seconds = excluded.override_seconds
             """,
-            (site.timezone, site.latitude, site.longitude),
+            (
+                site.timezone,
+                site.latitude,
+                site.longitude,
+                site.pump_repeat_seconds,
+                site.pump_repeat_off,
+                site.solenoid_repeat_seconds,
+                site.solenoid_repeat_off,
+                site.override_seconds,
+            ),
         )
         self._connection.commit()
 

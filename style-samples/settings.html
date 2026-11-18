@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settings — preview</title>
+  <style>
+    :root {
+      color: #1b1d22;
+      font-family: "Segoe UI", sans-serif;
+      line-height: 1.4;
+      --ink: #1b1d22;
+      --muted: #8b909a;
+      --line: #e6e8ee;
+      --blue: #2f59ff;
+      --field: #f7f8fb;
+      --paper: rgba(255, 255, 255, 0.92);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body { margin: 0; height: 100%; background: #121418; }
+
+    button, input, select { font: inherit; color: inherit; }
+
+    button { cursor: pointer; }
+
+    h1, h2, h3, p { margin: 0; }
+
+    .picker {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 10px;
+      min-height: 52px;
+      padding: 8px 16px;
+      color: #eceff4;
+      background: #121418;
+    }
+
+    .picker p { font-size: 13px; flex: 1; min-width: 280px; }
+
+    .picker span, .picker a { color: #9aa3b2; }
+
+    .picker a:hover { color: #eceff4; }
+
+    .picker nav { display: flex; gap: 6px; }
+
+    .picker nav + nav { padding-left: 8px; border-left: 1px solid #2c313a; }
+
+    .picker button {
+      border: 0;
+      border-radius: 999px;
+      padding: 6px 10px;
+      background: #2a2e36;
+      color: #eceff4;
+    }
+
+    .picker button[aria-pressed="true"] { background: #f4f6f8; color: #121418; }
+
+    .stage { height: calc(100% - 52px); min-height: 760px; }
+
+    .sample {
+      height: 100%;
+      min-width: 1180px;
+      position: relative;
+      overflow: hidden;
+      color: var(--ink);
+      background: #c5d6ea;
+    }
+
+    .yard {
+      position: absolute;
+      inset: 0;
+      background:
+        linear-gradient(#9fd4f2, #7eb7e6) 0 0 / 100% 42% no-repeat,
+        linear-gradient(#d5e2b8, #c3d4a4);
+    }
+
+    .yard .blob {
+      position: absolute;
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.28);
+    }
+
+    .yard .house { left: 18%; top: 28%; width: 92px; height: 70px; }
+    .yard .tank { left: 46%; top: 58%; width: 54px; height: 54px; border-radius: 50%; background: rgba(47, 89, 255, 0.18); }
+    .yard .bed { right: 12%; top: 62%; width: 120px; height: 46px; }
+
+    .rail {
+      position: absolute;
+      z-index: 3;
+      top: 16px;
+      left: 16px;
+      bottom: 16px;
+      width: 168px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 12px 10px;
+      background: #fff;
+      border-radius: 22px;
+      box-shadow: 0 16px 40px rgba(22, 24, 40, 0.08);
+    }
+
+    .rail .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 36px;
+      padding: 0 12px;
+      font-weight: 650;
+    }
+
+    .rail .mark {
+      width: 18px;
+      height: 18px;
+      border: 1.6px solid var(--blue);
+      transform: rotate(45deg);
+      border-radius: 3px;
+    }
+
+    .rail button {
+      height: 36px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 12px;
+      background: transparent;
+      text-align: left;
+    }
+
+    .rail button[aria-current="page"] { background: var(--ink); color: #fff; }
+
+    .rail .spacer { margin-top: auto; }
+
+    .rail .broker {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 28px;
+      padding: 0 12px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .rail .broker i {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #178a4c;
+    }
+
+    .sheet {
+      position: absolute;
+      z-index: 3;
+      top: 16px;
+      bottom: 16px;
+      left: 200px;
+      right: 16px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border-radius: 22px;
+      background: var(--paper);
+      box-shadow: 0 16px 40px rgba(22, 24, 40, 0.08);
+    }
+
+    .sheet-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      padding: 22px 24px 28px;
+    }
+
+    .head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    h1 { font-size: 28px; font-weight: 650; letter-spacing: -0.03em; }
+
+    .lede { margin-top: 4px; color: var(--muted); font-size: 13px; max-width: 640px; }
+
+    .save {
+      flex: none;
+      height: 36px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 12px;
+      background: var(--blue);
+      color: #fff;
+      font-weight: 650;
+    }
+
+    .login-note {
+      display: none;
+      margin-top: 12px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--field);
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .split { margin-top: 18px; }
+
+    .secnav { display: none; }
+
+    .block { margin-top: 22px; }
+
+    .block:first-child { margin-top: 0; }
+
+    h2 { font-size: 15px; font-weight: 650; }
+
+    .intro { margin-top: 4px; color: var(--muted); font-size: 13px; max-width: 720px; }
+
+    .site-fields {
+      display: grid;
+      grid-template-columns: 160px minmax(180px, 1.3fr) 1fr 1fr;
+      gap: 12px;
+      margin-top: 12px;
+    }
+
+    label {
+      display: grid;
+      gap: 4px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    label span.hint { font-size: 12px; }
+
+    input, select {
+      width: 100%;
+      height: 38px;
+      padding: 0 10px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fff;
+    }
+
+    input:disabled, select:disabled { color: var(--ink); background: var(--field); }
+
+    .site-note { margin-top: 10px; color: var(--muted); font-size: 13px; }
+
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+
+    article {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 16px;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+    }
+
+    article h3 { font-size: 15px; font-weight: 650; }
+
+    .choice {
+      display: flex;
+      gap: 4px;
+      width: fit-content;
+      padding: 3px;
+      border-radius: 12px;
+      background: var(--field);
+    }
+
+    .choice button {
+      height: 32px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .choice button[aria-pressed="true"] {
+      background: #fff;
+      color: var(--ink);
+      box-shadow: 0 1px 3px rgba(22, 24, 40, 0.08);
+    }
+
+    .choice button:disabled { cursor: default; }
+
+    .note { color: var(--muted); font-size: 13px; }
+
+    .limit { color: var(--ink); font-size: 13px; }
+
+    .phone-top, .phone-tabs, .crumb { display: none; }
+
+    body[data-auth="out"] .save { display: none; }
+
+    body[data-auth="out"] .login-note { display: block; }
+
+    body[data-layout="sections"] .split,
+    body[data-layout="phone"] .split { margin-top: 0; }
+
+    body[data-layout="sections"] .tabs,
+    body[data-layout="phone"] .tabs {
+      display: flex;
+      gap: 4px;
+      width: fit-content;
+      margin-top: 14px;
+      padding: 4px;
+      border-radius: 14px;
+      background: var(--field);
+    }
+
+    body[data-layout="sections"] .tabs button,
+    body[data-layout="phone"] .tabs button {
+      height: auto;
+      padding: 8px 14px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    body[data-layout="sections"] .tabs button[aria-selected="true"],
+    body[data-layout="phone"] .tabs button[aria-selected="true"] {
+      background: #fff;
+      color: var(--ink);
+      box-shadow: 0 1px 3px rgba(22, 24, 40, 0.08);
+    }
+
+    body[data-layout="sections"] .block > h2,
+    body[data-layout="phone"] .block > h2 { display: none; }
+
+    body[data-layout="sections"] .site-fields {
+      grid-template-columns: 1fr 1fr;
+      max-width: 640px;
+    }
+
+    body[data-layout="sections"][data-section="site"] .mqtt,
+    body[data-layout="sections"][data-section="mqtt"] .site,
+    body[data-layout="phone"][data-section="site"] .mqtt,
+    body[data-layout="phone"][data-section="mqtt"] .site { display: none; }
+
+    body[data-layout="sections"] .cards { grid-template-columns: 1fr; }
+
+    body[data-layout="sections"] article {
+      display: grid;
+      grid-template-columns: minmax(200px, 280px) minmax(0, 1fr);
+      column-gap: 22px;
+      align-items: start;
+    }
+
+    body[data-layout="sections"] article h3 { grid-column: 1; }
+
+    body[data-layout="sections"] article .controls { grid-column: 1; display: grid; gap: 10px; }
+
+    body[data-layout="sections"] article .copy { grid-column: 2; grid-row: 1 / span 2; display: grid; gap: 8px; align-content: start; }
+
+    body[data-layout="narrow"] .sheet { right: auto; width: 440px; }
+
+    body[data-layout="narrow"] .mqtt { display: none; }
+
+    body[data-layout="narrow"] .site-fields { grid-template-columns: 1fr; }
+
+    body[data-layout="narrow"] .lede { display: none; }
+
+    body[data-layout="phone"] .sample { min-width: 0; background: #121418; }
+
+    body[data-layout="phone"] .yard,
+    body[data-layout="phone"] .rail { display: none; }
+
+    body[data-layout="phone"] .stage {
+      display: grid;
+      place-items: center;
+    }
+
+    body[data-layout="phone"] .sheet {
+      position: relative;
+      top: auto;
+      left: auto;
+      right: auto;
+      bottom: auto;
+      width: 390px;
+      height: min(780px, calc(100% - 32px));
+      border-radius: 28px;
+      background: var(--field);
+    }
+
+    body[data-layout="phone"] .phone-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px 6px;
+    }
+
+    body[data-layout="phone"] .phone-brand { font-size: 18px; font-weight: 650; }
+
+    body[data-layout="phone"] .phone-meta { color: var(--muted); font-size: 13px; }
+
+    body[data-layout="phone"] .phone-tools { display: flex; align-items: center; gap: 8px; }
+
+    body[data-layout="phone"] .pill {
+      height: 32px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 999px;
+      background: #fff;
+      font-size: 13px;
+      font-weight: 650;
+      box-shadow: 0 8px 18px rgba(22, 24, 40, 0.06);
+    }
+
+    body[data-layout="phone"] .avatar {
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: var(--ink);
+      color: #fff;
+      box-shadow: 0 8px 18px rgba(22, 24, 40, 0.06);
+    }
+
+    body[data-layout="phone"] .sheet-scroll { padding: 8px 14px 16px; }
+
+    body[data-layout="phone"] .crumb {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-bottom: 8px;
+      padding: 4px 2px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-weight: 650;
+    }
+
+    body[data-layout="phone"] .crumb::before { content: "‹"; font-size: 20px; line-height: 1; }
+
+    body[data-layout="phone"] h1 { font-size: 22px; }
+
+    body[data-layout="phone"] .site-fields,
+    body[data-layout="phone"] .cards { grid-template-columns: 1fr; }
+
+    body[data-layout="phone"] .phone-tabs {
+      display: flex;
+      gap: 4px;
+      padding: 8px 10px 10px;
+      background: #fff;
+      border-top: 1px solid var(--line);
+    }
+
+    body[data-layout="phone"] .phone-tabs button {
+      flex: 1;
+      height: 44px;
+      border: 0;
+      border-radius: 12px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 650;
+    }
+
+    body[data-layout="phone"] .phone-tabs button[aria-current="page"] {
+      background: var(--field);
+      color: var(--ink);
+    }
+  </style>
+</head>
+<body data-layout="sections" data-auth="in" data-section="mqtt">
+  <header class="picker">
+    <p>Settings mock <span>Static preview. Nothing is saved. Sections, with the Reports tabs.</span> <a href="index.html">Samples</a></p>
+    <nav aria-label="Layout">
+      <button type="button" data-layout="cards" aria-pressed="false">Cards</button>
+      <button type="button" data-layout="sections" aria-pressed="true">Sections</button>
+      <button type="button" data-layout="narrow" aria-pressed="false">Today</button>
+      <button type="button" data-layout="phone" aria-pressed="false">Phone</button>
+    </nav>
+    <nav aria-label="Session">
+      <button type="button" data-auth="in" aria-pressed="true">Signed in</button>
+      <button type="button" data-auth="out" aria-pressed="false">Signed out</button>
+    </nav>
+  </header>
+
+  <main class="stage">
+    <section class="sample" aria-label="Settings preview">
+      <div class="yard" aria-hidden="true">
+        <i class="blob house"></i>
+        <i class="blob tank"></i>
+        <i class="blob bed"></i>
+      </div>
+      <aside class="rail" aria-label="Watering">
+        <p class="brand"><span class="mark"></span> Watering</p>
+        <button type="button">Yard</button>
+        <button type="button">Tanks</button>
+        <button type="button">Zones</button>
+        <button type="button">Pumps</button>
+        <button type="button">Controllers</button>
+        <button type="button">Hardware</button>
+        <button type="button">Schedules</button>
+        <button type="button">Reports</button>
+        <button type="button" aria-current="page">Settings</button>
+        <div class="spacer"></div>
+        <button type="button" class="logout">Log out</button>
+        <p class="broker"><i></i> Broker connected</p>
+      </aside>
+
+      <div class="sheet">
+        <header class="phone-top">
+          <div>
+            <p class="phone-brand">Watering</p>
+            <p class="phone-meta">Sun 6:12</p>
+          </div>
+          <div class="phone-tools">
+            <button type="button" class="pill">Reports</button>
+            <button type="button" class="avatar" aria-label="Account">N</button>
+          </div>
+        </header>
+        <div class="sheet-scroll">
+          <button type="button" class="crumb">Now</button>
+          <header class="head">
+            <div>
+              <h1>Settings</h1>
+              <p class="lede" id="lede">The household site, and how often commands are repeated.</p>
+            </div>
+            <button type="button" class="save">Save</button>
+          </header>
+          <p class="login-note">Log in to change the site and the command settings. Style stays on this browser.</p>
+          <div class="split">
+            <div class="tabs secnav" role="tablist" aria-label="Settings">
+              <button type="button" role="tab" data-section="site" aria-selected="false">Site</button>
+              <button type="button" role="tab" data-section="mqtt" aria-selected="true">MQTT</button>
+            </div>
+            <div class="content">
+              <section class="block site">
+                <h2>Site</h2>
+                <div class="site-fields">
+                  <label>
+                    Style
+                    <select aria-label="Style" id="style">
+                      <option>Infographic</option>
+                      <option>Pale</option>
+                    </select>
+                  </label>
+                  <label>
+                    Time zone
+                    <input class="lock" aria-label="Time zone" value="Australia/Sydney">
+                  </label>
+                  <label>
+                    Latitude
+                    <input class="lock" aria-label="Latitude" value="-33.8688">
+                  </label>
+                  <label>
+                    Longitude
+                    <input class="lock" aria-label="Longitude" value="151.2093">
+                  </label>
+                </div>
+                <p class="site-note">Style is saved on this browser. Watering times use the time zone. Set both coordinates, or leave both empty. The yard light uses them.</p>
+              </section>
+
+              <section class="block mqtt">
+                <h2>MQTT</h2>
+                <p class="intro">A change still goes out at once. These settings are how often the same command is sent again, so a board does not turn a running output off on its own clock.</p>
+                <div class="cards">
+                  <article>
+                    <h3>Pumps</h3>
+                    <div class="controls">
+                      <label>
+                        Repeat
+                        <select class="lock" id="pump-repeat" aria-label="Pump command repeat">
+                          <option>Every 15 seconds</option>
+                          <option>Every 30 seconds</option>
+                          <option selected>Every minute</option>
+                          <option>Every 2 minutes</option>
+                        </select>
+                      </label>
+                      <div>
+                        <p class="note" style="margin-bottom: 6px;">Off commands</p>
+                        <div class="choice" role="group" aria-label="Pump off commands" data-choice="pump-off">
+                          <button type="button" class="lock" data-value="repeat" aria-pressed="true">Keep repeating</button>
+                          <button type="button" class="lock" data-value="once" aria-pressed="false">Send once</button>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="copy">
+                      <p class="limit">The board turns every pump off 3 minutes after the last command it accepted. The repeat has to be shorter than that.</p>
+                      <p class="note" id="pump-off-note">Off is sent again on every repeat, for each pump that should be off. A lost off is sent again.</p>
+                    </div>
+                  </article>
+
+                  <article>
+                    <h3>Solenoids</h3>
+                    <div class="controls">
+                      <label>
+                        Repeat
+                        <select class="lock" id="solenoid-repeat" aria-label="Solenoid command repeat">
+                          <option>Every 30 seconds</option>
+                          <option selected>Every minute</option>
+                          <option>Every 2 minutes</option>
+                          <option>Every 5 minutes</option>
+                          <option>Every 10 minutes</option>
+                        </select>
+                      </label>
+                      <div>
+                        <p class="note" style="margin-bottom: 6px;">When all zones are off</p>
+                        <div class="choice" role="group" aria-label="Solenoid commands while every zone is off" data-choice="solenoid-off">
+                          <button type="button" class="lock" data-value="repeat" aria-pressed="true">Keep repeating</button>
+                          <button type="button" class="lock" data-value="once" aria-pressed="false">Send once</button>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="copy">
+                      <p class="limit">The board turns every solenoid off 15 minutes after the last command it accepted. The repeat has to be shorter than that. One command sets every zone on that module.</p>
+                      <p class="note" id="solenoid-off-note">The all-off command is sent on every repeat.</p>
+                    </div>
+                  </article>
+
+                  <article>
+                    <h3>Overrides</h3>
+                    <div class="controls">
+                      <label>
+                        Clear after
+                        <select class="lock" id="override-after" aria-label="Clear manual overrides after">
+                          <option>Never</option>
+                          <option>15 minutes</option>
+                          <option>30 minutes</option>
+                          <option>1 hour</option>
+                          <option selected>2 hours</option>
+                          <option>4 hours</option>
+                          <option>8 hours</option>
+                          <option>24 hours</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div class="copy">
+                      <p class="note" id="override-note"></p>
+                      <p class="note" id="override-example"></p>
+                    </div>
+                  </article>
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+        <nav class="phone-tabs" aria-label="Sections">
+          <button type="button">Now</button>
+          <button type="button">Week</button>
+          <button type="button">Hardware</button>
+        </nav>
+      </div>
+    </section>
+  </main>
+  <script>
+    const body = document.body;
+    const lede = document.getElementById("lede");
+    const ledes = {
+      cards: "The household site, and how often commands are repeated.",
+      sections: "The household site, and how often commands are repeated.",
+      narrow: "The household site.",
+      phone: "The household site, and how often commands are repeated.",
+    };
+
+    document.querySelectorAll(".picker button").forEach((button) => {
+      button.addEventListener("click", () => {
+        const layout = button.dataset.layout;
+        const auth = button.dataset.auth;
+        if (layout) {
+          body.dataset.layout = layout;
+          lede.textContent = ledes[layout];
+          document.querySelectorAll("[data-layout]").forEach((item) => {
+            if (item.tagName === "BUTTON") {
+              item.setAttribute("aria-pressed", String(item.dataset.layout === layout));
+            }
+          });
+        }
+        if (auth) {
+          body.dataset.auth = auth;
+          document.querySelectorAll("[data-auth]").forEach((item) => {
+            if (item.tagName === "BUTTON") {
+              item.setAttribute("aria-pressed", String(item.dataset.auth === auth));
+            }
+          });
+          const locked = auth === "out";
+          document.querySelectorAll(".lock").forEach((field) => {
+            field.disabled = locked;
+          });
+        }
+      });
+    });
+
+    document.querySelectorAll(".secnav button").forEach((button) => {
+      button.addEventListener("click", () => {
+        body.dataset.section = button.dataset.section;
+        document.querySelectorAll(".secnav button").forEach((item) => {
+          item.setAttribute("aria-selected", String(item === button));
+        });
+      });
+    });
+
+    document.querySelectorAll(".choice").forEach((group) => {
+      group.addEventListener("click", (event) => {
+        const button = event.target.closest("button");
+        if (!button || button.disabled) {
+          return;
+        }
+        group.querySelectorAll("button").forEach((item) => {
+          item.setAttribute("aria-pressed", String(item === button));
+        });
+        renderNotes();
+      });
+    });
+
+    document.getElementById("override-after").addEventListener("change", renderNotes);
+
+    function pressed(name) {
+      return document.querySelector('[data-choice="' + name + '"] [aria-pressed="true"]').dataset.value;
+    }
+
+    function renderNotes() {
+      const pumpOnce = pressed("pump-off") === "once";
+      document.getElementById("pump-off-note").textContent = pumpOnce
+        ? "Off goes out when the pump turns off. That pump then stays quiet until the next change. A pump that should stay on still repeats on."
+        : "Off is sent again on every repeat, for each pump that should be off. A lost off is sent again.";
+      const solenoidOnce = pressed("solenoid-off") === "once";
+      document.getElementById("solenoid-off-note").textContent = solenoidOnce
+        ? "The all-off command goes out once. That module then stays quiet until a zone on it changes. Any command to the same board restarts its 15 minute timer, so a quiet module does not time out on its own."
+        : "The all-off command is sent on every repeat.";
+      const after = document.getElementById("override-after").value;
+      const note = document.getElementById("override-note");
+      const example = document.getElementById("override-example");
+      if (after === "Never") {
+        note.textContent = "An override stays until Return to schedule. A schedule start or stop that includes that zone or pump still clears it. A tank sensor held off stays off until it is turned back on. This is how the dashboard works today.";
+        example.textContent = "";
+        return;
+      }
+      note.textContent = "Each hand On or Off, and each tank sensor held off, is cleared this long after it was set. A new command restarts that output’s timer. A schedule edge that includes the zone or pump still clears it sooner. The zone or pump then follows the schedule. The tank sensor turns back on.";
+      example.textContent = "Front lawn, turned on by hand at 6:12, returns to the schedule at " + endLabel(after) + ".";
+    }
+
+    function endLabel(after) {
+      const minutes = {
+        "15 minutes": 15,
+        "30 minutes": 30,
+        "1 hour": 60,
+        "2 hours": 120,
+        "4 hours": 240,
+        "8 hours": 480,
+        "24 hours": 1440,
+      }[after];
+      const total = 6 * 60 + 12 + minutes;
+      const day = Math.floor(total / (24 * 60));
+      const clock = total - day * 24 * 60;
+      const text = String(Math.floor(clock / 60)) + ":" + String(clock % 60).padStart(2, "0");
+      return day === 0 ? text : "6:12 the next day";
+    }
+
+    const params = new URLSearchParams(location.search);
+    const initialLayout = params.get("layout");
+    const initialAuth = params.get("auth");
+    if (initialLayout) {
+      document.querySelector('.picker button[data-layout="' + initialLayout + '"]').click();
+    }
+    if (initialAuth) {
+      document.querySelector('.picker button[data-auth="' + initialAuth + '"]').click();
+    }
+    renderNotes();
+  </script>
+</body>
+</html>

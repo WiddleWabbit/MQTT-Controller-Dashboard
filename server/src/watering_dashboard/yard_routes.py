@@ -33,6 +33,7 @@ from watering_dashboard.domain.repeater import (
     pump_heartbeats_due,
     solenoid_masks_due,
 )
+from watering_dashboard.domain.schedule import site_document
 from watering_dashboard.domain.yard import (
     RevisionConflict,
     YardLayout,
@@ -102,11 +103,7 @@ def install_yard_routes(
         return {
             "layout": layout_document(layout),
             "bindings": binding_document(revision, items),
-            "site": {
-                "timezone": site.timezone,
-                "latitude": site.latitude,
-                "longitude": site.longitude,
-            },
+            "site": site_document(site),
             "live": document(),
         }
 

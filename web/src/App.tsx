@@ -20,7 +20,7 @@ import { slotLogPath, useMqttLog } from "./live/mqttLog";
 import type { WatchSnapshot } from "./live/types";
 import { ReportsPage } from "./reports/ReportsPage";
 import { SchedulesPage } from "./schedules/SchedulesPage";
-import type { ScheduleRequest, ScheduleRow, SiteSettings } from "./schedules/form";
+import { DEFAULT_SITE, type ScheduleRequest, type ScheduleRow, type SiteSettings } from "./schedules/form";
 import { SettingsPage } from "./settings/SettingsPage";
 import type { SiteRequest } from "./settings/site";
 import { MenuRail } from "./shell/MenuRail";
@@ -65,7 +65,7 @@ export function App() {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<YardLayout | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [site, setSite] = useState<SiteSettings>({ timezone: "UTC", latitude: null, longitude: null });
+  const [site, setSite] = useState<SiteSettings>(DEFAULT_SITE);
   const [schedules, setSchedules] = useState<ScheduleRow[]>([]);
   const [schedulesLoaded, setSchedulesLoaded] = useState(false);
   const [style, setStyle] = useState<YardStyle>(() => loadYardStyle(browserStore()));

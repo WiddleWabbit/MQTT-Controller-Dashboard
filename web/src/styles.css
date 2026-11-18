@@ -3156,3 +3156,170 @@ li > .warn {
   align-items: flex-start;
   flex-direction: column;
 }
+
+.settings.page {
+  max-width: none;
+}
+
+.settings-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.settings h1 {
+  font-size: 1.5rem;
+  letter-spacing: -0.03em;
+}
+
+.settings .lede,
+.settings .intro,
+.settings .site-note {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+  max-width: 720px;
+}
+
+.settings .login-note {
+  margin-top: 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.settings .save {
+  flex: none;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--blue);
+  color: #fff;
+  font-weight: 650;
+}
+
+.settings .tabs {
+  display: flex;
+  gap: 4px;
+  width: fit-content;
+  margin-top: 14px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--field);
+}
+
+.settings .tabs button {
+  border: 0;
+  border-radius: 10px;
+  padding: 8px 14px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.settings .tabs button[aria-selected="true"] {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(22, 24, 40, 0.08);
+}
+
+.settings-block {
+  margin-top: 18px;
+}
+
+.settings .site-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  max-width: 640px;
+  margin-top: 4px;
+}
+
+.settings .site-note {
+  margin-top: 10px;
+}
+
+.settings-cards {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.settings article {
+  display: grid;
+  grid-template-columns: minmax(200px, 280px) minmax(0, 1fr);
+  column-gap: 22px;
+  align-items: start;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+
+.settings article h3 {
+  grid-column: 1;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.settings .settings-controls {
+  grid-column: 1;
+  display: grid;
+  gap: 10px;
+}
+
+.settings .settings-copy {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.settings .choice {
+  display: flex;
+  gap: 4px;
+  width: fit-content;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--field);
+}
+
+.settings .choice button {
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.settings .choice button[aria-pressed="true"] {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(22, 24, 40, 0.08);
+}
+
+.settings .note,
+.settings .limit {
+  font-size: 13px;
+}
+
+.settings .note {
+  color: var(--muted);
+}
+
+.phone .settings article,
+.phone .settings .site-fields {
+  grid-template-columns: 1fr;
+}
+
+.phone .settings .settings-copy {
+  grid-column: 1;
+  grid-row: auto;
+}

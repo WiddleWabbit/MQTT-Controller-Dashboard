@@ -9,7 +9,7 @@ phase before ``resolve_desired`` reads it.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from watering_dashboard.domain.subscriptions import valid_prefix
 
@@ -161,6 +161,57 @@ class DesiredState:
             default on and is not included.
         """
         return set(self._sensors)
+
+    def hold_started(self, channel: ChannelId) -> datetime | None:
+        """Return when a manual hold was commanded.
+
+        The time stays at the command. A later tick that leaves the bit
+        and the hold unchanged does not move it.
+
+        Args:
+            channel: Zone solenoid or pump.
+
+        Returns:
+            The stored command time, or None when that channel is not held.
+        """
+        if channel.kind == "solenoid" and channel.channel is not None:
+            row = self._solenoids.get((channel.prefix, channel.slot, channel.channel))
+            if row is None or not row.manual_hold:
+                return None
+            return row.updated_at
+        if channel.kind == "pump":
+            row = self._pumps.get((channel.prefix, channel.slot))
+            if row is None or not row.manual_hold:
+                return None
+            return row.updated_at
+        return None
+
+    def clear_expired_sensors(
+        self,
+        at: datetime,
+        seconds: int | None,
+    ) -> tuple[tuple[str, int, int], ...]:
+        """Drop sensor overrides that have reached the time limit.
+
+        Args:
+            at: Timezone-aware UTC instant.
+            seconds: How long a held-off input lasts. None clears nothing.
+
+        Returns:
+            The inputs that were dropped, in stored order. Each one should
+            be commanded on again.
+        """
+        if seconds is None:
+            return ()
+        limit = timedelta(seconds=seconds)
+        expired = [
+            key
+            for key, started in self._sensors.items()
+            if at - started >= limit
+        ]
+        for key in expired:
+            del self._sensors[key]
+        return tuple(expired)
 
     def restore_sensor(
         self,

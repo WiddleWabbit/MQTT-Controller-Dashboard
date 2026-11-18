@@ -27,12 +27,34 @@ export interface ScheduleRow {
   next_edge: string | null;
 }
 
-/** Site timezone and coordinates. Both coordinates are null, or both are set. */
+/** Site timezone, coordinates, and command settings. Both coordinates are null, or both are set. */
 export interface SiteSettings {
   timezone: string;
   latitude: number | null;
   longitude: number | null;
+  /** How often a pump command is sent again, in seconds. */
+  pump_repeat_seconds: number;
+  /** False sends a pump off once and then leaves that pump quiet. */
+  pump_repeat_off: boolean;
+  /** How often a solenoid mask is sent again, in seconds. */
+  solenoid_repeat_seconds: number;
+  /** False sends an all-off mask once and then leaves that module quiet. */
+  solenoid_repeat_off: boolean;
+  /** Seconds before a manual override clears. Null keeps it until it is released. */
+  override_seconds: number | null;
 }
+
+/** Household defaults until bootstrap returns the stored site. */
+export const DEFAULT_SITE: SiteSettings = {
+  timezone: "UTC",
+  latitude: null,
+  longitude: null,
+  pump_repeat_seconds: 60,
+  pump_repeat_off: true,
+  solenoid_repeat_seconds: 60,
+  solenoid_repeat_off: true,
+  override_seconds: 7200,
+};
 
 /** Body sent to `POST /api/schedules` and `PUT /api/schedules/{id}`. */
 export interface ScheduleRequest {

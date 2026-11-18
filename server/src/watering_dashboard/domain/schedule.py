@@ -112,19 +112,40 @@ class ChannelReport:
     stale: bool = False
 
 
+PUMP_REPEAT_SECONDS = frozenset({15, 30, 60, 120})
+SOLENOID_REPEAT_SECONDS = frozenset({30, 60, 120, 300, 600})
+OVERRIDE_SECONDS = frozenset({900, 1800, 3600, 7200, 14400, 28800, 86400})
+
+
 @dataclass(frozen=True)
 class Site:
-    """Household timezone and the coordinates a later slice will read.
+    """Household timezone, coordinates, and command settings.
 
     Args:
         timezone: IANA name. ``UTC`` until the operator sets one.
         latitude: Degrees, or None.
         longitude: Degrees, or None. Both coordinates are set or both null.
+        pump_repeat_seconds: How often a pump command is sent again.
+            Shorter than the board's 3 minute cutoff.
+        pump_repeat_off: When False, a periodic pass skips a pump whose
+            command is off. The off that turns it off is still sent once.
+        solenoid_repeat_seconds: How often a solenoid mask is sent again.
+            Shorter than the board's 15 minute cutoff.
+        solenoid_repeat_off: When False, a periodic pass skips an all-off
+            mask. The mask that turns the zones off is still sent once.
+        override_seconds: How long a manual hold or a sensor held off
+            lasts. None keeps it until Return to schedule, or until the
+            operator turns the sensor back on.
     """
 
     timezone: str = "UTC"
     latitude: float | None = None
     longitude: float | None = None
+    pump_repeat_seconds: int = 60
+    pump_repeat_off: bool = True
+    solenoid_repeat_seconds: int = 60
+    solenoid_repeat_off: bool = True
+    override_seconds: int | None = 7200
 
 
 @dataclass(frozen=True)
@@ -243,19 +264,30 @@ def mask_to_days(mask: int) -> frozenset[int]:
     return frozenset(day for day in range(7) if mask & (1 << day))
 
 
-def parse_site(body: Mapping[str, object]) -> Site:
+def parse_site(body: Mapping[str, object], previous: Site | None = None) -> Site:
     """Validate a site write.
+
+    Command fields that the body omits stay as they are on ``previous``.
+    A body with only the time zone and coordinates therefore does not
+    reset the repeater. With no previous site, an omitted command field
+    uses the household default.
 
     Args:
         body: JSON object with ``timezone``, ``latitude``, and ``longitude``.
+            Optional ``pump_repeat_seconds``, ``pump_repeat_off``,
+            ``solenoid_repeat_seconds``, ``solenoid_repeat_off``, and
+            ``override_seconds``.
+        previous: Stored site. None uses the defaults for omitted fields.
 
     Returns:
         The site to store.
 
     Raises:
-        ValueError: The timezone is not an IANA name, or the coordinates
-            are not both null or both inside range.
+        ValueError: The timezone is not an IANA name, the coordinates
+            are not both null or both inside range, or a command field
+            is not one of the allowed values.
     """
+    stored = Site() if previous is None else previous
     timezone_name = body.get("timezone")
     if not isinstance(timezone_name, str) or timezone_name == "":
         raise ValueError("timezone")
@@ -267,7 +299,118 @@ def parse_site(body: Mapping[str, object]) -> Site:
     longitude = _coordinate(body.get("longitude"), "longitude", -180, 180)
     if (latitude is None) != (longitude is None):
         raise ValueError("coordinates")
-    return Site(timezone_name, latitude, longitude)
+    return Site(
+        timezone_name,
+        latitude,
+        longitude,
+        _choice(body, "pump_repeat_seconds", stored.pump_repeat_seconds, PUMP_REPEAT_SECONDS),
+        _flag(body, "pump_repeat_off", stored.pump_repeat_off),
+        _choice(
+            body,
+            "solenoid_repeat_seconds",
+            stored.solenoid_repeat_seconds,
+            SOLENOID_REPEAT_SECONDS,
+        ),
+        _flag(body, "solenoid_repeat_off", stored.solenoid_repeat_off),
+        _override(body, stored.override_seconds),
+    )
+
+
+def site_document(site: Site) -> dict[str, object]:
+    """Return the site JSON used by bootstrap and ``GET /api/site``.
+
+    Args:
+        site: Stored site.
+
+    Returns:
+        Timezone, coordinates, repeat intervals, the off-repeat flags,
+        and ``override_seconds`` or None.
+    """
+    return {
+        "timezone": site.timezone,
+        "latitude": site.latitude,
+        "longitude": site.longitude,
+        "pump_repeat_seconds": site.pump_repeat_seconds,
+        "pump_repeat_off": site.pump_repeat_off,
+        "solenoid_repeat_seconds": site.solenoid_repeat_seconds,
+        "solenoid_repeat_off": site.solenoid_repeat_off,
+        "override_seconds": site.override_seconds,
+    }
+
+
+def _choice(
+    body: Mapping[str, object],
+    key: str,
+    default: int,
+    allowed: frozenset[int],
+) -> int:
+    """Return one allowed interval, or the stored value when the key is absent.
+
+    Args:
+        body: JSON object.
+        key: Field name.
+        default: Value used when the field is omitted.
+        allowed: Seconds the operator may store.
+
+    Returns:
+        The interval in seconds.
+
+    Raises:
+        ValueError: The field is present and is not one of ``allowed``.
+            A boolean is rejected even though it is an int.
+    """
+    if key not in body:
+        return default
+    value = body[key]
+    if isinstance(value, bool) or not isinstance(value, int) or value not in allowed:
+        raise ValueError(key)
+    return value
+
+
+def _flag(body: Mapping[str, object], key: str, default: bool) -> bool:
+    """Return a JSON boolean, or the stored value when the key is absent.
+
+    Args:
+        body: JSON object.
+        key: Field name.
+        default: Value used when the field is omitted.
+
+    Returns:
+        The flag.
+
+    Raises:
+        ValueError: The field is present and is not a boolean.
+    """
+    if key not in body:
+        return default
+    value = body[key]
+    if not isinstance(value, bool):
+        raise ValueError(key)
+    return value
+
+
+def _override(body: Mapping[str, object], default: int | None) -> int | None:
+    """Return the override limit, or the stored value when the key is absent.
+
+    Args:
+        body: JSON object.
+        default: Value used when ``override_seconds`` is omitted.
+
+    Returns:
+        Seconds, or None when overrides are not cleared by time.
+
+    Raises:
+        ValueError: The field is present and is not null or an allowed
+            duration. A boolean is rejected.
+    """
+    if "override_seconds" not in body:
+        return default
+    value = body["override_seconds"]
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value not in OVERRIDE_SECONDS:
+        raise ValueError("override_seconds")
+    return value
 
 
 def parse_schedule(
