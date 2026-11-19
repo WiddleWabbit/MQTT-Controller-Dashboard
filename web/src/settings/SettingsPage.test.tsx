@@ -27,6 +27,7 @@ describe("SettingsPage", () => {
     expect(html).toContain("Clear after 2 hours");
     expect(html).toContain("Log in to change the site, the weather, and the command settings.");
     expect(html).toContain("On the yard Shown");
+    expect(html).toContain("Rain from 0.5 mm");
     expect(html).toContain("Fetching On");
     expect(html).toContain("Every 6 hours");
     expect(html).toContain("Last fetched Not fetched yet");
@@ -67,6 +68,9 @@ describe("SettingsPage", () => {
     expect(html).toContain("One command sets every zone on that module.");
     expect(html).toContain('aria-selected="true">Site');
     expect(html).toContain('aria-label="Weather on the yard"');
+    expect(html).toContain('aria-label="Minimum rain on the yard"');
+    expect(html).toContain('value="0.5"');
+    expect(html).toContain("Less than that, or no rainfall figure, draws cloud.");
     expect(html).toContain('aria-label="Fetching the forecast"');
     expect(html).toContain('aria-label="Forecast fetch"');
     expect(html).toContain(">Show<");
@@ -101,6 +105,7 @@ describe("SettingsPage", () => {
           weather_shown: false,
           weather_fetch: false,
           weather_interval_hours: 24,
+          weather_rain_mm: 2,
           weather_fetched_at: "2026-11-18T06:30:00+00:00",
           weather_failed_at: "2026-11-18T07:30:00+00:00",
           weather_failure: "Timed out",
@@ -114,6 +119,7 @@ describe("SettingsPage", () => {
     );
     expect(html).toContain('aria-selected="true">Weather');
     expect(html).toContain("On the yard Hidden");
+    expect(html).toContain("Rain from 2 mm");
     expect(html).toContain("Fetching Off");
     expect(html).toContain("Every 1 day");
     expect(html).toContain("Last fetched 18 Nov 2026, 14:30");

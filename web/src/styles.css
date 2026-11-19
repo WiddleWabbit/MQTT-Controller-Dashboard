@@ -3016,6 +3016,10 @@ li > .warn {
   margin-top: 16px;
 }
 
+.reports .forecast {
+  margin-top: 16px;
+}
+
 .reports .usage {
   grid-template-columns: minmax(0, 1fr) 250px;
 }
@@ -3275,6 +3279,16 @@ li > .warn {
   grid-column: 1;
   display: grid;
   gap: 10px;
+}
+
+.settings .measure {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings .measure input {
+  width: 88px;
 }
 
 .settings .settings-copy {

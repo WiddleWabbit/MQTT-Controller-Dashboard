@@ -566,6 +566,7 @@ def _site(**overrides: object) -> dict[str, object]:
         "weather_shown": True,
         "weather_fetch": True,
         "weather_interval_hours": 6,
+        "weather_rain_mm": 0.5,
         "weather_fetched_at": None,
         "weather_failed_at": None,
         "weather_failure": None,

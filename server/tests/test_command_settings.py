@@ -62,13 +62,14 @@ def test_site_command_settings_round_trip(tmp_path) -> None:
     connection = connect(str(tmp_path / "site.sqlite"))
     repository = Repository(connection)
     repository.migrate()
-    repository.save_site(Site("UTC", None, None, 15, False, 600, False, None))
+    repository.save_site(Site("UTC", None, None, 15, False, 600, False, None, weather_rain_mm=1.5))
     loaded = repository.load_site()
     assert loaded.pump_repeat_seconds == 15
     assert loaded.pump_repeat_off is False
     assert loaded.solenoid_repeat_seconds == 600
     assert loaded.solenoid_repeat_off is False
     assert loaded.override_seconds is None
+    assert loaded.weather_rain_mm == 1.5
     connection.close()
 
 
@@ -95,7 +96,7 @@ def test_version_8_site_gains_the_command_defaults(tmp_path) -> None:
     repository.migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 10
+    assert int(version["version"]) == 11
     site = repository.load_site()
     assert site.timezone == "Australia/Sydney"
     assert site.latitude == -33.5
@@ -108,6 +109,7 @@ def test_version_8_site_gains_the_command_defaults(tmp_path) -> None:
     assert site.weather_shown is True
     assert site.weather_fetch is True
     assert site.weather_interval_hours == 6
+    assert site.weather_rain_mm == 0.5
     connection.close()
 
 

@@ -116,6 +116,7 @@ PUMP_REPEAT_SECONDS = frozenset({15, 30, 60, 120})
 SOLENOID_REPEAT_SECONDS = frozenset({30, 60, 120, 300, 600})
 OVERRIDE_SECONDS = frozenset({900, 1800, 3600, 7200, 14400, 28800, 86400})
 WEATHER_INTERVAL_HOURS = frozenset({6, 12, 24})
+WEATHER_RAIN_MM_MAX = 50
 
 
 @dataclass(frozen=True)
@@ -141,6 +142,9 @@ class Site:
         weather_fetch: When True, the forecast is requested on the interval.
         weather_interval_hours: How long an accepted forecast stays fresh.
             One of 6, 12, or 24.
+        weather_rain_mm: Millimetres the current hour needs before the
+            yard draws rain or storm. Zero still counts a supplied dry
+            hour when the weather code says rain.
     """
 
     timezone: str = "UTC"
@@ -154,6 +158,7 @@ class Site:
     weather_shown: bool = True
     weather_fetch: bool = True
     weather_interval_hours: int = 6
+    weather_rain_mm: float = 0.5
 
 
 @dataclass(frozen=True)
@@ -285,7 +290,7 @@ def parse_site(body: Mapping[str, object], previous: Site | None = None) -> Site
             Optional ``pump_repeat_seconds``, ``pump_repeat_off``,
             ``solenoid_repeat_seconds``, ``solenoid_repeat_off``,
             ``override_seconds``, ``weather_shown``, ``weather_fetch``,
-            and ``weather_interval_hours``.
+            ``weather_interval_hours``, and ``weather_rain_mm``.
         previous: Stored site. None uses the defaults for omitted fields.
 
     Returns:
@@ -325,6 +330,7 @@ def parse_site(body: Mapping[str, object], previous: Site | None = None) -> Site
         _flag(body, "weather_shown", stored.weather_shown),
         _flag(body, "weather_fetch", stored.weather_fetch),
         _choice(body, "weather_interval_hours", stored.weather_interval_hours, WEATHER_INTERVAL_HOURS),
+        _millimetres(body, "weather_rain_mm", stored.weather_rain_mm, WEATHER_RAIN_MM_MAX),
     )
 
 
@@ -361,6 +367,7 @@ def site_document(
         "weather_shown": site.weather_shown,
         "weather_fetch": site.weather_fetch,
         "weather_interval_hours": site.weather_interval_hours,
+        "weather_rain_mm": site.weather_rain_mm,
         "weather_fetched_at": weather_fetched_at,
         "weather_failed_at": weather_failed_at,
         "weather_failure": weather_failure,
@@ -416,6 +423,43 @@ def _flag(body: Mapping[str, object], key: str, default: bool) -> bool:
     if not isinstance(value, bool):
         raise ValueError(key)
     return value
+
+
+def _millimetres(
+    body: Mapping[str, object],
+    key: str,
+    default: float,
+    high: float,
+) -> float:
+    """Return a millimetre setting, or the stored value when the key is absent.
+
+    Args:
+        body: JSON object.
+        key: Field name.
+        default: Value used when the field is omitted.
+        high: Largest millimetre value the operator may store.
+
+    Returns:
+        The stored millimetres. An integer JSON number is accepted.
+
+    Raises:
+        ValueError: The field is present and is not a finite number from
+            zero through ``high``. A boolean is rejected.
+    """
+    if key not in body:
+        return default
+    value = body[key]
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(key)
+    number = float(value)
+    if (
+        number != number
+        or number in (float("inf"), float("-inf"))
+        or number < 0
+        or number > high
+    ):
+        raise ValueError(key)
+    return number
 
 
 def _override(body: Mapping[str, object], default: int | None) -> int | None:

@@ -48,6 +48,8 @@ export interface SiteSettings {
   weather_fetch: boolean;
   /** Hours between accepted forecasts. 6, 12, or 24. */
   weather_interval_hours: number;
+  /** Millimetres the current hour needs before the yard draws rain or storm. */
+  weather_rain_mm: number;
   /** When the forecast was last accepted. Null until the first reading. */
   weather_fetched_at?: string | null;
   /** When the last forecast attempt failed. Null after a reading is accepted. */
@@ -69,6 +71,7 @@ export const DEFAULT_SITE: SiteSettings = {
   weather_shown: true,
   weather_fetch: true,
   weather_interval_hours: 6,
+  weather_rain_mm: 0.5,
   weather_fetched_at: null,
   weather_failed_at: null,
   weather_failure: null,

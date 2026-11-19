@@ -45,6 +45,7 @@ from watering_dashboard.persistence.migrations import (
     migrate_to_8,
     migrate_to_9,
     migrate_to_10,
+    migrate_to_11,
 )
 
 _SCHEMA = """
@@ -268,7 +269,7 @@ class Repository:
         if version_row is None:
             raise RuntimeError("unsupported schema version: None")
         version = int(version_row["version"])
-        if version > 10:
+        if version > 11:
             raise RuntimeError(f"unsupported schema version: {version}")
         if version < 2:
             migrate_to_2(self._connection)
@@ -288,6 +289,8 @@ class Repository:
             migrate_to_9(self._connection)
         if version < 10:
             migrate_to_10(self._connection)
+        if version < 11:
+            migrate_to_11(self._connection)
 
     def seed_controllers_if_empty(self, prefixes: tuple[str, ...] | list[str], now: datetime) -> None:
         """Copy config prefixes into an empty controller table.
@@ -1205,7 +1208,7 @@ class Repository:
                    pump_repeat_seconds, pump_repeat_off,
                    solenoid_repeat_seconds, solenoid_repeat_off,
                    override_seconds, weather_shown, weather_fetch,
-                   weather_interval_hours
+                   weather_interval_hours, weather_rain_mm
             FROM site WHERE id = 1
             """
         ).fetchone()
@@ -1226,6 +1229,7 @@ class Repository:
             bool(row["weather_shown"]),
             bool(row["weather_fetch"]),
             int(row["weather_interval_hours"]),
+            float(row["weather_rain_mm"]),
         )
 
     def save_site(self, site: Site) -> None:
@@ -1241,8 +1245,8 @@ class Repository:
                 pump_repeat_seconds, pump_repeat_off,
                 solenoid_repeat_seconds, solenoid_repeat_off,
                 override_seconds, weather_shown, weather_fetch,
-                weather_interval_hours
-            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                weather_interval_hours, weather_rain_mm
+            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET
                 timezone = excluded.timezone,
                 latitude = excluded.latitude,
@@ -1254,7 +1258,8 @@ class Repository:
                 override_seconds = excluded.override_seconds,
                 weather_shown = excluded.weather_shown,
                 weather_fetch = excluded.weather_fetch,
-                weather_interval_hours = excluded.weather_interval_hours
+                weather_interval_hours = excluded.weather_interval_hours,
+                weather_rain_mm = excluded.weather_rain_mm
             """,
             (
                 site.timezone,
@@ -1268,6 +1273,7 @@ class Repository:
                 site.weather_shown,
                 site.weather_fetch,
                 site.weather_interval_hours,
+                site.weather_rain_mm,
             ),
         )
         self._connection.commit()

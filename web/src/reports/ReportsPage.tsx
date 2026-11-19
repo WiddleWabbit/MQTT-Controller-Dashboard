@@ -777,7 +777,7 @@ function WeatherReport(props: {
     },
     {
       value: today === null ? "—" : rangeText(today.temperature_max_c, today.temperature_min_c),
-      label: "Today",
+      label: "Temperature Today",
     },
     { value: rainText(today?.precipitation_mm ?? null), label: "Rain today" },
     { value: rainText(props.report.rain_ahead_mm), label: "Rain ahead" },
@@ -799,7 +799,7 @@ function WeatherReport(props: {
           </div>
         ))}
       </div>
-      <section>
+      <section className="forecast">
         <div className="section-head">
           <MiniTabs label="Forecast" selected={props.chart} choices={WEATHER_CHARTS} onSelect={props.onChart} />
         </div>

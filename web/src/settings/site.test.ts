@@ -10,6 +10,7 @@ const command = {
   weatherShown: true,
   weatherFetch: true,
   weatherIntervalHours: 6,
+  weatherRain: "0.5",
 };
 
 const stored = {
@@ -21,6 +22,7 @@ const stored = {
   weather_shown: true,
   weather_fetch: true,
   weather_interval_hours: 6,
+  weather_rain_mm: 0.5,
 };
 
 describe("siteRequest", () => {
@@ -81,6 +83,27 @@ describe("siteRequest", () => {
       weather_shown: true,
       weather_fetch: true,
       weather_interval_hours: 6,
+      weather_rain_mm: 0.5,
+    });
+    expect(siteRequest({ timezone: "UTC", latitude: "", longitude: "", ...command, weatherRain: "1.5" })).toEqual({
+      timezone: "UTC",
+      latitude: null,
+      longitude: null,
+      ...stored,
+      weather_rain_mm: 1.5,
+    });
+    expect(siteRequest({ timezone: "UTC", latitude: "", longitude: "", ...command, weatherRain: "0" })).toEqual({
+      timezone: "UTC",
+      latitude: null,
+      longitude: null,
+      ...stored,
+      weather_rain_mm: 0,
+    });
+    expect(siteRequest({ timezone: "UTC", latitude: "", longitude: "", ...command, weatherRain: "" })).toEqual({
+      error: "Enter how much rain shows on the yard.",
+    });
+    expect(siteRequest({ timezone: "UTC", latitude: "", longitude: "", ...command, weatherRain: "50.1" })).toEqual({
+      error: "Rain must be from 0 to 50 mm.",
     });
     expect(siteRequest({ timezone: "UTC", latitude: "", longitude: "", ...command, weatherIntervalHours: 5 })).toEqual({
       error: "Choose how often the forecast is fetched.",

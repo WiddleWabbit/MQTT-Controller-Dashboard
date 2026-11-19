@@ -7,6 +7,7 @@ Version 6 adds the controller name and the MQTT log. Version 7 adds
 ``desired_sensor``. Version 8 adds ``channel_cache.fault_reason``.
 Version 9 adds the command repeat and the override limit on ``site``.
 Version 10 adds the weather switches on ``site`` and the forecast row.
+Version 11 adds ``site.weather_rain_mm``.
 """
 
 from __future__ import annotations
@@ -282,4 +283,21 @@ def migrate_to_10(connection: sqlite3.Connection) -> None:
             connection.execute(f"ALTER TABLE site ADD COLUMN {name} {declaration}")
     connection.executescript(_WEATHER)
     connection.execute("UPDATE schema_version SET version = 10")
+    connection.commit()
+
+
+def migrate_to_11(connection: sqlite3.Connection) -> None:
+    """Add the yard rain minimum.
+
+    Args:
+        connection: Open dashboard database on version 10. Existing site
+            rows need 0.5 mm before the yard draws rain. A file that has
+            no site table still advances the version.
+    """
+    columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(site)")}
+    if columns and "weather_rain_mm" not in columns:
+        connection.execute(
+            "ALTER TABLE site ADD COLUMN weather_rain_mm REAL NOT NULL DEFAULT 0.5"
+        )
+    connection.execute("UPDATE schema_version SET version = 11")
     connection.commit()

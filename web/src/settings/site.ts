@@ -12,6 +12,9 @@ export const OVERRIDE_SECONDS = [900, 1800, 3600, 7200, 14400, 28800, 86400] as 
 /** Forecast intervals the operator may store, in hours. */
 export const WEATHER_INTERVAL_HOURS = [6, 12, 24] as const;
 
+/** Largest rain minimum the operator may store, in millimetres. */
+export const WEATHER_RAIN_MM_MAX = 50;
+
 /** Body sent to `PUT /api/site`. */
 export type SiteRequest = SiteSettings;
 
@@ -34,6 +37,7 @@ export type SiteRequest = SiteSettings;
  * @param input.weatherShown - True draws the current hour on the yard.
  * @param input.weatherFetch - True requests a new forecast on the interval.
  * @param input.weatherIntervalHours - 6, 12, or 24.
+ * @param input.weatherRain - Millimetres typed for the yard rain minimum.
  * @returns The JSON body, or an error the form can show.
  */
 export function siteRequest(input: {
@@ -48,6 +52,7 @@ export function siteRequest(input: {
   weatherShown: boolean;
   weatherFetch: boolean;
   weatherIntervalHours: number;
+  weatherRain: string;
 }): SiteRequest | { error: string } {
   const timezone = input.timezone.trim();
   if (timezone === "") {
@@ -82,6 +87,10 @@ export function siteRequest(input: {
   if (!listed(input.weatherIntervalHours, WEATHER_INTERVAL_HOURS)) {
     return { error: "Choose how often the forecast is fetched." };
   }
+  const weatherRain = rainMillimetres(input.weatherRain);
+  if (typeof weatherRain !== "number") {
+    return weatherRain;
+  }
   return {
     timezone,
     latitude,
@@ -94,7 +103,39 @@ export function siteRequest(input: {
     weather_shown: input.weatherShown,
     weather_fetch: input.weatherFetch,
     weather_interval_hours: input.weatherIntervalHours,
+    weather_rain_mm: weatherRain,
   };
+}
+
+/**
+ * Read the yard rain minimum from the form.
+ *
+ * @param text - The typed millimetres.
+ * @returns The number, or an error the form can show.
+ */
+function rainMillimetres(text: string): number | { error: string } {
+  const trimmed = text.trim();
+  if (trimmed === "") {
+    return { error: "Enter how much rain shows on the yard." };
+  }
+  const value = Number(trimmed);
+  if (!Number.isFinite(value) || value < 0 || value > WEATHER_RAIN_MM_MAX) {
+    return { error: "Rain must be from 0 to 50 mm." };
+  }
+  return value;
+}
+
+/**
+ * Label the yard rain minimum.
+ *
+ * @param millimetres - The stored minimum.
+ * @returns The read-only sentence, such as `0.5 mm`.
+ */
+export function rainMinimumLabel(millimetres: number): string {
+  if (!Number.isFinite(millimetres)) {
+    return "0.5 mm";
+  }
+  return `${millimetres} mm`;
 }
 
 /**

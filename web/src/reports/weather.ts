@@ -102,17 +102,17 @@ export function rainText(value: number | null): string {
 }
 
 /**
- * Format today's high and low.
+ * Format today's low and high.
  *
  * @param maximum - Daily high. Null was never supplied.
  * @param minimum - Daily low. Null was never supplied.
- * @returns `18.4°C / 12.0°C`, or an em dash when both are missing.
+ * @returns `12.0°C / 18.4°C`, or an em dash when both are missing.
  */
 export function rangeText(maximum: number | null, minimum: number | null): string {
   if (maximum === null && minimum === null) {
     return "—";
   }
-  return `${temperatureText(maximum)} / ${temperatureText(minimum)}`;
+  return `${temperatureText(minimum)} / ${temperatureText(maximum)}`;
 }
 
 /**

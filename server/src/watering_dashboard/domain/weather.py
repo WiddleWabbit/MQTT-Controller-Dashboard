@@ -208,6 +208,25 @@ def grade_for_code(code: int) -> str:
     return "clear"
 
 
+def _yard_grade(code: int, precipitation_mm: float | None, minimum_mm: float) -> str:
+    """Return the grade the yard draws for one hour.
+
+    Args:
+        code: WMO interpretation code.
+        precipitation_mm: Millimetres in the hour. None has never been
+            supplied.
+        minimum_mm: Millimetres required before rain or storm is drawn.
+
+    Returns:
+        The weather-code grade. Rain and storm become ``cloud`` when the
+        rainfall is missing or below ``minimum_mm``.
+    """
+    grade = grade_for_code(code)
+    if grade in ("rain", "storm") and (precipitation_mm is None or precipitation_mm < minimum_mm):
+        return "cloud"
+    return grade
+
+
 def merge_forecast(previous: Forecast | None, payload: object) -> tuple[Forecast | None, bool]:
     """Apply supplied readings onto the stored forecast.
 
@@ -350,7 +369,9 @@ def view_weather(site: Site, stored: StoredWeather | None, now: datetime) -> dic
     Returns:
         Grade, temperature, precipitation, and weather code. None when
         display is off, the stored place is not the site place, or the
-        current hour has no weather code.
+        current hour has no weather code. Rain and storm become cloud
+        when that hour's rainfall is missing or below
+        ``site.weather_rain_mm``.
     """
     if not site.weather_shown or stored is None or not _place_matches(site, stored):
         return None
@@ -358,7 +379,7 @@ def view_weather(site: Site, stored: StoredWeather | None, now: datetime) -> dic
     if hour is None or hour.weather_code is None:
         return None
     return {
-        "grade": grade_for_code(hour.weather_code),
+        "grade": _yard_grade(hour.weather_code, hour.precipitation_mm, site.weather_rain_mm),
         "temperature_c": hour.temperature_c,
         "precipitation_mm": hour.precipitation_mm,
         "weather_code": hour.weather_code,

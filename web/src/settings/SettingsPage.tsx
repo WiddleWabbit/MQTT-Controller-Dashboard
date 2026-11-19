@@ -9,6 +9,7 @@ import {
   failureLabel,
   fetchedLabel,
   overrideLabel,
+  rainMinimumLabel,
   repeatLabel,
   siteRequest,
   weatherIntervalLabel,
@@ -127,6 +128,7 @@ function SettingsForm(props: {
   const [weatherShown, setWeatherShown] = useState(props.site.weather_shown);
   const [weatherFetch, setWeatherFetch] = useState(props.site.weather_fetch);
   const [weatherInterval, setWeatherInterval] = useState(props.site.weather_interval_hours);
+  const [weatherRain, setWeatherRain] = useState(String(props.site.weather_rain_mm));
   const [error, setError] = useState("");
   useEffect(() => {
     setTimezone(props.site.timezone);
@@ -140,6 +142,7 @@ function SettingsForm(props: {
     setWeatherShown(props.site.weather_shown);
     setWeatherFetch(props.site.weather_fetch);
     setWeatherInterval(props.site.weather_interval_hours);
+    setWeatherRain(String(props.site.weather_rain_mm));
     setError("");
   }, [props.site]);
   return (
@@ -159,6 +162,7 @@ function SettingsForm(props: {
           weatherShown,
           weatherFetch,
           weatherIntervalHours: weatherInterval,
+          weatherRain,
         });
         if ("error" in result) {
           setError(result.error);
@@ -207,9 +211,22 @@ function SettingsForm(props: {
                 ]}
                 onChange={(value) => setWeatherShown(value === "show")}
               />
+              <label>
+                Rain from
+                <span className="measure">
+                  <input
+                    aria-label="Minimum rain on the yard"
+                    inputMode="decimal"
+                    value={weatherRain}
+                    onChange={(event) => setWeatherRain(event.target.value)}
+                  />
+                  <span>mm</span>
+                </span>
+              </label>
             </div>
             <div className="settings-copy">
               <p className="note">{displayNote(weatherShown)}</p>
+              <p className="note">Rain and storm need at least this much in the current hour. Less than that, or no rainfall figure, draws cloud.</p>
             </div>
           </article>
           <article>
@@ -355,6 +372,7 @@ function WeatherCopy(props: { site: SiteSettings }) {
     <>
       <p className="intro">The current hour is drawn on the yard. A new forecast replaces a stored reading only when that reading is supplied.</p>
       <p>On the yard {props.site.weather_shown ? "Shown" : "Hidden"}</p>
+      <p>Rain from {rainMinimumLabel(props.site.weather_rain_mm)}</p>
       <p>Fetching {props.site.weather_fetch ? "On" : "Off"}</p>
       <p>Every {weatherIntervalLabel(props.site.weather_interval_hours)}</p>
       <p>Last fetched {fetchedLabel(props.site.weather_fetched_at, props.site.timezone)}</p>

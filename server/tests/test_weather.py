@@ -372,12 +372,43 @@ def test_view_hides_weather_when_display_is_off_or_the_place_differs() -> None:
     assert view_weather(shown, stored, _AT)["grade"] == "rain"
 
 
+def test_view_weather_holds_rain_until_the_hour_meets_the_minimum() -> None:
+    """Rain and storm need the site's millimetres. The report keeps the code."""
+    place = Site("Asia/Singapore", -31.8893, 116.0461, weather_shown=True)
+    light = _stored(Forecast((_hour("2026-11-18T14:00", weather_code=61, precipitation_mm=0.4),), ()))
+    shown = view_weather(place, light, _AT)
+    assert shown is not None
+    assert shown["grade"] == "cloud"
+    assert shown["precipitation_mm"] == 0.4
+    assert shown["weather_code"] == 61
+    report = build_weather_report(place, light, _AT)
+    assert report.now is not None
+    assert report.now.grade == "rain"
+    enough = _stored(Forecast((_hour("2026-11-18T14:00", weather_code=61, precipitation_mm=0.5),), ()))
+    assert view_weather(place, enough, _AT)["grade"] == "rain"
+    missing = _stored(Forecast((_hour("2026-11-18T14:00", weather_code=65, precipitation_mm=None),), ()))
+    assert view_weather(place, missing, _AT)["grade"] == "cloud"
+    storm = _stored(Forecast((_hour("2026-11-18T14:00", weather_code=95, precipitation_mm=0.4),), ()))
+    assert view_weather(place, storm, _AT)["grade"] == "cloud"
+    heavy = _stored(Forecast((_hour("2026-11-18T14:00", weather_code=95, precipitation_mm=0.5),), ()))
+    assert view_weather(place, heavy, _AT)["grade"] == "storm"
+    clear = _stored(Forecast((_hour("2026-11-18T14:00", weather_code=0, precipitation_mm=2.0),), ()))
+    assert view_weather(place, clear, _AT)["grade"] == "clear"
+    strict = Site("Asia/Singapore", -31.8893, 116.0461, weather_shown=True, weather_rain_mm=2)
+    held = _stored(Forecast((_hour("2026-11-18T14:00", weather_code=61, precipitation_mm=1.2),), ()))
+    assert view_weather(strict, held, _AT)["grade"] == "cloud"
+    open_gate = Site("Asia/Singapore", -31.8893, 116.0461, weather_shown=True, weather_rain_mm=0)
+    dry_code = _stored(Forecast((_hour("2026-11-18T14:00", weather_code=61, precipitation_mm=0.0),), ()))
+    assert view_weather(open_gate, dry_code, _AT)["grade"] == "rain"
+
+
 def test_site_weather_fields_default_merge_and_reject() -> None:
-    """Display and fetch default on. The interval is 6, 12, or 24 hours."""
+    """Display and fetch default on. Rain starts at 0.5 mm. The interval is 6, 12, or 24 hours."""
     fresh = parse_site({"timezone": "UTC", "latitude": None, "longitude": None})
     assert fresh.weather_shown is True
     assert fresh.weather_fetch is True
     assert fresh.weather_interval_hours == 6
+    assert fresh.weather_rain_mm == 0.5
     previous = Site(
         "Asia/Singapore",
         -31.8893,
@@ -385,11 +416,13 @@ def test_site_weather_fields_default_merge_and_reject() -> None:
         weather_shown=False,
         weather_fetch=False,
         weather_interval_hours=24,
+        weather_rain_mm=2,
     )
     merged = parse_site({"timezone": "UTC", "latitude": None, "longitude": None}, previous)
     assert merged.weather_shown is False
     assert merged.weather_fetch is False
     assert merged.weather_interval_hours == 24
+    assert merged.weather_rain_mm == 2
     body = {"timezone": "UTC", "latitude": None, "longitude": None}
     with pytest.raises(ValueError):
         parse_site({**body, "weather_interval_hours": 5})
@@ -397,6 +430,17 @@ def test_site_weather_fields_default_merge_and_reject() -> None:
         parse_site({**body, "weather_shown": "yes"})
     with pytest.raises(ValueError):
         parse_site({**body, "weather_fetch": 1})
+    with pytest.raises(ValueError):
+        parse_site({**body, "weather_rain_mm": True})
+    with pytest.raises(ValueError):
+        parse_site({**body, "weather_rain_mm": -0.1})
+    with pytest.raises(ValueError):
+        parse_site({**body, "weather_rain_mm": 50.1})
+    with pytest.raises(ValueError):
+        parse_site({**body, "weather_rain_mm": "0.5"})
+    assert parse_site({**body, "weather_rain_mm": 0}).weather_rain_mm == 0.0
+    assert parse_site({**body, "weather_rain_mm": 1}).weather_rain_mm == 1.0
+    assert parse_site({**body, "weather_rain_mm": 50}).weather_rain_mm == 50.0
 
 
 class _Clock:
@@ -726,11 +770,12 @@ def test_zero_millimetres_round_trip_and_version_9_gains_the_switches(tmp_path) 
     migrated.migrate()
     version = older.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 10
+    assert int(version["version"]) == 11
     site = migrated.load_site()
     assert site.weather_shown is True
     assert site.weather_fetch is True
     assert site.weather_interval_hours == 6
+    assert site.weather_rain_mm == 0.5
     assert site.pump_repeat_seconds == 60
     assert migrated.load_weather() is None
     older.close()

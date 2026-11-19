@@ -117,7 +117,9 @@ describe("ReportsPage", () => {
     expect(html).toContain("Last week");
     expect(html).toContain("16.2°C");
     expect(html).toContain("Now · Rain");
-    expect(html).toContain("18.4°C / 12.0°C");
+    expect(html).toContain("12.0°C / 18.4°C");
+    expect(html).toContain("Temperature Today");
+    expect(html).toContain('class="forecast"');
     expect(html).toContain("Rain today");
     expect(html).toContain("6.2 mm");
     expect(html).toContain("Rain ahead");

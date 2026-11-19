@@ -19,7 +19,9 @@ describe("weather labels", () => {
     expect(temperatureText(null)).toBe("—");
     expect(rainText(0)).toBe("0.0 mm");
     expect(rainText(null)).toBe("—");
-    expect(rangeText(18.4, 12)).toBe("18.4°C / 12.0°C");
+    expect(rangeText(18.4, 12)).toBe("12.0°C / 18.4°C");
+    expect(rangeText(18.4, null)).toBe("— / 18.4°C");
+    expect(rangeText(null, 12)).toBe("12.0°C / —");
     expect(rangeText(null, null)).toBe("—");
     expect(forecastDayLabel("2026-11-07")).toBe("Sat 7 Nov");
     expect(hourClock("2026-11-06T14:00")).toBe("14:00");
