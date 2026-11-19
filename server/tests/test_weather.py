@@ -15,6 +15,7 @@ from watering_dashboard.domain.weather import (
     Forecast,
     HourPoint,
     StoredWeather,
+    build_weather_report,
     current_hour,
     fetch_due,
     grade_for_code,
@@ -833,3 +834,255 @@ def test_fetch_stores_supplied_rain_then_zero_and_keeps_both_when_the_next_body_
         assert len(source.calls) == 3
         assert client.get("/api/live").json()["weather"]["grade"] == "clear"
         assert client.get("/api/site").json()["weather_failure"] == "The reply had no readings"
+
+
+def _report_site(**overrides: object) -> Site:
+    """The sample place, with any field replaced.
+
+    Args:
+        overrides: Site fields to replace.
+
+    Returns:
+        A site at the stored forecast's coordinates.
+    """
+    values: dict[str, object] = {
+        "timezone": "Asia/Singapore",
+        "latitude": -31.8893,
+        "longitude": 116.0461,
+        "weather_shown": True,
+    }
+    values.update(overrides)
+    return Site(**values)  # type: ignore[arg-type]
+
+
+def _report_forecast() -> Forecast:
+    """Hours around 14:30 local, and days before, on, and after that date."""
+    return Forecast(
+        (
+            _hour("2026-11-17T23:00", precipitation_mm=9.0, weather_code=61),
+            _hour("2026-11-18T08:00", temperature_c=16.24, precipitation_mm=0.0, weather_code=2),
+            _hour("2026-11-18T14:00", temperature_c=22.0, precipitation_mm=1.25, weather_code=61),
+            _hour("2026-11-18T15:00", temperature_c=21.0, precipitation_mm=None, weather_code=None),
+            _hour("2026-11-19T00:00", precipitation_mm=3.0, weather_code=3),
+        ),
+        (
+            DayPoint("2026-11-17", 30.0, 15.0, 61, 12.0),
+            DayPoint("2026-11-18", 27.44, 13.16, 61, 6.24),
+            DayPoint("2026-11-19", 20.06, 11.0, 3, 0.0),
+            DayPoint("2026-11-20", 19.0, 10.0, 0, None),
+        ),
+    )
+
+
+def test_weather_report_keeps_today_hours_and_later_days() -> None:
+    """Today's hours stay in stored order. Coming days start tomorrow."""
+    report = build_weather_report(_report_site(), _stored(_report_forecast()), _AT)
+    assert report.reason is None
+    assert report.now is not None
+    assert report.now.grade == "rain"
+    assert report.now.temperature_c == 22.0
+    assert report.now.precipitation_mm == 1.25
+    assert [hour.time for hour in report.hours] == [
+        "2026-11-18T08:00",
+        "2026-11-18T14:00",
+        "2026-11-18T15:00",
+    ]
+    assert report.hours[0].grade == "cloud"
+    assert report.hours[0].temperature_c == 16.24
+    assert report.hours[2].grade is None
+    assert report.today is not None
+    assert report.today.date == "2026-11-18"
+    assert report.today.grade == "rain"
+    assert report.today.temperature_max_c == 27.44
+    assert report.today.precipitation_mm == 6.24
+    assert [day.date for day in report.days] == ["2026-11-19", "2026-11-20"]
+    assert report.days[0].precipitation_mm == 0.0
+    assert report.days[1].grade == "clear"
+    assert report.rain_ahead_mm == 6.24
+    assert report.coming_rain_mm == 0.0
+    assert report.hour_rain_mm == 1.25
+
+
+def test_weather_report_sums_supplied_rain_and_skips_null() -> None:
+    """Zero counts. A day or hour that was never supplied does not."""
+    dry = Forecast(
+        (_hour("2026-11-18T14:00", precipitation_mm=None, weather_code=1),),
+        (
+            DayPoint("2026-11-18", 20.0, 10.0, 1, None),
+            DayPoint("2026-11-19", 20.0, 10.0, 1, None),
+        ),
+    )
+    empty = build_weather_report(_report_site(), _stored(dry), _AT)
+    assert empty.rain_ahead_mm is None
+    assert empty.coming_rain_mm is None
+    assert empty.hour_rain_mm is None
+    zero = Forecast(
+        (_hour("2026-11-18T14:00", precipitation_mm=0.0, weather_code=0),),
+        (
+            DayPoint("2026-11-18", 20.0, 10.0, 0, None),
+            DayPoint("2026-11-19", 20.0, 10.0, 0, 0.0),
+        ),
+    )
+    counted = build_weather_report(_report_site(), _stored(zero), _AT)
+    assert counted.rain_ahead_mm == 0.0
+    assert counted.coming_rain_mm == 0.0
+    assert counted.hour_rain_mm == 0.0
+    assert counted.today is not None
+    assert counted.today.precipitation_mm is None
+
+
+def test_weather_report_is_returned_while_the_yard_hour_is_hidden() -> None:
+    """Hiding the yard hour leaves the stored forecast on the report."""
+    hidden = _report_site(weather_shown=False)
+    report = build_weather_report(hidden, _stored(_report_forecast()), _AT)
+    assert view_weather(hidden, _stored(_report_forecast()), _AT) is None
+    assert report.reason is None
+    assert [hour.time for hour in report.hours] == [
+        "2026-11-18T08:00",
+        "2026-11-18T14:00",
+        "2026-11-18T15:00",
+    ]
+
+
+def test_weather_report_leaves_now_blank_when_the_hour_has_no_code() -> None:
+    """An hour without a weather code is still listed. Now stays empty."""
+    forecast = Forecast(
+        (_hour("2026-11-18T14:00", temperature_c=18.0, precipitation_mm=1.0, weather_code=None),),
+        (),
+    )
+    report = build_weather_report(_report_site(), _stored(forecast), _AT)
+    assert report.now is None
+    assert report.hours[0].grade is None
+    assert report.hours[0].temperature_c == 18.0
+    assert report.today is not None
+    assert report.today.date == "2026-11-18"
+    assert report.today.precipitation_mm is None
+
+
+def test_weather_report_is_empty_without_a_place_or_a_matching_forecast() -> None:
+    """A missing place, a move, another zone, and no row each return no hours."""
+    stored = _stored(_report_forecast())
+    missing = build_weather_report(Site(), stored, _AT)
+    assert missing.reason == "no_place"
+    assert missing.now is None
+    assert missing.today is None
+    assert missing.hours == ()
+    assert missing.days == ()
+    assert missing.fetched_at is None
+    moved = build_weather_report(_report_site(longitude=116.05), stored, _AT)
+    assert moved.reason == "no_forecast"
+    assert moved.hours == ()
+    other_zone = build_weather_report(_report_site(timezone="Australia/Perth"), stored, _AT)
+    assert other_zone.reason == "no_forecast"
+    assert other_zone.now is None
+    absent = build_weather_report(_report_site(), None, _AT)
+    assert absent.reason == "no_forecast"
+    assert absent.days == ()
+
+
+def test_weather_report_rejects_a_naive_instant() -> None:
+    """A clock value without a zone is not a report instant."""
+    with pytest.raises(ValueError):
+        build_weather_report(
+            _report_site(),
+            _stored(_report_forecast()),
+            datetime(2026, 11, 18, 6, 30),
+        )
+
+
+def test_weather_read_reports_a_missing_place(tmp_path) -> None:
+    """The read needs no session. No coordinates is an empty report."""
+    from fastapi.testclient import TestClient
+
+    from watering_dashboard.app import create_app
+    from watering_dashboard.config import AppConfig
+
+    app = create_app(
+        AppConfig(
+            bind="127.0.0.1",
+            port=8080,
+            cookie_secure=False,
+            mqtt_host="127.0.0.1",
+            mqtt_port=1883,
+            mqtt_username="dashboard",
+            mqtt_password="replace-me",
+            prefixes=("watering",),
+            sqlite_path=str(tmp_path / "dash.sqlite"),
+        ),
+        clock_now=lambda: _AT,
+        start_mqtt=False,
+        hasher=_FastHasher(),
+    )
+    with TestClient(app) as client:
+        body = client.get("/api/weather")
+        assert body.status_code == 200, body.text
+        report = body.json()
+        assert report["reason"] == "no_place"
+        assert report["timezone"] == "UTC"
+        assert report["now"] is None
+        assert report["hours"] == []
+        assert report["days"] == []
+
+
+def test_weather_read_returns_the_forecast_without_a_session(tmp_path) -> None:
+    """A hidden yard hour is still on the report. Numbers are one decimal."""
+    from fastapi.testclient import TestClient
+
+    from watering_dashboard.app import create_app
+    from watering_dashboard.config import AppConfig
+    from watering_dashboard.persistence.database import connect
+    from watering_dashboard.persistence.repository import Repository
+
+    connection = connect(str(tmp_path / "dash.sqlite"))
+    repository = Repository(connection)
+    repository.migrate()
+    repository.save_site(_report_site(weather_shown=False))
+    repository.save_weather(
+        _stored(
+            Forecast(
+                (
+                    _hour("2026-11-18T08:00", temperature_c=16.24, precipitation_mm=0.0, weather_code=2),
+                    _hour("2026-11-18T14:00", temperature_c=22.26, precipitation_mm=1.24, weather_code=61),
+                ),
+                (
+                    DayPoint("2026-11-18", 27.44, 13.16, 61, 6.26),
+                    DayPoint("2026-11-19", 20.0, 11.0, 3, 0.0),
+                ),
+            )
+        )
+    )
+    connection.close()
+    app = create_app(
+        AppConfig(
+            bind="127.0.0.1",
+            port=8080,
+            cookie_secure=False,
+            mqtt_host="127.0.0.1",
+            mqtt_port=1883,
+            mqtt_username="dashboard",
+            mqtt_password="replace-me",
+            prefixes=("watering",),
+            sqlite_path=str(tmp_path / "dash.sqlite"),
+        ),
+        clock_now=lambda: _AT,
+        start_mqtt=False,
+        hasher=_FastHasher(),
+    )
+    with TestClient(app) as client:
+        assert client.get("/api/live").json()["weather"] is None
+        body = client.get("/api/weather")
+        assert body.status_code == 200, body.text
+        report = body.json()
+        assert report["reason"] is None
+        assert report["now"] == {"grade": "rain", "temperature_c": 22.3, "precipitation_mm": 1.2}
+        assert report["today"]["temperature_max_c"] == 27.4
+        assert report["today"]["temperature_min_c"] == 13.2
+        assert report["today"]["precipitation_mm"] == 6.3
+        assert report["hours"][0]["temperature_c"] == 16.2
+        assert report["hours"][1]["precipitation_mm"] == 1.2
+        assert report["days"][0]["date"] == "2026-11-19"
+        assert report["days"][0]["precipitation_mm"] == 0.0
+        assert report["rain_ahead_mm"] == 6.3
+        assert report["coming_rain_mm"] == 0.0
+        assert report["hour_rain_mm"] == 1.2
+        assert report["fetched_at"] == (_AT - timedelta(hours=1)).isoformat()

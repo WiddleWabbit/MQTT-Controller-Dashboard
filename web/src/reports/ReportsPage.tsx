@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { onDurationText } from "./chart";
-import { compareBars, lineChart, usageChart, type LineFigure, type UsageFigure } from "./charts";
+import { compareBars, lineChart, rainChart, usageChart, type LineFigure, type RainFigure, type UsageFigure } from "./charts";
 import { scheduleColourHex } from "../schedules/colours";
 import type { ScheduleRow } from "../schedules/form";
 import { scheduleWhen } from "../schedules/summary";
@@ -34,6 +34,21 @@ import {
   type RowSpan,
   type TankDay,
 } from "./window";
+import {
+  NO_DAYS,
+  NO_HOURS,
+  forecastDayLabel,
+  gradeLabel,
+  hourAxisText,
+  hourClock,
+  rainText,
+  rangeText,
+  temperatureText,
+  weatherCredit,
+  weatherEmpty,
+  type WeatherBody,
+  type WeatherChart,
+} from "./weather";
 
 /** One day in a report response. */
 export interface ReportDay {
@@ -69,7 +84,12 @@ export interface ReportBody {
 }
 
 type ChartKind = "usage" | "balance" | "supply";
-type ReportTab = "water" | "schedules";
+type ReportTab = "water" | "schedules" | "weather";
+
+const WEATHER_CHARTS: { id: WeatherChart; label: string }[] = [
+  { id: "today", label: "Today" },
+  { id: "days", label: "Coming days" },
+];
 
 const CHARTS: { id: ChartKind; label: string }[] = [
   { id: "usage", label: "Usage" },
@@ -100,8 +120,13 @@ export function ReportsPage(props: {
   schedules: ScheduleRow[];
   report?: ReportBody | null;
   error?: string;
-  /** Opens on Water usage. Tests pass `schedules` to draw that tab. */
+  /** Opens on Water usage. Tests pass `schedules` or `weather` to draw that tab. */
   initialTab?: ReportTab;
+  /** Stored forecast. Passed by tests so the weather tab does not fetch. */
+  weather?: WeatherBody;
+  weatherError?: string;
+  /** Opens the hourly chart. Tests pass `days` to draw the later days. */
+  initialWeatherChart?: WeatherChart;
 }) {
   const [tab, setTab] = useState<ReportTab>(props.initialTab ?? "water");
   const [preset, setPreset] = useState<Preset>("week");
@@ -114,6 +139,9 @@ export function ReportsPage(props: {
   const [hiddenSchedules, setHiddenSchedules] = useState<ReadonlySet<string>>(new Set());
   const [loaded, setLoaded] = useState<ReportBody | null>(null);
   const [loadError, setLoadError] = useState("");
+  const [weatherChart, setWeatherChart] = useState<WeatherChart>(props.initialWeatherChart ?? "today");
+  const [weatherLoaded, setWeatherLoaded] = useState<WeatherBody | null>(null);
+  const [weatherLoadError, setWeatherLoadError] = useState("");
   const whenRef = useRef<HTMLDivElement>(null);
   const today = civilDate(props.now, props.timeZone);
   const custom = preset === "custom" ? { start: parseCivil(customStart), end: parseCivil(customEnd) } : null;
@@ -164,8 +192,37 @@ export function ReportsPage(props: {
     return () => controller.abort();
   }, [props.report, fromIso, toIso]);
 
+  useEffect(() => {
+    if (tab !== "weather" || props.weather !== undefined) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    setWeatherLoaded(null);
+    setWeatherLoadError("");
+    void fetch("/api/weather", { credentials: "same-origin", signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error("load");
+        }
+        return (await response.json()) as WeatherBody;
+      })
+      .then((body) => {
+        setWeatherLoaded(body);
+        setWeatherLoadError("");
+      })
+      .catch((reason: unknown) => {
+        if (reason instanceof DOMException && reason.name === "AbortError") {
+          return;
+        }
+        setWeatherLoadError("The report could not be loaded.");
+      });
+    return () => controller.abort();
+  }, [props.weather, tab]);
+
   const report = props.report !== undefined ? props.report : loaded;
   const error = props.error ?? (props.report !== undefined ? "" : loadError);
+  const weatherReport = props.weather !== undefined ? props.weather : weatherLoaded;
+  const weatherProblem = props.weatherError ?? (props.weather !== undefined ? "" : weatherLoadError);
   const label = PRESETS.find((item) => item.id === preset)?.label ?? "Custom";
   const dateLabel = dates === null ? "Choose dates" : spanText(dates.start, dates.end, today);
 
@@ -185,7 +242,15 @@ export function ReportsPage(props: {
   };
 
   let body = <p className="empty">Loading the report.</p>;
-  if (invalid) {
+  if (tab === "weather") {
+    body = weatherProblem !== "" ? (
+      <p className="empty">{weatherProblem}</p>
+    ) : weatherReport === null ? (
+      <p className="empty">Loading the report.</p>
+    ) : (
+      <WeatherReport report={weatherReport} timeZone={props.timeZone} chart={weatherChart} onChart={setWeatherChart} />
+    );
+  } else if (invalid) {
     body = <p className="empty">The end is before the start.</p>;
   } else if (error !== "") {
     body = <p className="empty">{error}</p>;
@@ -221,14 +286,20 @@ export function ReportsPage(props: {
           <button
             type="button"
             className="when-btn"
-            aria-expanded={menuOpen}
+            disabled={tab === "weather"}
+            aria-expanded={menuOpen && tab !== "weather"}
             aria-haspopup="dialog"
-            onClick={() => setMenuOpen((open) => !open)}
+            onClick={() => {
+              if (tab === "weather") {
+                return;
+              }
+              setMenuOpen((open) => !open);
+            }}
           >
             <strong>{label}</strong>
             <span>{dateLabel}</span>
           </button>
-          <div className="when-menu" role="dialog" aria-label="Date range" hidden={!menuOpen}>
+          <div className="when-menu" role="dialog" aria-label="Date range" hidden={tab === "weather" || !menuOpen}>
             {PRESETS.map((item) => (
               <button key={item.id} type="button" aria-pressed={preset === item.id} onClick={() => choosePreset(item.id)}>
                 {item.label}
@@ -253,6 +324,17 @@ export function ReportsPage(props: {
         </button>
         <button type="button" role="tab" aria-selected={tab === "schedules"} onClick={() => setTab("schedules")}>
           Schedules
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "weather"}
+          onClick={() => {
+            setTab("weather");
+            setMenuOpen(false);
+          }}
+        >
+          Weather
         </button>
       </div>
       {body}
@@ -665,6 +747,164 @@ function runCards(runs: readonly ReportRun[]): { value: string; label: string }[
     { value: countText(cycles, "cycle", "cycles"), label: "Avg cycles per run" },
     { value: onDurationText(Math.round(seconds)), label: "Avg pump on per run" },
   ];
+}
+
+/**
+ * Draw the forecast cards, the rain chart, and the matching table.
+ *
+ * The chart opens on today's hours. Coming days are the days after today.
+ * The rain totals are the ones the server summed.
+ *
+ * @param props - The forecast, the site zone, and which chart is open.
+ * @returns The weather report.
+ */
+function WeatherReport(props: {
+  report: WeatherBody;
+  timeZone: string;
+  chart: WeatherChart;
+  onChart: (chart: WeatherChart) => void;
+}) {
+  const empty = weatherEmpty(props.report.reason);
+  if (empty !== null) {
+    return <p className="empty">{empty}</p>;
+  }
+  const now = props.report.now;
+  const today = props.report.today;
+  const cards = [
+    {
+      value: now === null ? "—" : temperatureText(now.temperature_c),
+      label: now === null ? "Now" : `Now · ${gradeLabel(now.grade)}`,
+    },
+    {
+      value: today === null ? "—" : rangeText(today.temperature_max_c, today.temperature_min_c),
+      label: "Today",
+    },
+    { value: rainText(today?.precipitation_mm ?? null), label: "Rain today" },
+    { value: rainText(props.report.rain_ahead_mm), label: "Rain ahead" },
+  ];
+  const hourly = props.chart === "today";
+  const rows = hourly ? props.report.hours : props.report.days;
+  const figure = rainChart(
+    hourly ? props.report.hours.map((hour) => hourAxisText(hour.time)) : props.report.days.map((day) => forecastDayLabel(day.date)),
+    hourly ? props.report.hours.map((hour) => hour.precipitation_mm) : props.report.days.map((day) => day.precipitation_mm),
+  );
+  const blank = rows.length === 0;
+  return (
+    <>
+      <div className="stats">
+        {cards.map((card) => (
+          <div className="stat" key={card.label}>
+            <b>{card.value}</b>
+            <span>{card.label}</span>
+          </div>
+        ))}
+      </div>
+      <section>
+        <div className="section-head">
+          <MiniTabs label="Forecast" selected={props.chart} choices={WEATHER_CHARTS} onSelect={props.onChart} />
+        </div>
+        {blank ? <p className="empty">{hourly ? NO_HOURS : NO_DAYS}</p> : (
+          <>
+            <RainSvg label={hourly ? "Rain through today" : "Rain on coming days"} figure={figure} />
+            <div className="legend">
+              <span><i className="swatch" style={{ background: "#2f5bff" }} />Rain</span>
+            </div>
+            <p className="note">{hourly ? "Each bar is the rain in that hour." : "Each bar is the rain on that day."}</p>
+          </>
+        )}
+      </section>
+      {blank ? null : hourly ? (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Weather</th>
+                <th className="num">Temperature</th>
+                <th className="num">Rain</th>
+              </tr>
+            </thead>
+            <tbody>
+              {props.report.hours.map((hour) => (
+                <tr key={hour.time}>
+                  <td>{hourClock(hour.time)}</td>
+                  <td>{gradeLabel(hour.grade)}</td>
+                  <td className="num">{temperatureText(hour.temperature_c)}</td>
+                  <td className="num">{rainText(hour.precipitation_mm)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td>Today</td>
+                <td />
+                <td />
+                <td className="num">{rainText(props.report.hour_rain_mm)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Day</th>
+                <th>Weather</th>
+                <th className="num">Low</th>
+                <th className="num">High</th>
+                <th className="num">Rain</th>
+              </tr>
+            </thead>
+            <tbody>
+              {props.report.days.map((day) => (
+                <tr key={day.date}>
+                  <td>{forecastDayLabel(day.date)}</td>
+                  <td>{gradeLabel(day.grade)}</td>
+                  <td className="num">{temperatureText(day.temperature_min_c)}</td>
+                  <td className="num">{temperatureText(day.temperature_max_c)}</td>
+                  <td className="num">{rainText(day.precipitation_mm)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td>Coming days</td>
+                <td />
+                <td />
+                <td />
+                <td className="num">{rainText(props.report.coming_rain_mm)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+      <p className="note">{weatherCredit(props.report.fetched_at, props.timeZone)}</p>
+    </>
+  );
+}
+
+/**
+ * Draw the rainfall chart.
+ *
+ * @param props - The accessible name and the geometry.
+ * @returns The svg.
+ */
+function RainSvg(props: { label: string; figure: RainFigure }) {
+  return (
+    <svg className="chart" viewBox="0 0 640 210" role="img" aria-label={props.label}>
+      <line x1="8" y1="168" x2="632" y2="168" stroke="#e6e8ee" />
+      {props.figure.bars.map((bar, index) => (
+        <rect key={index} x={bar.x.toFixed(1)} y={bar.y.toFixed(1)} width={bar.width.toFixed(1)} height={bar.height.toFixed(1)} fill="#2f5bff" />
+      ))}
+      {props.figure.axis.map((label) => (
+        <text key={label.text + label.x} x={label.x.toFixed(1)} y="192" textAnchor="middle" fill="#8b909a" fontSize="11">
+          {label.text}
+        </text>
+      ))}
+      <text x="8" y="16" fill="#8b909a" fontSize="11">{props.figure.scaleLabel}</text>
+    </svg>
+  );
 }
 
 /**

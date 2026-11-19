@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareBars, gainsFit, lineChart, usageChart } from "./charts";
+import { compareBars, gainsFit, lineChart, rainChart, usageChart } from "./charts";
 
 describe("usageChart", () => {
   it("draws a gained line when the gain fits the usage scale", () => {
@@ -58,6 +58,25 @@ describe("lineChart", () => {
     expect(supply.scaleLabel).toBe("900–1,000 L");
     const gap = lineChart(["2026-11-01", "2026-11-02", "2026-11-03"], [{ color: "#2f5bff", values: [10, null, 8] }], "fit");
     expect(gap.paths).toHaveLength(2);
+  });
+});
+
+describe("rainChart", () => {
+  it("draws rain from zero and skips a blank hour label", () => {
+    const figure = rainChart(["", "06:00", "12:00"], [1, null, 4]);
+    expect(figure.scaleLabel).toBe("4.0 mm");
+    expect(figure.bars).toHaveLength(2);
+    expect(figure.bars[1]?.height).toBeCloseTo((figure.bars[0]?.height ?? 0) * 4);
+    expect(figure.bars[0]?.y ?? 0).toBeGreaterThan(figure.bars[1]?.y ?? 0);
+    expect(figure.axis.map((label) => label.text)).toEqual(["06:00", "12:00"]);
+
+    const dry = rainChart(["00:00"], [0]);
+    expect(dry.scaleLabel).toBe("0.0 mm");
+    expect(dry.bars).toEqual([]);
+
+    const missing = rainChart(["00:00"], [null]);
+    expect(missing.scaleLabel).toBe("—");
+    expect(missing.bars).toEqual([]);
   });
 });
 

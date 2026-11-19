@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from fastapi import FastAPI, Query
@@ -14,6 +15,13 @@ from watering_dashboard.domain.codec import parse_sensor_payload
 from watering_dashboard.domain.history import SamplePoint
 from watering_dashboard.domain.report import DayWater, LevelReading, PumpHistory, build_report
 from watering_dashboard.domain.schedule import Schedule, Site
+from watering_dashboard.domain.weather import (
+    StoredWeather,
+    WeatherDayRow,
+    WeatherHourRow,
+    WeatherReport,
+    build_weather_report,
+)
 from watering_dashboard.domain.yard import SceneObject
 from watering_dashboard.history_routes import _instant, _series_key, _yard
 from watering_dashboard.persistence.repository import Repository
@@ -21,12 +29,19 @@ from watering_dashboard.persistence.repository import Repository
 _RUN_TAIL = timedelta(hours=4)
 
 
-def install_report_routes(app: FastAPI, repository: Repository) -> None:
-    """Register the report read.
+def install_report_routes(
+    app: FastAPI,
+    repository: Repository,
+    clock_now: Callable[[], datetime],
+    forecast_of: Callable[[], StoredWeather | None],
+) -> None:
+    """Register the report reads.
 
     Args:
         app: FastAPI application. The yard and the schedules live on ``app.state``.
         repository: Open repository. Used on the event-loop thread.
+        clock_now: UTC clock for the weather report.
+        forecast_of: The forecast held in memory. None when none is stored.
     """
     if getattr(app.state, "reports_installed", False):
         return
@@ -86,6 +101,20 @@ def install_report_routes(app: FastAPI, repository: Repository) -> None:
                 },
             }
         )
+
+    @app.get("/api/weather")
+    async def get_weather() -> JSONResponse:
+        """Return the stored forecast for the reports page.
+
+        Returns:
+            200 with today's hours and the later days. A missing place or
+            a forecast that does not match the site is an empty report.
+        """
+        plan = getattr(app.state, "plan", None)
+        site = plan.get("site") if isinstance(plan, dict) else None
+        site_row = site if isinstance(site, Site) else Site()
+        report = build_weather_report(site_row, forecast_of(), clock_now())
+        return JSONResponse(_weather_document(report))
 
 
 def _site_zone(app: FastAPI) -> tuple[str, ZoneInfo]:
@@ -243,4 +272,83 @@ def _litres(value: float) -> float:
     Returns:
         The value to one decimal place.
     """
+    return round(float(value), 1)
+
+
+def _weather_document(report: WeatherReport) -> dict[str, object]:
+    """Shape one weather report.
+
+    Args:
+        report: Hours, later days, and rain totals.
+
+    Returns:
+        The wire object. Temperatures and millimetres are rounded to
+        one decimal. A missing reading stays null.
+    """
+    return {
+        "timezone": report.timezone,
+        "fetched_at": None if report.fetched_at is None else report.fetched_at.isoformat(),
+        "reason": report.reason,
+        "now": None
+        if report.now is None
+        else {
+            "grade": report.now.grade,
+            "temperature_c": _tenth(report.now.temperature_c),
+            "precipitation_mm": _tenth(report.now.precipitation_mm),
+        },
+        "today": None if report.today is None else _weather_day(report.today),
+        "hours": [_weather_hour(hour) for hour in report.hours],
+        "days": [_weather_day(day) for day in report.days],
+        "rain_ahead_mm": _tenth(report.rain_ahead_mm),
+        "coming_rain_mm": _tenth(report.coming_rain_mm),
+        "hour_rain_mm": _tenth(report.hour_rain_mm),
+    }
+
+
+def _weather_hour(hour: WeatherHourRow) -> dict[str, object]:
+    """Shape one hour.
+
+    Args:
+        hour: Report hour.
+
+    Returns:
+        The wire object.
+    """
+    return {
+        "time": hour.time,
+        "grade": hour.grade,
+        "temperature_c": _tenth(hour.temperature_c),
+        "precipitation_mm": _tenth(hour.precipitation_mm),
+    }
+
+
+def _weather_day(day: WeatherDayRow) -> dict[str, object]:
+    """Shape one day.
+
+    Args:
+        day: Report day.
+
+    Returns:
+        The wire object.
+    """
+    return {
+        "date": day.date,
+        "grade": day.grade,
+        "temperature_min_c": _tenth(day.temperature_min_c),
+        "temperature_max_c": _tenth(day.temperature_max_c),
+        "precipitation_mm": _tenth(day.precipitation_mm),
+    }
+
+
+def _tenth(value: float | None) -> float | None:
+    """Round one reading for the wire.
+
+    Args:
+        value: A temperature or a rainfall total. None stays missing.
+
+    Returns:
+        The value to one decimal place, or None.
+    """
+    if value is None:
+        return None
     return round(float(value), 1)

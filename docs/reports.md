@@ -4,7 +4,7 @@ Daily water change and the schedule runs that can be seen in stored samples. The
 
 ## Purpose
 
-Show how much water the tanks gained and used over a chosen window, how much they held at the end, and what each schedule run did. Litres are computed when the report is read, from the tank's current calibration, after subtracting `zero_litres`. Samples start when this process is running. Nothing is backfilled. There is no stored list of finished runs. A run is inferred from the schedule clock and the pump and tank samples.
+Show how much water the tanks gained and used over a chosen window, how much they held at the end, and what each schedule run did. Litres are computed when the report is read, from the tank's current calibration, after subtracting `zero_litres`. Samples start when this process is running. Nothing is backfilled. There is no stored list of finished runs. A run is inferred from the schedule clock and the pump and tank samples. The Weather tab reads the stored forecast: the current hour, today's hours, and the days after today. It does not use the date window, and past weather is not stored.
 
 ## Classes
 
@@ -12,7 +12,9 @@ Show how much water the tanks gained and used over a chosen window, how much the
 
 The route in `report_routes.py` loads the sample before the window and the samples up to four hours after it, because a run can last that long. It does not call the history shortener.
 
-`web/src/reports/window.ts` turns the presets and the table grouping into civil dates. `web/src/reports/charts.ts` draws the usage bars, the two line charts, and the schedule bars. `ReportsPage` fetches the window and draws the cards, the charts, and the tables.
+`build_weather_report` in `domain/weather.py` returns today's hours, the days after today, and the rain totals. A missing reading is left out of a total. Zero counts. Hiding the hour on the yard does not hide the report. `GET /api/weather` rounds temperatures and millimetres to one decimal.
+
+`web/src/reports/window.ts` turns the presets and the table grouping into civil dates. `web/src/reports/charts.ts` draws the usage bars, the two line charts, the schedule bars, and the rain bars. `web/src/reports/weather.ts` names the grades, the hours, and the empty forecast. `ReportsPage` fetches the window and draws the cards, the charts, and the tables. The Weather tab fetches `GET /api/weather` when it is opened.
 
 ## States
 
@@ -34,6 +36,10 @@ Overlapping schedules each count the same fall. Two pumps that share a tank can 
 
 The page opens on Last week, Water usage, and the Usage chart. Today is local midnight through now, so that end moves. Last week is the previous seven local days ending yesterday. Last month is the previous calendar month. Custom keeps the menu open. An end date before the start shows "The end is before the start." and does not fetch. A failed read shows "The report could not be loaded."
 
+Weather opens on Today. That chart is one rain bar for each stored hour of the local date, including hours already passed. The axis is labelled at 00:00, 06:00, 12:00, and 18:00. The table lists every hour: time, weather word, temperature, and millimetres. Its footer sums the hours. Coming days is one bar and one row for each later day: day, weather word, low, high, and millimetres. The four cards stay on both charts: Now, Today, Rain today, and Rain ahead. Rain today is the daily total. Rain ahead is that total plus the later days. The hourly footer is the sum of the hours, so the two can be read separately. The date control stays in the corner and keeps its label. It is disabled, and it is drawn faded. Water usage and Schedules enable it again and keep the range that was already chosen.
+
+Grades are Clear, Cloud, Fog, Rain, and Storm. A missing reading is an em dash. Zero millimetres stays 0.0 mm. No coordinates says "Set a place on Settings to fetch a forecast." Nothing stored, or a stored place that does not match Site, says "No forecast yet." An hour with no weather code leaves Now as an em dash. No stored hours says "No hours for today." No day after today says "No further days in this forecast." The line under the table credits Open-Meteo.com and names the last accepted forecast.
+
 Usage stacks used water by ticked tank. The green gained line shares that scale only when the largest gain is at most 1.2 times the largest use. Otherwise a window of 45 days or fewer marks each gain above its day, and a longer window points at Gain / loss. Gain / loss is two lines from zero. Supply is one line of the water held at the end of each day, padded around the high and low of the window. One ticked tank uses that tank's colour. Several use blue. Unticked tanks leave the cards, the chart, and the table.
 
 The table stays one row per day until the operator picks another grouping. Week appears once the window is longer than seven days. Month appears from 28 days. The window opens on Day under 28 days, Week from 28 days, and Month from 365 days. A week row is Monday through Sunday, clipped to days inside the window. Used and gained are sums. "In the tanks" is the level at the end of that row. The Window footer uses the window's used, gained, and current held.
@@ -45,6 +51,8 @@ On the phone the header Reports control opens this page. Now, Week, and Hardware
 ## Errors
 
 `400 {"error":"bad_query"}` when `from` or `to` is missing, naive, or not an instant, or when `to` is not after `from`.
+
+`GET /api/weather` has no query. A missing coordinate is 200 with `reason` `no_place`. No stored forecast, or a stored place or time zone that does not match the site, is 200 with `reason` `no_forecast`. Both leave `now`, `today`, the hours, and the days empty.
 
 An unbound tank contributes days with no end level. An unbound pump contributes no samples.
 
@@ -74,11 +82,24 @@ Chart geometry is fixed in `charts.ts`: the figure is 640 by 210. Supply padding
 - `test_build_report_counts_a_cycle_when_the_pump_was_already_on` counts an already-on pump and a later start.
 - `test_report_read_uses_raw_samples_and_a_real_schedule` reads the route from stored samples and a saved schedule, and rejects a naive window.
 
-`web/src/reports/window.test.ts` covers the presets, the table grouping, the net sign, and the empty captions. `web/src/reports/charts.test.ts` covers the shared scale, the gain marks, the supply scale, and the schedule bars. `web/src/reports/ReportsPage.test.tsx` renders both tabs from a fixture and does not fetch. `web/src/shell/MenuRail.test.tsx` expects Reports on the rail. `web/src/shell/PhoneFrame.test.tsx` expects the header control, with no tab current while that page is open. `web/src/reports/chart.test.ts` still checks that these sources do not shorten the object-chart series.
+`server/tests/test_weather.py`
+
+- `test_weather_report_keeps_today_hours_and_later_days` keeps today's hours in stored order, including an hour before now and an hour with no code, and starts the later days tomorrow.
+- `test_weather_report_sums_supplied_rain_and_skips_null` counts zero and skips a reading that was never supplied.
+- `test_weather_report_is_returned_while_the_yard_hour_is_hidden` returns the hours while the yard hour is hidden.
+- `test_weather_report_leaves_now_blank_when_the_hour_has_no_code` lists that hour and leaves Now empty.
+- `test_weather_report_is_empty_without_a_place_or_a_matching_forecast` covers a missing place, a moved place, another time zone, and no stored forecast.
+- `test_weather_report_rejects_a_naive_instant` rejects a naive instant.
+- `test_weather_read_reports_a_missing_place` reads the route with no session.
+- `test_weather_read_returns_the_forecast_without_a_session` returns the rounded forecast while the live hour is hidden.
+
+`web/src/reports/window.test.ts` covers the presets, the table grouping, the net sign, and the empty captions. `web/src/reports/charts.test.ts` covers the shared scale, the gain marks, the supply scale, the schedule bars, and the rain bars. `web/src/reports/weather.test.ts` covers the grade words, the hour labels, and the empty forecast. `web/src/reports/ReportsPage.test.tsx` renders the water, schedule, and weather tabs from fixtures and does not fetch. `web/src/shell/MenuRail.test.tsx` expects Reports on the rail. `web/src/shell/PhoneFrame.test.tsx` expects the header control, with no tab current while that page is open. `web/src/reports/chart.test.ts` still checks that these sources do not shorten the object-chart series.
 
 ## Source
 
 `server/src/watering_dashboard/domain/report.py`
+
+`server/src/watering_dashboard/domain/weather.py` (`build_weather_report`)
 
 `server/src/watering_dashboard/domain/schedule.py` (`occurrence_starts`)
 
@@ -87,6 +108,8 @@ Chart geometry is fixed in `charts.ts`: the figure is 640 by 210. Supply padding
 `server/src/watering_dashboard/app.py`
 
 `web/src/reports/window.ts`
+
+`web/src/reports/weather.ts`
 
 `web/src/reports/charts.ts`
 

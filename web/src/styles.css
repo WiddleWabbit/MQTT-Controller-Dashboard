@@ -2839,6 +2839,11 @@ li > .warn {
   font-size: 12px;
 }
 
+.reports .when-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
 .reports .when-menu {
   position: absolute;
   top: calc(100% + 6px);

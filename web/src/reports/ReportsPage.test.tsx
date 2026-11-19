@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ReportsPage, type ReportBody } from "./ReportsPage";
 import type { ScheduleRow } from "../schedules/form";
+import type { WeatherBody } from "./weather";
 
 const now = new Date("2026-11-06T12:00:00.000Z");
 
@@ -68,6 +69,7 @@ describe("ReportsPage", () => {
     expect(html).toContain("Last month");
     expect(html).toContain("Custom");
     expect(html).not.toContain("The end is before the start.");
+    expect(html).not.toContain("disabled");
   });
 
   it("asks for a tank when none are ticked and for a window when the read is empty", () => {
@@ -105,4 +107,102 @@ describe("ReportsPage", () => {
     );
     expect(bare).toContain("Choose a schedule.");
   });
+
+  it("shows today's hours and greys out the date control", () => {
+    const html = renderToStaticMarkup(
+      <ReportsPage timeZone="UTC" now={now} schedules={[]} weather={weather} initialTab="weather" />,
+    );
+    expect(html).toContain("Weather");
+    expect(html).toContain('disabled=""');
+    expect(html).toContain("Last week");
+    expect(html).toContain("16.2°C");
+    expect(html).toContain("Now · Rain");
+    expect(html).toContain("18.4°C / 12.0°C");
+    expect(html).toContain("Rain today");
+    expect(html).toContain("6.2 mm");
+    expect(html).toContain("Rain ahead");
+    expect(html).toContain("9.6 mm");
+    expect(html).toContain("06:00");
+    expect(html.indexOf("06:00")).toBeLessThan(html.indexOf("14:00"));
+    expect(html).toContain("Cloud");
+    expect(html).toContain("1.1 mm");
+    expect(html).toContain("Each bar is the rain in that hour.");
+    expect(html).toContain("Weather data by Open-Meteo.com · 6 Nov 2026, 06:00");
+    expect(html).not.toContain("Usage");
+    const days = renderToStaticMarkup(
+      <ReportsPage
+        timeZone="UTC"
+        now={now}
+        schedules={[]}
+        weather={weather}
+        initialTab="weather"
+        initialWeatherChart="days"
+      />,
+    );
+    expect(days.indexOf("Sat 7 Nov")).toBeLessThan(days.indexOf("Sun 8 Nov"));
+    expect(days).toContain("Each bar is the rain on that day.");
+    expect(days).toContain("3.4 mm");
+    expect(days).toContain("9.6 mm");
+    expect(days).not.toContain(">06:00<");
+    expect(days).not.toContain("Each bar is the rain in that hour.");
+  });
+
+  it("names a missing forecast, a missing hour, and a forecast with no further days", () => {
+    const place = renderToStaticMarkup(
+      <ReportsPage timeZone="UTC" now={now} schedules={[]} weather={{ ...weather, reason: "no_place" }} initialTab="weather" />,
+    );
+    expect(place).toContain("Set a place on Settings to fetch a forecast.");
+    expect(place).not.toContain("Rain ahead");
+    const none = renderToStaticMarkup(
+      <ReportsPage timeZone="UTC" now={now} schedules={[]} weather={{ ...weather, reason: "no_forecast" }} initialTab="weather" />,
+    );
+    expect(none).toContain("No forecast yet.");
+    const quiet = renderToStaticMarkup(
+      <ReportsPage
+        timeZone="UTC"
+        now={now}
+        schedules={[]}
+        weather={{ ...weather, now: null, hours: [], hour_rain_mm: null }}
+        initialTab="weather"
+      />,
+    );
+    expect(quiet).toContain("No hours for today.");
+    expect(quiet).toContain(">Now<");
+    const later = renderToStaticMarkup(
+      <ReportsPage
+        timeZone="UTC"
+        now={now}
+        schedules={[]}
+        weather={{ ...weather, days: [], coming_rain_mm: null }}
+        initialTab="weather"
+        initialWeatherChart="days"
+      />,
+    );
+    expect(later).toContain("No further days in this forecast.");
+  });
 });
+
+const weather: WeatherBody = {
+  timezone: "UTC",
+  fetched_at: "2026-11-06T06:00:00.000Z",
+  reason: null,
+  now: { grade: "rain", temperature_c: 16.2, precipitation_mm: 0.4 },
+  today: {
+    date: "2026-11-06",
+    grade: "rain",
+    temperature_min_c: 12,
+    temperature_max_c: 18.4,
+    precipitation_mm: 6.2,
+  },
+  hours: [
+    { time: "2026-11-06T06:00", grade: "cloud", temperature_c: 12.5, precipitation_mm: 0 },
+    { time: "2026-11-06T14:00", grade: "rain", temperature_c: 16.2, precipitation_mm: 1.1 },
+  ],
+  days: [
+    { date: "2026-11-07", grade: "cloud", temperature_min_c: 11, temperature_max_c: 20.1, precipitation_mm: 0 },
+    { date: "2026-11-08", grade: "clear", temperature_min_c: 10, temperature_max_c: 22, precipitation_mm: 3.4 },
+  ],
+  rain_ahead_mm: 9.6,
+  coming_rain_mm: 3.4,
+  hour_rain_mm: 1.1,
+};

@@ -80,6 +80,21 @@ export interface CompareFigure {
   bars: CompareBar[];
 }
 
+/** One rainfall bar. */
+export interface RainBar {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Rainfall from a zero baseline. */
+export interface RainFigure {
+  bars: RainBar[];
+  axis: AxisLabel[];
+  scaleLabel: string;
+}
+
 /**
  * Whether the largest gain still fits beside the usage bars.
  *
@@ -245,6 +260,54 @@ export function compareBars(rows: readonly { name: string; color: string; avgWat
       };
     }),
   };
+}
+
+/**
+ * Draw one rain bar per point, from zero.
+ *
+ * A null or zero reading draws no bar. The scale label is the largest
+ * millimetre value. An empty series, or a series of only nulls, has no
+ * scale.
+ *
+ * @param labels - Axis text for each point. An empty string is not drawn.
+ * @param values - Millimetres. Null is a gap.
+ * @returns Bars in viewBox units. The baseline is zero.
+ */
+export function rainChart(labels: readonly string[], values: readonly (number | null)[]): RainFigure {
+  const count = Math.max(labels.length, values.length);
+  const supplied = values.filter((value): value is number => value !== null);
+  if (count === 0 || supplied.length === 0) {
+    return { bars: [], axis: [], scaleLabel: "—" };
+  }
+  const max = Math.max(...supplied, 0);
+  const scale = max > 0 ? max : 1;
+  const slot = (CHART_WIDTH - 36) / count;
+  const barWidth = Math.min(Math.max(slot - (count > 16 ? 3 : 12), 3), 52);
+  const bars: RainBar[] = [];
+  const axis: AxisLabel[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const x = 8 + index * slot + (slot - barWidth) / 2;
+    const value = values[index];
+    if (value !== null && value !== undefined && value > 0) {
+      const height = (value / scale) * PLOT;
+      bars.push({ x, y: BASE - height, width: barWidth, height });
+    }
+    const text = labels[index] ?? "";
+    if (text !== "") {
+      axis.push({ x: x + barWidth / 2, text });
+    }
+  }
+  return { bars, axis, scaleLabel: `${millimetresText(max)} mm` };
+}
+
+/**
+ * Format a rainfall scale label.
+ *
+ * @param value - Millimetres.
+ * @returns A number with one decimal place.
+ */
+function millimetresText(value: number): string {
+  return value.toLocaleString("en-AU", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
 /**

@@ -876,7 +876,7 @@ def create_app(
         install_history_routes(app, repository)
         from watering_dashboard.report_routes import install_report_routes
 
-        install_report_routes(app, repository)
+        install_report_routes(app, repository, now, _forecast)
 
         async def _retain() -> None:
             while True:

@@ -1,4 +1,4 @@
-"""Stored forecast, and which of its hours is current.
+"""Stored forecast, the current hour, and the reports-page forecast.
 
 The Open-Meteo body is merged here. A finite number is a supplied
 reading, and ``0`` is a reading. ``null``, a missing series, an empty
@@ -95,6 +95,94 @@ class StoredWeather:
     longitude: float
     timezone: str
     forecast: Forecast
+
+
+@dataclass(frozen=True)
+class WeatherHourRow:
+    """One local hour on the weather report.
+
+    Args:
+        time: Hour start in the forecast time zone, without an offset.
+        grade: Yard grade. None when this hour has no weather code.
+        temperature_c: Celsius. None has never been supplied.
+        precipitation_mm: Millimetres in the hour. None has never been
+            supplied. Zero is a dry hour.
+    """
+
+    time: str
+    grade: str | None
+    temperature_c: float | None
+    precipitation_mm: float | None
+
+
+@dataclass(frozen=True)
+class WeatherDayRow:
+    """One local day on the weather report.
+
+    Args:
+        date: Local date, ``YYYY-MM-DD``.
+        grade: Yard grade. None when this day has no weather code.
+        temperature_min_c: Celsius. None has never been supplied.
+        temperature_max_c: Celsius. None has never been supplied.
+        precipitation_mm: Daily sum in millimetres. None has never been
+            supplied. Zero is a dry day.
+    """
+
+    date: str
+    grade: str | None
+    temperature_min_c: float | None
+    temperature_max_c: float | None
+    precipitation_mm: float | None
+
+
+@dataclass(frozen=True)
+class WeatherNow:
+    """The current hour, when it has a weather code.
+
+    Args:
+        grade: Yard grade.
+        temperature_c: Celsius. None has never been supplied.
+        precipitation_mm: Millimetres. None has never been supplied.
+    """
+
+    grade: str
+    temperature_c: float | None
+    precipitation_mm: float | None
+
+
+@dataclass(frozen=True)
+class WeatherReport:
+    """The forecast the reports page draws.
+
+    Args:
+        timezone: Site time zone the dates were chosen in.
+        fetched_at: When the forecast was accepted. None when this report
+            has no matching forecast.
+        reason: ``no_place`` when a coordinate is missing, ``no_forecast``
+            when nothing stored matches the site, or None.
+        now: The current hour. None when that hour has no weather code.
+        today: The local date. None when ``reason`` is set. Readings stay
+            None when the daily row was not supplied.
+        hours: Stored hours whose local date is today, in stored order.
+        days: Stored days after today, in stored order.
+        rain_ahead_mm: Today's daily rainfall plus the later days. None
+            when every one of those readings is missing. Zero counts.
+        coming_rain_mm: Rainfall on the days after today. None when every
+            later day is missing.
+        hour_rain_mm: Rainfall on today's hours. None when every hour is
+            missing.
+    """
+
+    timezone: str
+    fetched_at: datetime | None
+    reason: str | None
+    now: WeatherNow | None
+    today: WeatherDayRow | None
+    hours: tuple[WeatherHourRow, ...]
+    days: tuple[WeatherDayRow, ...]
+    rain_ahead_mm: float | None
+    coming_rain_mm: float | None
+    hour_rain_mm: float | None
 
 
 def grade_for_code(code: int) -> str:
@@ -231,6 +319,26 @@ def fetch_due(
     return now - fetched_at >= timedelta(hours=interval_hours)
 
 
+def _place_matches(site: Site, stored: StoredWeather) -> bool:
+    """Return whether the stored forecast is for this site.
+
+    Args:
+        site: Coordinates and time zone.
+        stored: Accepted forecast.
+
+    Returns:
+        True when both coordinates are set and match the stored place
+        to four decimal places, and the time zone names are equal.
+    """
+    if site.latitude is None or site.longitude is None:
+        return False
+    if site.timezone != stored.timezone:
+        return False
+    if round(site.latitude, 4) != round(stored.latitude, 4):
+        return False
+    return round(site.longitude, 4) == round(stored.longitude, 4)
+
+
 def view_weather(site: Site, stored: StoredWeather | None, now: datetime) -> dict[str, object] | None:
     """Return the current hour for the yard, when it should be shown.
 
@@ -244,15 +352,7 @@ def view_weather(site: Site, stored: StoredWeather | None, now: datetime) -> dic
         display is off, the stored place is not the site place, or the
         current hour has no weather code.
     """
-    if not site.weather_shown or stored is None:
-        return None
-    if site.latitude is None or site.longitude is None:
-        return None
-    if site.timezone != stored.timezone:
-        return None
-    if round(site.latitude, 4) != round(stored.latitude, 4):
-        return None
-    if round(site.longitude, 4) != round(stored.longitude, 4):
+    if not site.weather_shown or stored is None or not _place_matches(site, stored):
         return None
     hour = current_hour(stored.forecast, now, stored.timezone)
     if hour is None or hour.weather_code is None:
@@ -263,6 +363,151 @@ def view_weather(site: Site, stored: StoredWeather | None, now: datetime) -> dic
         "precipitation_mm": hour.precipitation_mm,
         "weather_code": hour.weather_code,
     }
+
+
+def build_weather_report(site: Site, stored: StoredWeather | None, now: datetime) -> WeatherReport:
+    """Return today's hours and the days after today.
+
+    The yard display switch is ignored. Past days are dropped. Rain
+    totals skip a reading that was never supplied and count zero.
+
+    Args:
+        site: Coordinates and time zone. The display switch is not read.
+        stored: Last accepted forecast. None when nothing has been stored.
+        now: Timezone-aware UTC instant.
+
+    Returns:
+        The report. ``reason`` is set when the page should not draw days.
+
+    Raises:
+        ValueError: ``now`` is naive.
+    """
+    if now.tzinfo is None:
+        raise ValueError("naive")
+    if site.latitude is None or site.longitude is None:
+        return _empty_weather(site, "no_place")
+    if stored is None or not _place_matches(site, stored):
+        return _empty_weather(site, "no_forecast")
+    try:
+        zone = ZoneInfo(site.timezone)
+    except ZoneInfoNotFoundError:
+        return _empty_weather(site, "no_forecast")
+    today = now.astimezone(zone).date().isoformat()
+    hours = tuple(
+        _hour_row(hour)
+        for hour in stored.forecast.hourly
+        if _same_day(hour.time, zone, today)
+    )
+    today_point: DayPoint | None = None
+    later: list[DayPoint] = []
+    for day in stored.forecast.daily:
+        parsed = _parse_time(day.date)
+        if parsed is None:
+            continue
+        day_iso = parsed.date().isoformat()
+        if day_iso == today and today_point is None:
+            today_point = day
+        elif day_iso > today:
+            later.append(day)
+    today_row = _day_row(today_point) if today_point is not None else WeatherDayRow(today, None, None, None, None)
+    day_rows = tuple(_day_row(day) for day in later)
+    current = current_hour(stored.forecast, now, stored.timezone)
+    now_row = None
+    if current is not None and current.weather_code is not None:
+        now_row = WeatherNow(
+            grade_for_code(current.weather_code),
+            current.temperature_c,
+            current.precipitation_mm,
+        )
+    ahead = [None if today_point is None else today_point.precipitation_mm]
+    ahead.extend(day.precipitation_mm for day in later)
+    return WeatherReport(
+        site.timezone,
+        stored.fetched_at,
+        None,
+        now_row,
+        today_row,
+        hours,
+        day_rows,
+        _sum_mm(ahead),
+        _sum_mm([day.precipitation_mm for day in later]),
+        _sum_mm([hour.precipitation_mm for hour in hours]),
+    )
+
+
+def _empty_weather(site: Site, reason: str) -> WeatherReport:
+    """Return a report with no hours and no days.
+
+    Args:
+        site: Site whose time zone is named on the report.
+        reason: ``no_place`` or ``no_forecast``.
+
+    Returns:
+        The empty report.
+    """
+    return WeatherReport(site.timezone, None, reason, None, None, (), (), None, None, None)
+
+
+def _hour_row(hour: HourPoint) -> WeatherHourRow:
+    """Copy one stored hour onto the report.
+
+    Args:
+        hour: Accepted hour.
+
+    Returns:
+        The hour. A missing weather code leaves the grade empty.
+    """
+    grade = None if hour.weather_code is None else grade_for_code(hour.weather_code)
+    return WeatherHourRow(hour.time, grade, hour.temperature_c, hour.precipitation_mm)
+
+
+def _day_row(day: DayPoint) -> WeatherDayRow:
+    """Copy one stored day onto the report.
+
+    Args:
+        day: Accepted day.
+
+    Returns:
+        The day. A missing weather code leaves the grade empty.
+    """
+    grade = None if day.weather_code is None else grade_for_code(day.weather_code)
+    return WeatherDayRow(
+        day.date,
+        grade,
+        day.temperature_min_c,
+        day.temperature_max_c,
+        day.precipitation_mm,
+    )
+
+
+def _same_day(text: str, zone: ZoneInfo, today: str) -> bool:
+    """Return whether a forecast time falls on one local date.
+
+    Args:
+        text: ISO time. A value without an offset is in ``zone``.
+        zone: Zone used when the text has no offset.
+        today: Local date, ``YYYY-MM-DD``.
+
+    Returns:
+        True when the time parses and its local date is ``today``.
+    """
+    stamp = _as_local(text, zone)
+    return stamp is not None and stamp.date().isoformat() == today
+
+
+def _sum_mm(values: list[float | None]) -> float | None:
+    """Add the readings that were supplied.
+
+    Args:
+        values: Millimetres. None was never supplied.
+
+    Returns:
+        The sum. None when every value is missing. Zero counts.
+    """
+    supplied = [value for value in values if value is not None]
+    if not supplied:
+        return None
+    return float(sum(supplied))
 
 
 def forecast_document(forecast: Forecast) -> dict[str, object]:
