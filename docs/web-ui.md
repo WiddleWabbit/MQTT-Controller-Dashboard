@@ -8,7 +8,7 @@ The schedules page is a week, Monday first. Each hour is 120 pixels tall and the
 
 `web/src/live/applySnapshot.ts` replaces the previous snapshot with the server document. `channelShowsStale` is the stale badge. `slotShowsStale` is always false: slot lines are not badged for age. `StatusPage` is the Controllers page: each prefix, its display name, its four slots, and the channels last reported. Empty and unseen bays sit at the bottom. Signed in, each prefix has Delete, and the plus registers a name and a prefix. The page does not command a channel. The slot log reads `GET /api/controllers/{prefix}/slots/{slot}/log`. A controller page history reads `GET /api/controllers/{prefix}/log`. An object page log reads `GET /api/objects/{object_id}/log`. `web/src/live/mqttLog.ts` repeats whichever pane is open every 30 seconds and leaves the previous lines in place when a refresh fails. Direction marks filter those lines in the browser. The controller history strip changes the path, so a bay is that bay's newest 200.
 
-Vite proxies `/api` and the WebSocket to `http://127.0.0.1:8080`, so the browser stays on the Vite origin during development.
+Vite proxies `/api`, `/db`, and the WebSocket to `http://127.0.0.1:8080`, so the browser stays on the Vite origin during development.
 
 Tests: `web/src/live/applySnapshot.test.ts`, `web/src/live/commands.test.ts`, `web/src/live/controllers.test.ts`, `web/src/live/mqttLog.test.ts`, `web/src/StatusPage.test.tsx`, `web/src/schedules/`, `web/src/shell/`, `web/src/settings/`, `web/src/reports/`, `web/src/yard/`, and `web/src/editor/`. They do not start a browser GL context. The scene test builds a Three.js scene graph in Node.
 

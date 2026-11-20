@@ -47,9 +47,9 @@ Session cookie: name `wd_session`, httpOnly, SameSite=Lax, Path=/, no Domain att
 
 Setup gate, while the operator table is empty. Process start mints a one-time token of 128 bits, url-safe, and prints one line to stdout, which journald captures: `setup token: <token>`. It is not printed again on later requests. `POST /api/setup` from loopback (`127.0.0.1` or `::1`) may omit `setup_token`. Any other source address must send that exact token. A missing or wrong token is 401, and the handler does not insert a row and does not set a cookie. Success deletes the token so it cannot be reused. Deleting the operator row, which is the forgotten-password recovery in the deployment doc, mints a new token, prints it the same way, and re-arms the gate. The next non-loopback setup needs the new token. There is one household and no mail server.
 
-Status codes: 200 reads, 201 setup, 204 success with no body, 202 accepted but not published, 400 bad body, 401 missing session on a write or a bad setup token from a non-loopback address, 403 WebSocket `Origin` host mismatch, 404 unknown object, 409 conflict (revision, fault, setup already done, binding, schedule reference).
+Status codes: 200 reads, 201 setup, 204 success with no body, 202 accepted but not published, 400 bad body, 401 missing session on a write or on `/db`, or a bad setup token from a non-loopback address, 403 WebSocket `Origin` host mismatch, 404 unknown object, 409 conflict (revision, fault, setup already done, binding, schedule reference).
 
-Dev serves the UI from Vite and proxies `/api` and the WebSocket to uvicorn, so the browser stays on one origin. Production mounts `web/dist` after the API routes, with an SPA fallback to `index.html` for paths that are not `/api`. No CORS middleware. No `Access-Control-Allow-Origin: *`.
+Dev serves the UI from Vite and proxies `/api`, `/db`, and the WebSocket to uvicorn, so the browser stays on one origin. Production mounts `web/dist` after the API routes, with an SPA fallback to `index.html` for paths that are not `/api` or `/db`. No CORS middleware. No `Access-Control-Allow-Origin: *`.
 
 CSRF: the cookie is host-only and SameSite=Lax, and mutations are JSON POSTs. A page on another host does not get the cookie. v1 does not add a CSRF token.
 

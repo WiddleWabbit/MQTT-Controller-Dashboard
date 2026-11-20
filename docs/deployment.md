@@ -36,7 +36,7 @@ npm install
 npm run dev
 ```
 
-Open the Vite URL on a phone or a desktop on the same LAN. The page proxies `/api` to port 8080. A production build is served by the process in a later slice; this slice uses the Vite server.
+Open the Vite URL on a phone or a desktop on the same LAN. The page proxies `/api` and `/db` to port 8080. A production build is served by the process in a later slice; this slice uses the Vite server.
 
 `[storage] sqlite_path` is the database file. The process creates the parent directory. On this PC use a path the account can write, such as `dashboard.sqlite` next to the config, instead of the example `/var/lib/...` path. The file is gitignored.
 
@@ -45,5 +45,7 @@ On startup the process prints one line, `setup token: <token>`, when no operator
 The process publishes pump and solenoid commands after login, and it asks each online solenoid slot for its output list on `<prefix>/solenoids/connected` until `<prefix>/slot/N/solenoids` answers. It does not publish an all-off when it stops. `websockets` is required so `/api/ws` upgrades; without it uvicorn answers HTTP 404 and the Vite terminal prints `ws proxy socket error`.
 
 `GET /api/health` returns `{"ok": true, "mqtt_connected": true}` once the broker session is up.
+
+`GET /db` shows the SQLite tables as plain HTML. Open it on the Vite origin or on port 8080. It needs the same session as a command, and it does not write.
 
 The install slice, including the service unit and the access list, is specified in `docs/DESIGN.md` under "Rollout Plan" and "Security & Privacy Considerations".

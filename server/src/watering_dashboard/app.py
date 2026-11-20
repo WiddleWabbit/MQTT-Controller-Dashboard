@@ -908,6 +908,10 @@ def create_app(
         from watering_dashboard.report_routes import install_report_routes
 
         install_report_routes(app, repository, now, _forecast)
+        from watering_dashboard.database_routes import install_database_routes
+        from watering_dashboard.persistence.browser import DatabaseBrowser
+
+        install_database_routes(app, accounts, DatabaseBrowser(connection_db), now)
 
         async def _retain() -> None:
             while True:
