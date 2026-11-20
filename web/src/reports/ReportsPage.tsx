@@ -79,6 +79,8 @@ export interface ReportRun {
 export interface ReportBody {
   timezone: string;
   tanks: ReportTank[];
+  /** Live definitions, plus a superseded one that has a run in the window. */
+  schedules?: ScheduleRow[];
   runs: ReportRun[];
   manual: { runs: number; water_l: number; cycles: number; on_seconds: number };
 }
@@ -271,7 +273,7 @@ export function ReportsPage(props: {
         report={report}
         dates={dates}
         timeZone={props.timeZone}
-        schedules={props.schedules}
+        schedules={report.schedules ?? props.schedules}
         hidden={hiddenSchedules}
         onToggle={(id) => setHiddenSchedules((current) => toggleId(current, id))}
       />
@@ -627,7 +629,7 @@ function ScheduleReport(props: {
     selected.map((schedule) => {
       const own = runs.filter((run) => run.schedule_id === schedule.id);
       const avg = own.length === 0 ? 0 : own.reduce((sum, run) => sum + run.water_l, 0) / own.length;
-      return { name: schedule.name, color: scheduleColourHex(schedule.colour), avgWater: avg };
+      return { name: scheduleBarName(schedule, selected), color: scheduleColourHex(schedule.colour), avgWater: avg };
     }),
   );
   const note = manualNote(props.report.manual.runs, props.report.manual.water_l, props.report.manual.cycles);
@@ -719,6 +721,27 @@ function ScheduleReport(props: {
       {note === null ? null : <p className="note">{note}</p>}
     </>
   );
+}
+
+/**
+ * Name one bar so two versions of a schedule stay apart.
+ *
+ * @param schedule - The definition this bar draws.
+ * @param schedules - The definitions on the chart.
+ * @returns The schedule name, with the duration when another bar shares it.
+ */
+function scheduleBarName(schedule: ScheduleRow, schedules: readonly ScheduleRow[]): string {
+  const sameName = schedules.filter((item) => item.name === schedule.name);
+  if (sameName.length < 2) {
+    return schedule.name;
+  }
+  const minutes = schedule.duration_seconds / 60;
+  const labelled = `${schedule.name} (${minutes} min)`;
+  const sameLength = sameName.filter((item) => item.duration_seconds === schedule.duration_seconds);
+  if (sameLength.length < 2) {
+    return labelled;
+  }
+  return `${labelled} ${schedule.id.slice(0, 4)}`;
 }
 
 /**

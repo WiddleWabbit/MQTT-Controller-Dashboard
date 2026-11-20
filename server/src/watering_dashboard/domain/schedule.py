@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from watering_dashboard.domain.desired import ChannelId, DesiredState, ManualHold
 from watering_dashboard.domain.live import is_stale
+from watering_dashboard.domain.retention import HISTORY_YEARS, MQTT_WEEKS
 
 _ACTIVE = frozenset({"starting", "running", "stopping"})
 _PUMP_WAIT = timedelta(seconds=5)
@@ -69,6 +70,8 @@ class ScheduleRuntime:
         pump_started: True after this run commanded the pump on.
         zone_channels: Solenoid channels resolved on the latest tick.
         pump_channel: Bound pump, or None when missing or kind-conflicting.
+        running_since: When this occurrence entered ``running``. None
+            until then, and after the run has been recorded.
     """
 
     phase: str = "idle"
@@ -78,6 +81,7 @@ class ScheduleRuntime:
     pump_started: bool = False
     zone_channels: tuple[ChannelId, ...] = ()
     pump_channel: ChannelId | None = None
+    running_since: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -145,6 +149,8 @@ class Site:
         weather_rain_mm: Millimetres the current hour needs before the
             yard draws rain or storm. Zero still counts a supplied dry
             hour when the weather code says rain.
+        history_years: Whole years of readings and runs to keep, 1 through 20.
+        mqtt_retention_weeks: Whole weeks of MQTT messages to keep, 1 through 52.
     """
 
     timezone: str = "UTC"
@@ -159,6 +165,8 @@ class Site:
     weather_fetch: bool = True
     weather_interval_hours: int = 6
     weather_rain_mm: float = 0.5
+    history_years: int = 5
+    mqtt_retention_weeks: int = 2
 
 
 @dataclass(frozen=True)
@@ -290,7 +298,8 @@ def parse_site(body: Mapping[str, object], previous: Site | None = None) -> Site
             Optional ``pump_repeat_seconds``, ``pump_repeat_off``,
             ``solenoid_repeat_seconds``, ``solenoid_repeat_off``,
             ``override_seconds``, ``weather_shown``, ``weather_fetch``,
-            ``weather_interval_hours``, and ``weather_rain_mm``.
+            ``weather_interval_hours``, ``weather_rain_mm``,
+            ``history_years``, and ``mqtt_retention_weeks``.
         previous: Stored site. None uses the defaults for omitted fields.
 
     Returns:
@@ -331,6 +340,8 @@ def parse_site(body: Mapping[str, object], previous: Site | None = None) -> Site
         _flag(body, "weather_fetch", stored.weather_fetch),
         _choice(body, "weather_interval_hours", stored.weather_interval_hours, WEATHER_INTERVAL_HOURS),
         _millimetres(body, "weather_rain_mm", stored.weather_rain_mm, WEATHER_RAIN_MM_MAX),
+        _choice(body, "history_years", stored.history_years, HISTORY_YEARS),
+        _choice(body, "mqtt_retention_weeks", stored.mqtt_retention_weeks, MQTT_WEEKS),
     )
 
 
@@ -368,6 +379,8 @@ def site_document(
         "weather_fetch": site.weather_fetch,
         "weather_interval_hours": site.weather_interval_hours,
         "weather_rain_mm": site.weather_rain_mm,
+        "history_years": site.history_years,
+        "mqtt_retention_weeks": site.mqtt_retention_weeks,
         "weather_fetched_at": weather_fetched_at,
         "weather_failed_at": weather_failed_at,
         "weather_failure": weather_failure,
@@ -560,6 +573,21 @@ def schedule_covers(schedule: Schedule, at: datetime, tz: ZoneInfo) -> bool:
         True when a run that started on a selected day still contains ``at``.
     """
     return _containing_start(schedule, at, tz) is not None
+
+
+def covering_start(schedule: Schedule, at: datetime, tz: ZoneInfo) -> datetime | None:
+    """Return the start of the run that contains ``at``.
+
+    Args:
+        schedule: Stored schedule.
+        at: Timezone-aware UTC instant.
+        tz: Site timezone.
+
+    Returns:
+        The UTC start, or None when ``at`` is outside every window.
+        A disabled schedule has no containing start.
+    """
+    return _containing_start(schedule, at, tz)
 
 
 def next_edge(schedule: Schedule, at: datetime, tz: ZoneInfo) -> datetime | None:
@@ -935,6 +963,7 @@ def persisted_key(row: ScheduleRuntime) -> tuple:
         row.suppressed_occurrence_start,
         row.occurrence_start,
         row.pump_started,
+        row.running_since,
     )
 
 
@@ -1071,6 +1100,7 @@ def _begin_start(
         suppressed_occurrence_start=None,
         occurrence_start=start,
         pump_started=False,
+        running_since=None,
     )
 
 

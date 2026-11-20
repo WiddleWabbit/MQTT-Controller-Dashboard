@@ -92,7 +92,7 @@ export function HistoryChart(props: { objectId: string }) {
               stroke: "#4f7cff",
               width: 2,
               spanGaps: false,
-              paths: kind === "tank" || stepped === undefined ? undefined : stepped({ align: 1 }),
+              paths: stepped === undefined ? undefined : stepped({ align: 1 }),
             },
           ],
         },

@@ -8,7 +8,9 @@ adds a controller display name and the MQTT message log. Version 7 adds
 ``desired_sensor``, one row per input held off. Version 8 adds
 ``channel_cache.fault_reason``. Version 9 adds the command repeat and
 the override limit on ``site``. Version 10 adds the weather switches
-on ``site`` and the forecast row.
+on ``site`` and the forecast row. Version 11 adds the yard rain
+minimum. Version 12 stores every sensor, pump, and solenoid report,
+finished runs, and the history and MQTT retention settings.
 """
 
 from __future__ import annotations
@@ -20,7 +22,17 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from watering_dashboard.domain.bindings import Binding
-from watering_dashboard.domain.history import SamplePoint, should_store_sample
+from watering_dashboard.domain.device_state import (
+    pump_state,
+    pump_text,
+    sensor_state,
+    sensor_text,
+    solenoid_state,
+    solenoid_text,
+)
+from watering_dashboard.domain.history import SamplePoint
+from watering_dashboard.domain.retention import mqtt_cutoff
+from watering_dashboard.domain.runs import FinishedRun, outcome_code, outcome_name
 from watering_dashboard.domain.schedule import (
     Schedule,
     ScheduleRuntime,
@@ -28,7 +40,6 @@ from watering_dashboard.domain.schedule import (
     days_to_mask,
     mask_to_days,
 )
-from watering_dashboard.domain.mqtt_log import LOG_RETENTION
 from watering_dashboard.domain.weather import (
     StoredWeather,
     forecast_document,
@@ -46,6 +57,7 @@ from watering_dashboard.persistence.migrations import (
     migrate_to_9,
     migrate_to_10,
     migrate_to_11,
+    migrate_to_12,
 )
 
 _SCHEMA = """
@@ -269,7 +281,7 @@ class Repository:
         if version_row is None:
             raise RuntimeError("unsupported schema version: None")
         version = int(version_row["version"])
-        if version > 11:
+        if version > 12:
             raise RuntimeError(f"unsupported schema version: {version}")
         if version < 2:
             migrate_to_2(self._connection)
@@ -291,6 +303,8 @@ class Repository:
             migrate_to_10(self._connection)
         if version < 11:
             migrate_to_11(self._connection)
+        if version < 12:
+            migrate_to_12(self._connection)
 
     def seed_controllers_if_empty(self, prefixes: tuple[str, ...] | list[str], now: datetime) -> None:
         """Copy config prefixes into an empty controller table.
@@ -406,19 +420,31 @@ class Repository:
             topic: Full topic.
             payload: Payload text.
             object_id: Yard object linked to the channel then, or None.
-            received_at: When the message was handled. Lines received more
-                than fourteen days before this instant are deleted.
-                History samples are left in place.
+            received_at: When the message was handled. Lines older than the
+                site's message window before this instant are deleted.
+                Readings and runs are left in place.
         """
-        cutoff = _millis(received_at - LOG_RETENTION)
-        self._connection.execute("DELETE FROM mqtt_log WHERE received_at < ?", (cutoff,))
+        weeks = self.load_site().mqtt_retention_weeks
+        cutoff = _millis(mqtt_cutoff(received_at, weeks))
+        self._connection.execute(
+            "DELETE FROM mqtt_message WHERE received_at < ?",
+            (cutoff,),
+        )
         self._connection.execute(
             """
-            INSERT INTO mqtt_log (
+            INSERT INTO mqtt_message (
                 prefix, slot, direction, topic, payload, object_id, received_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (prefix, slot, direction, topic, payload, object_id, _millis(received_at)),
+            (
+                prefix,
+                slot,
+                _direction_code(direction),
+                topic,
+                payload,
+                object_id,
+                _millis(received_at),
+            ),
         )
         self._connection.commit()
 
@@ -461,7 +487,7 @@ class Repository:
         rows = self._connection.execute(
             f"""
             SELECT prefix, slot, direction, topic, payload, object_id, received_at
-            FROM mqtt_log
+            FROM mqtt_message
             WHERE {where}
             ORDER BY received_at DESC, id DESC
             LIMIT ?
@@ -484,7 +510,7 @@ class Repository:
         rows = self._connection.execute(
             """
             SELECT prefix, slot, direction, topic, payload, object_id, received_at
-            FROM mqtt_log
+            FROM mqtt_message
             WHERE object_id = ?
             ORDER BY received_at DESC, id DESC
             LIMIT ?
@@ -1208,7 +1234,8 @@ class Repository:
                    pump_repeat_seconds, pump_repeat_off,
                    solenoid_repeat_seconds, solenoid_repeat_off,
                    override_seconds, weather_shown, weather_fetch,
-                   weather_interval_hours, weather_rain_mm
+                   weather_interval_hours, weather_rain_mm,
+                   history_years, mqtt_retention_weeks
             FROM site WHERE id = 1
             """
         ).fetchone()
@@ -1230,6 +1257,8 @@ class Repository:
             bool(row["weather_fetch"]),
             int(row["weather_interval_hours"]),
             float(row["weather_rain_mm"]),
+            int(row["history_years"]),
+            int(row["mqtt_retention_weeks"]),
         )
 
     def save_site(self, site: Site) -> None:
@@ -1245,8 +1274,9 @@ class Repository:
                 pump_repeat_seconds, pump_repeat_off,
                 solenoid_repeat_seconds, solenoid_repeat_off,
                 override_seconds, weather_shown, weather_fetch,
-                weather_interval_hours, weather_rain_mm
-            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                weather_interval_hours, weather_rain_mm,
+                history_years, mqtt_retention_weeks
+            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET
                 timezone = excluded.timezone,
                 latitude = excluded.latitude,
@@ -1259,7 +1289,9 @@ class Repository:
                 weather_shown = excluded.weather_shown,
                 weather_fetch = excluded.weather_fetch,
                 weather_interval_hours = excluded.weather_interval_hours,
-                weather_rain_mm = excluded.weather_rain_mm
+                weather_rain_mm = excluded.weather_rain_mm,
+                history_years = excluded.history_years,
+                mqtt_retention_weeks = excluded.mqtt_retention_weeks
             """,
             (
                 site.timezone,
@@ -1274,6 +1306,8 @@ class Repository:
                 site.weather_fetch,
                 site.weather_interval_hours,
                 site.weather_rain_mm,
+                site.history_years,
+                site.mqtt_retention_weeks,
             ),
         )
         self._connection.commit()
@@ -1335,17 +1369,23 @@ class Repository:
         self._connection.commit()
 
     def list_schedules(self) -> list[Schedule]:
-        """Return every schedule, ordered by name then id.
+        """Return the schedules the editor and the tick still use.
 
         Returns:
-            Stored schedules.
+            Live definitions, plus a superseded definition whose phase
+            is not idle. Ordered by name then id.
         """
         rows = self._connection.execute(
             """
-            SELECT id, name, enabled, days_mask, start_minute, duration_seconds,
-                   zone_ids, pump_object_id, colour
+            SELECT schedule.id, schedule.name, schedule.enabled, schedule.days_mask,
+                   schedule.start_minute, schedule.duration_seconds,
+                   schedule.zone_ids, schedule.pump_object_id, schedule.colour
             FROM schedule
-            ORDER BY name, id
+            LEFT JOIN schedule_runtime
+                ON schedule_runtime.schedule_id = schedule.id
+            WHERE schedule.superseded_at IS NULL
+               OR COALESCE(schedule_runtime.phase, 'idle') != 'idle'
+            ORDER BY schedule.name, schedule.id
             """
         ).fetchall()
         return [
@@ -1363,20 +1403,23 @@ class Repository:
             for row in rows
         ]
 
-    def insert_schedule(self, schedule: Schedule) -> None:
+    def insert_schedule(self, schedule: Schedule, supersedes: str | None = None) -> None:
         """Insert one schedule.
 
         Args:
             schedule: Schedule to store. The id is new.
+            supersedes: Earlier schedule id this definition replaces.
+                None when the schedule is new.
         """
+        values = _schedule_values(schedule)
         self._connection.execute(
             """
             INSERT INTO schedule (
                 id, name, enabled, days_mask, start_minute, duration_seconds,
-                zone_ids, pump_object_id, colour
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                zone_ids, pump_object_id, colour, supersedes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            _schedule_values(schedule),
+            (*values, supersedes),
         )
         self._connection.commit()
 
@@ -1412,7 +1455,10 @@ class Repository:
         return cursor.rowcount > 0
 
     def delete_schedule(self, schedule_id: str) -> bool:
-        """Delete one schedule and its runtime.
+        """Retire one schedule and drop its runtime.
+
+        The row stays so finished runs can still name it. A second call
+        keeps the original ``superseded_at``.
 
         Args:
             schedule_id: Schedule id.
@@ -1425,11 +1471,66 @@ class Repository:
             (schedule_id,),
         )
         cursor = self._connection.execute(
-            "DELETE FROM schedule WHERE id = ?",
-            (schedule_id,),
+            """
+            UPDATE schedule
+            SET superseded_at = COALESCE(superseded_at, ?)
+            WHERE id = ?
+            """,
+            (_millis(datetime.now(timezone.utc)), schedule_id),
         )
         self._connection.commit()
         return cursor.rowcount > 0
+
+    def supersede_schedule(self, schedule_id: str, at: datetime) -> bool:
+        """Mark one schedule as replaced without removing it.
+
+        Args:
+            schedule_id: Schedule id.
+            at: When the replacement was saved.
+
+        Returns:
+            False when the id is unknown.
+        """
+        cursor = self._connection.execute(
+            """
+            UPDATE schedule
+            SET superseded_at = COALESCE(superseded_at, ?)
+            WHERE id = ?
+            """,
+            (_millis(at), schedule_id),
+        )
+        self._connection.commit()
+        return cursor.rowcount > 0
+
+    def schedule_by_id(self, schedule_id: str) -> Schedule | None:
+        """Return one schedule, including a superseded definition.
+
+        Args:
+            schedule_id: Schedule id.
+
+        Returns:
+            The stored schedule, or None when the id is unknown.
+        """
+        row = self._connection.execute(
+            """
+            SELECT id, name, enabled, days_mask, start_minute, duration_seconds,
+                   zone_ids, pump_object_id, colour
+            FROM schedule WHERE id = ?
+            """,
+            (schedule_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return _schedule_from_row(row)
+
+    def schedule_ids(self) -> set[str]:
+        """Return every schedule id, including a superseded definition.
+
+        Returns:
+            The stored ids.
+        """
+        rows = self._connection.execute("SELECT id FROM schedule").fetchall()
+        return {str(row["id"]) for row in rows}
 
     def schedule_refs(self) -> dict[str, list[str]]:
         """Map a yard object id to the schedules that name it.
@@ -1453,7 +1554,7 @@ class Repository:
         rows = self._connection.execute(
             """
             SELECT schedule_id, phase, phase_deadline, suppressed_occurrence_start,
-                   occurrence_start, pump_started
+                   occurrence_start, pump_started, running_since
             FROM schedule_runtime
             """
         ).fetchall()
@@ -1464,6 +1565,7 @@ class Repository:
                 suppressed_occurrence_start=_optional_instant(row["suppressed_occurrence_start"]),
                 occurrence_start=_optional_instant(row["occurrence_start"]),
                 pump_started=bool(row["pump_started"]),
+                running_since=_optional_instant(row["running_since"]),
             )
             for row in rows
         }
@@ -1479,14 +1581,15 @@ class Repository:
             """
             INSERT INTO schedule_runtime (
                 schedule_id, phase, phase_deadline, suppressed_occurrence_start,
-                occurrence_start, pump_started
-            ) VALUES (?, ?, ?, ?, ?, ?)
+                occurrence_start, pump_started, running_since
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (schedule_id) DO UPDATE SET
                 phase = excluded.phase,
                 phase_deadline = excluded.phase_deadline,
                 suppressed_occurrence_start = excluded.suppressed_occurrence_start,
                 occurrence_start = excluded.occurrence_start,
-                pump_started = excluded.pump_started
+                pump_started = excluded.pump_started,
+                running_since = excluded.running_since
             """,
             (
                 schedule_id,
@@ -1495,6 +1598,7 @@ class Repository:
                 _optional_millis(runtime.suppressed_occurrence_start),
                 _optional_millis(runtime.occurrence_start),
                 int(runtime.pump_started),
+                _optional_millis(runtime.running_since),
             ),
         )
         self._connection.commit()
@@ -1507,38 +1611,66 @@ class Repository:
         channel: int | None,
         payload: str,
         received_at: datetime,
+        object_id: str | None = None,
     ) -> bool:
-        """Store one report when the sampling rule says to.
+        """Store one accepted sensor, solenoid, or pump report.
+
+        Every accepted report is stored, including a repeat of the same
+        text. A slot line has no history table. Text that is not a
+        report for that kind is not stored.
 
         Args:
             prefix: Controller topic prefix.
             slot: Motherboard slot.
             kind: ``slot``, ``sensor``, ``solenoid``, or ``pump``.
-            channel: Channel index. None for a slot line or a pump.
+            channel: Channel index. None for a pump. A sensor or solenoid
+                without a channel is not stored.
             payload: Canonical MQTT text.
             received_at: When this process handled the message.
+            object_id: Yard object linked to the channel then, or None.
 
         Returns:
             True when a row was inserted.
         """
-        series_id = self._series_id(prefix, slot, kind, channel)
-        row = self._connection.execute(
-            """
-            SELECT payload, received_at FROM sample
-            WHERE series_id = ?
-            ORDER BY received_at DESC, id DESC
-            LIMIT 1
-            """,
-            (series_id,),
-        ).fetchone()
-        previous_payload = None if row is None else str(row["payload"])
-        previous_at = None if row is None else _from_millis(int(row["received_at"]))
-        if not should_store_sample(previous_payload, previous_at, payload, received_at):
+        if kind == "sensor":
+            parsed = sensor_state(payload)
+            if parsed is None or channel is None:
+                return False
+            state_id, value = parsed
+            device = self._ensure_device("sensor", prefix, slot, channel)
+            self._connection.execute(
+                """
+                INSERT INTO reading (sensor_id, received_at, state_id, value, object_id)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (device, _millis(received_at), state_id, value, object_id),
+            )
+        elif kind == "solenoid":
+            state_id = solenoid_state(payload)
+            if state_id is None or channel is None:
+                return False
+            device = self._ensure_device("solenoid", prefix, slot, channel)
+            self._connection.execute(
+                """
+                INSERT INTO solenoid_report (solenoid_id, received_at, state_id, object_id)
+                VALUES (?, ?, ?, ?)
+                """,
+                (device, _millis(received_at), state_id, object_id),
+            )
+        elif kind == "pump":
+            state_id = pump_state(payload)
+            if state_id is None:
+                return False
+            device = self._ensure_device("pump", prefix, slot, None)
+            self._connection.execute(
+                """
+                INSERT INTO pump_report (pump_id, received_at, state_id, object_id)
+                VALUES (?, ?, ?, ?)
+                """,
+                (device, _millis(received_at), state_id, object_id),
+            )
+        else:
             return False
-        self._connection.execute(
-            "INSERT INTO sample (series_id, payload, received_at) VALUES (?, ?, ?)",
-            (series_id, payload, _millis(received_at)),
-        )
         self._connection.commit()
         return True
 
@@ -1551,34 +1683,30 @@ class Repository:
         range_start: datetime,
         range_end: datetime,
     ) -> list[SamplePoint]:
-        """Return stored samples in ``[range_start, range_end)``.
+        """Return stored reports for one device in ``[range_start, range_end)``.
 
         Args:
             prefix: Controller topic prefix.
             slot: Motherboard slot.
-            kind: Series kind.
+            kind: ``sensor``, ``solenoid``, or ``pump``.
             channel: Channel index. None for a pump.
             range_start: Inclusive start.
             range_end: Exclusive end.
 
         Returns:
-            Points in time order. An unknown series is an empty list.
+            Points in time order, with the canonical payload text rebuilt.
+            An unknown device is an empty list.
         """
-        series_id = self._find_series_id(prefix, slot, kind, channel)
-        if series_id is None:
+        if kind not in ("sensor", "solenoid", "pump"):
+            return []
+        device = self.device_id(kind, prefix, slot, channel)
+        if device is None:
             return []
         rows = self._connection.execute(
-            """
-            SELECT payload, received_at FROM sample
-            WHERE series_id = ? AND received_at >= ? AND received_at < ?
-            ORDER BY received_at, id
-            """,
-            (series_id, _millis(range_start), _millis(range_end)),
+            _history_sql(kind, "{device} = ? AND received_at >= ? AND received_at < ?"),
+            (device, _millis(range_start), _millis(range_end)),
         ).fetchall()
-        return [
-            SamplePoint(_from_millis(int(row["received_at"])), str(row["payload"]))
-            for row in rows
-        ]
+        return _points(kind, rows)
 
     def sample_before(
         self,
@@ -1588,36 +1716,121 @@ class Repository:
         channel: int | None,
         range_start: datetime,
     ) -> SamplePoint | None:
-        """Return the last sample strictly before a range.
+        """Return the last report for one device strictly before a range.
 
         Args:
             prefix: Controller topic prefix.
             slot: Motherboard slot.
-            kind: Series kind.
+            kind: ``sensor``, ``solenoid``, or ``pump``.
             channel: Channel index. None for a pump.
             range_start: Exclusive upper bound.
 
         Returns:
             The previous point, or None.
         """
-        series_id = self._find_series_id(prefix, slot, kind, channel)
-        if series_id is None:
+        if kind not in ("sensor", "solenoid", "pump"):
+            return None
+        device = self.device_id(kind, prefix, slot, channel)
+        if device is None:
             return None
         row = self._connection.execute(
-            """
-            SELECT payload, received_at FROM sample
-            WHERE series_id = ? AND received_at < ?
-            ORDER BY received_at DESC, id DESC
-            LIMIT 1
-            """,
-            (series_id, _millis(range_start)),
+            _history_sql(
+                kind,
+                "{device} = ? AND received_at < ?",
+                order="ORDER BY received_at DESC, id DESC LIMIT 1",
+            ),
+            (device, _millis(range_start)),
         ).fetchone()
         if row is None:
             return None
-        return SamplePoint(_from_millis(int(row["received_at"])), str(row["payload"]))
+        return _points(kind, [row])[0]
+
+    def samples_for_object(
+        self,
+        object_id: str,
+        kind: str,
+        prefix: str | None,
+        slot: int | None,
+        channel: int | None,
+        range_start: datetime,
+        range_end: datetime,
+    ) -> list[SamplePoint]:
+        """Return reports for one yard object in ``[range_start, range_end)``.
+
+        A row stored with this object id is included. A row stored with
+        no object id is included when it is on the hardware linked now,
+        so samples copied from the older table still chart.
+
+        Args:
+            object_id: Yard object id.
+            kind: ``sensor``, ``solenoid``, or ``pump``.
+            prefix: Current controller prefix, or None when unbound.
+            slot: Current slot, or None when unbound.
+            channel: Current channel. None for a pump or an unbound object.
+            range_start: Inclusive start.
+            range_end: Exclusive end.
+
+        Returns:
+            Points in time order.
+        """
+        if kind not in ("sensor", "solenoid", "pump"):
+            return []
+        device = None
+        if prefix is not None and slot is not None:
+            device = self.device_id(kind, prefix, slot, channel)
+        rows = self._connection.execute(
+            _history_sql(
+                kind,
+                "received_at >= ? AND received_at < ? AND (object_id = ? OR (? IS NOT NULL AND object_id IS NULL AND {device} = ?))",
+            ),
+            (_millis(range_start), _millis(range_end), object_id, device, device),
+        ).fetchall()
+        return _points(kind, rows)
+
+    def sample_before_object(
+        self,
+        object_id: str,
+        kind: str,
+        prefix: str | None,
+        slot: int | None,
+        channel: int | None,
+        range_start: datetime,
+    ) -> SamplePoint | None:
+        """Return the last object report strictly before a range.
+
+        Args:
+            object_id: Yard object id.
+            kind: ``sensor``, ``solenoid``, or ``pump``.
+            prefix: Current controller prefix, or None when unbound.
+            slot: Current slot, or None when unbound.
+            channel: Current channel. None for a pump or an unbound object.
+            range_start: Exclusive upper bound.
+
+        Returns:
+            The previous point, or None.
+        """
+        if kind not in ("sensor", "solenoid", "pump"):
+            return None
+        device = None
+        if prefix is not None and slot is not None:
+            device = self.device_id(kind, prefix, slot, channel)
+        row = self._connection.execute(
+            _history_sql(
+                kind,
+                "received_at < ? AND (object_id = ? OR (? IS NOT NULL AND object_id IS NULL AND {device} = ?))",
+                order="ORDER BY received_at DESC, id DESC LIMIT 1",
+            ),
+            (_millis(range_start), object_id, device, device),
+        ).fetchone()
+        if row is None:
+            return None
+        return _points(kind, [row])[0]
 
     def delete_samples_before(self, cutoff: datetime, limit: int = 5000) -> int:
-        """Delete one batch of samples older than ``cutoff``.
+        """Delete one batch of readings and reports older than ``cutoff``.
+
+        Readings are deleted first, then pump reports, then solenoid
+        reports. The limit is shared across the three tables.
 
         Args:
             cutoff: Exclusive upper bound. Rows at this instant stay.
@@ -1627,70 +1840,277 @@ class Repository:
             How many rows were deleted. Fewer than ``limit`` means the
             caller can stop.
         """
-        cursor = self._connection.execute(
-            """
-            DELETE FROM sample WHERE id IN (
-                SELECT id FROM sample
-                WHERE received_at < ?
-                ORDER BY received_at, id
-                LIMIT ?
+        remaining = limit
+        deleted = 0
+        for table in ("reading", "pump_report", "solenoid_report"):
+            if remaining <= 0:
+                break
+            cursor = self._connection.execute(
+                f"""
+                DELETE FROM {table} WHERE id IN (
+                    SELECT id FROM {table}
+                    WHERE received_at < ?
+                    ORDER BY received_at, id
+                    LIMIT ?
+                )
+                """,
+                (_millis(cutoff), remaining),
             )
-            """,
-            (_millis(cutoff), limit),
+            count = int(cursor.rowcount)
+            deleted += count
+            remaining -= count
+        self._connection.commit()
+        return deleted
+
+    def delete_runs_before(self, cutoff: datetime) -> int:
+        """Delete runs whose occurrence started before ``cutoff``.
+
+        Args:
+            cutoff: Exclusive upper bound. A run that starts at this
+                instant stays. Zone rows follow the run.
+
+        Returns:
+            How many run rows were deleted.
+        """
+        cursor = self._connection.execute(
+            "DELETE FROM run WHERE occurrence_start < ?",
+            (_millis(cutoff),),
         )
         self._connection.commit()
         return int(cursor.rowcount)
 
-    def _series_id(self, prefix: str, slot: int, kind: str, channel: int | None) -> int:
-        """Return the series id, creating it when this is the first report.
+    def delete_superseded_without_runs(self) -> int:
+        """Delete a superseded schedule that no retained run still names.
 
-        Args:
-            prefix: Controller topic prefix.
-            slot: Motherboard slot.
-            kind: Series kind.
-            channel: Channel index. None for a slot line or a pump.
+        A definition whose phase is not idle stays, so a run that is
+        still finishing can be recorded on it.
 
         Returns:
-            The series primary key.
+            How many schedule rows were deleted.
         """
-        found = self._find_series_id(prefix, slot, kind, channel)
-        if found is not None:
-            return found
         cursor = self._connection.execute(
-            "INSERT INTO series (prefix, slot, kind, channel) VALUES (?, ?, ?, ?)",
-            (prefix, slot, kind, channel),
+            """
+            DELETE FROM schedule
+            WHERE superseded_at IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM run WHERE run.schedule_id = schedule.id
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM schedule_runtime
+                  WHERE schedule_runtime.schedule_id = schedule.id
+                    AND schedule_runtime.phase != 'idle'
+              )
+            """
         )
-        return int(cursor.lastrowid)
+        self._connection.commit()
+        return int(cursor.rowcount)
 
-    def _find_series_id(
-        self,
-        prefix: str,
-        slot: int,
-        kind: str,
-        channel: int | None,
-    ) -> int | None:
-        """Find a series without creating one.
+    def insert_run(self, run: FinishedRun) -> int:
+        """Store one finished occurrence and the zones it named.
+
+        A second call for the same schedule and occurrence start returns
+        the row already stored.
 
         Args:
-            prefix: Controller topic prefix.
-            slot: Motherboard slot.
-            kind: Series kind.
-            channel: Channel index. None matches a null channel.
+            run: The occurrence, including its measured water.
 
         Returns:
-            The series id, or None.
+            The run id.
+
+        Raises:
+            ValueError: ``outcome`` is neither ``ran`` nor ``skipped``.
         """
-        row = self._connection.execute(
-            """
-            SELECT id FROM series
-            WHERE prefix = ? AND slot = ? AND kind = ?
-              AND IFNULL(channel, -1) = IFNULL(?, -1)
-            """,
-            (prefix, slot, kind, channel),
+        start = _millis(run.occurrence_start)
+        existing = self._connection.execute(
+            "SELECT id FROM run WHERE schedule_id = ? AND occurrence_start = ?",
+            (run.schedule_id, start),
         ).fetchone()
+        if existing is not None:
+            return int(existing["id"])
+        cursor = self._connection.execute(
+            """
+            INSERT INTO run (
+                schedule_id, occurrence_start, started_at, ended_at,
+                duration_seconds, pump_object_id, pump_id, pump_started,
+                outcome, water_l, cycles, on_seconds
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                run.schedule_id,
+                start,
+                _optional_millis(run.started_at),
+                _millis(run.ended_at),
+                run.duration_seconds,
+                run.pump_object_id,
+                run.pump_device_id,
+                int(run.pump_started),
+                outcome_code(run.outcome),
+                run.water_l,
+                run.cycles,
+                run.on_seconds,
+            ),
+        )
+        run_id = int(cursor.lastrowid)
+        for object_id, solenoid_id in run.zones:
+            self._connection.execute(
+                """
+                INSERT INTO run_solenoid (run_id, object_id, solenoid_id)
+                VALUES (?, ?, ?)
+                """,
+                (run_id, object_id, solenoid_id),
+            )
+        self._connection.commit()
+        return run_id
+
+    def runs_starting_between(self, range_start: datetime, range_end: datetime) -> list[FinishedRun]:
+        """Return runs whose occurrence start is inside the window.
+
+        Args:
+            range_start: Inclusive start.
+            range_end: Exclusive end.
+
+        Returns:
+            Runs oldest first, with the zones each one named.
+        """
+        rows = self._connection.execute(
+            """
+            SELECT id, schedule_id, occurrence_start, started_at, ended_at,
+                   duration_seconds, pump_object_id, pump_id, pump_started,
+                   outcome, water_l, cycles, on_seconds
+            FROM run
+            WHERE occurrence_start >= ? AND occurrence_start < ?
+            ORDER BY occurrence_start, id
+            """,
+            (_millis(range_start), _millis(range_end)),
+        ).fetchall()
+        return self._finished_runs(rows)
+
+    def runs_overlapping(self, range_start: datetime, range_end: datetime) -> list[FinishedRun]:
+        """Return runs whose planned window overlaps ``[range_start, range_end)``.
+
+        Args:
+            range_start: Inclusive start.
+            range_end: Exclusive end.
+
+        Returns:
+            Runs oldest first. The planned window is the occurrence start
+            plus the duration stored on the run.
+        """
+        start = _millis(range_start)
+        end = _millis(range_end)
+        rows = self._connection.execute(
+            """
+            SELECT id, schedule_id, occurrence_start, started_at, ended_at,
+                   duration_seconds, pump_object_id, pump_id, pump_started,
+                   outcome, water_l, cycles, on_seconds
+            FROM run
+            WHERE occurrence_start < ?
+              AND occurrence_start + duration_seconds * 1000 > ?
+            ORDER BY occurrence_start, id
+            """,
+            (end, start),
+        ).fetchall()
+        return self._finished_runs(rows)
+
+    def device_id(self, kind: str, prefix: str, slot: int, channel: int | None) -> int | None:
+        """Return the hardware row for one channel, without creating it.
+
+        Args:
+            kind: ``sensor``, ``solenoid``, or ``pump``.
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            channel: Channel index. Ignored for a pump.
+
+        Returns:
+            The device id, or None when that hardware has never reported.
+        """
+        if kind == "pump":
+            row = self._connection.execute(
+                "SELECT id FROM pump WHERE prefix = ? AND slot = ?",
+                (prefix, slot),
+            ).fetchone()
+        elif kind in ("sensor", "solenoid"):
+            row = self._connection.execute(
+                f"SELECT id FROM {kind} WHERE prefix = ? AND slot = ? AND channel = ?",
+                (prefix, slot, channel),
+            ).fetchone()
+        else:
+            return None
         if row is None:
             return None
         return int(row["id"])
+
+    def _ensure_device(self, kind: str, prefix: str, slot: int, channel: int | None) -> int:
+        """Return the hardware row, inserting it on the first report.
+
+        Args:
+            kind: ``sensor``, ``solenoid``, or ``pump``.
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            channel: Channel index. None for a pump.
+
+        Returns:
+            The device id.
+        """
+        found = self.device_id(kind, prefix, slot, channel)
+        if found is not None:
+            return found
+        if kind == "pump":
+            cursor = self._connection.execute(
+                "INSERT INTO pump (prefix, slot) VALUES (?, ?)",
+                (prefix, slot),
+            )
+        else:
+            cursor = self._connection.execute(
+                f"INSERT INTO {kind} (prefix, slot, channel) VALUES (?, ?, ?)",
+                (prefix, slot, channel),
+            )
+        return int(cursor.lastrowid)
+
+    def _finished_runs(self, rows: list[sqlite3.Row]) -> list[FinishedRun]:
+        """Attach zone rows to a run selection.
+
+        Args:
+            rows: Selected ``run`` rows.
+
+        Returns:
+            The ledger rows in the same order.
+        """
+        zones: dict[int, list[tuple[str, int | None]]] = {}
+        ids = [int(row["id"]) for row in rows]
+        if ids:
+            marks = ",".join("?" for _ in ids)
+            linked = self._connection.execute(
+                f"""
+                SELECT run_id, object_id, solenoid_id FROM run_solenoid
+                WHERE run_id IN ({marks})
+                ORDER BY object_id
+                """,
+                ids,
+            ).fetchall()
+            for link in linked:
+                solenoid = link["solenoid_id"]
+                zones.setdefault(int(link["run_id"]), []).append(
+                    (str(link["object_id"]), None if solenoid is None else int(solenoid))
+                )
+        return [
+            FinishedRun(
+                schedule_id=str(row["schedule_id"]),
+                occurrence_start=_from_millis(int(row["occurrence_start"])),
+                started_at=_optional_instant(row["started_at"]),
+                ended_at=_from_millis(int(row["ended_at"])),
+                duration_seconds=int(row["duration_seconds"]),
+                pump_object_id=str(row["pump_object_id"]),
+                pump_device_id=None if row["pump_id"] is None else int(row["pump_id"]),
+                pump_started=bool(row["pump_started"]),
+                outcome=outcome_name(int(row["outcome"])),
+                water_l=float(row["water_l"]),
+                cycles=int(row["cycles"]),
+                on_seconds=int(row["on_seconds"]),
+                zones=tuple(zones.get(int(row["id"]), ())),
+            )
+            for row in rows
+        ]
 
     def _write_desired(
         self,
@@ -1803,21 +2223,93 @@ def _log_row(row: sqlite3.Row) -> MqttLogRow:
     """Build one log row from a selected line.
 
     Args:
-        row: A ``mqtt_log`` row.
+        row: A ``mqtt_message`` row. Direction is stored as 0 or 1.
 
     Returns:
-        The stored line.
+        The stored line. Direction is ``in`` or ``out``.
     """
     object_id = row["object_id"]
     return MqttLogRow(
         prefix=str(row["prefix"]),
         slot=int(row["slot"]),
-        direction=str(row["direction"]),
+        direction=_direction_name(row["direction"]),
         topic=str(row["topic"]),
         payload=str(row["payload"]),
         object_id=None if object_id is None else str(object_id),
         received_at=_from_millis(int(row["received_at"])),
     )
+
+
+_DEVICE_COLUMN = {
+    "sensor": ("reading", "sensor_id", True),
+    "solenoid": ("solenoid_report", "solenoid_id", False),
+    "pump": ("pump_report", "pump_id", False),
+}
+
+
+def _history_sql(kind: str, where: str, order: str = "ORDER BY received_at, id") -> str:
+    """Build a reading query for one device kind.
+
+    Args:
+        kind: ``sensor``, ``solenoid``, or ``pump``.
+        where: Filter. ``{device}`` is the device column.
+        order: Trailing order clause.
+
+    Returns:
+        The SQL text. A sensor selection includes the raw count.
+    """
+    table, column, has_value = _DEVICE_COLUMN[kind]
+    value = ", value" if has_value else ""
+    clause = where.format(device=column)
+    return f"SELECT state_id, received_at{value} FROM {table} WHERE {clause} {order}"
+
+
+def _points(kind: str, rows: Sequence[sqlite3.Row]) -> list[SamplePoint]:
+    """Rebuild canonical payload text from stored state ids.
+
+    Args:
+        kind: ``sensor``, ``solenoid``, or ``pump``.
+        rows: Selected history rows.
+
+    Returns:
+        Points in the row order.
+    """
+    points: list[SamplePoint] = []
+    for row in rows:
+        state_id = int(row["state_id"])
+        if kind == "sensor":
+            raw = row["value"]
+            text = sensor_text(state_id, None if raw is None else int(raw))
+        elif kind == "solenoid":
+            text = solenoid_text(state_id)
+        else:
+            text = pump_text(state_id)
+        points.append(SamplePoint(_from_millis(int(row["received_at"])), text))
+    return points
+
+
+def _direction_code(direction: str) -> int:
+    """Store ``in`` as 0 and ``out`` as 1.
+
+    Args:
+        direction: Wire direction.
+
+    Returns:
+        The integer stored on ``mqtt_message``.
+    """
+    return 0 if direction == "in" else 1
+
+
+def _direction_name(value: object) -> str:
+    """Return the wire direction for a stored integer.
+
+    Args:
+        value: ``0`` or ``1``.
+
+    Returns:
+        ``in`` or ``out``.
+    """
+    return "in" if int(value) == 0 else "out"  # type: ignore[arg-type]
 
 
 def _millis(instant: datetime) -> int:

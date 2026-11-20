@@ -567,6 +567,8 @@ def _site(**overrides: object) -> dict[str, object]:
         "weather_fetch": True,
         "weather_interval_hours": 6,
         "weather_rain_mm": 0.5,
+        "history_years": 5,
+        "mqtt_retention_weeks": 2,
         "weather_fetched_at": None,
         "weather_failed_at": None,
         "weather_failure": None,
@@ -1623,6 +1625,115 @@ def test_layout_north_survives_reopen(tmp_path: Path) -> None:
         assert client.get("/api/layout").json()["north"] == 90
 
 
+def test_schedule_edit_forks_water_changes_and_delete_keeps_the_row(tmp_path: Path) -> None:
+    """A name edit keeps the id. A duration edit starts a new one.
+
+    Removing the schedule from the page supersedes the row. The row stays
+    so a finished run can still name it.
+    """
+    database = str(tmp_path / "dashboard.sqlite")
+    clock = _Clock()
+    clock.instant = datetime(2026, 11, 20, 15, 0, tzinfo=timezone.utc)
+    app = create_app(
+        _config(database),
+        clock_now=clock.now,
+        start_mqtt=False,
+        hasher=_FastHasher(),
+        login_delay=_no_delay,
+    )
+    with TestClient(app) as client:
+        _setup(client)
+        created = client.post("/api/schedules", json=_monday_schedule())
+        assert created.status_code == 204, created.text
+        original = client.get("/api/schedules").json()["schedules"][0]["id"]
+        renamed = client.put(
+            f"/api/schedules/{original}",
+            json=_monday_schedule(name="Later", days=[0, 2], start_minute=400, colour="green"),
+        )
+        assert renamed.status_code == 204, renamed.text
+        after_name = client.get("/api/schedules").json()["schedules"]
+        assert [row["id"] for row in after_name] == [original]
+        assert after_name[0]["name"] == "Later"
+        assert after_name[0]["colour"] == "green"
+        longer = client.put(
+            f"/api/schedules/{original}",
+            json=_monday_schedule(
+                name="Later", days=[0, 2], start_minute=400, colour="green", duration_seconds=1800
+            ),
+        )
+        assert longer.status_code == 204, longer.text
+        after_duration = client.get("/api/schedules").json()["schedules"]
+        assert len(after_duration) == 1
+        assert after_duration[0]["id"] != original
+        assert after_duration[0]["duration_seconds"] == 1800
+        duration_id = after_duration[0]["id"]
+        assert client.delete(f"/api/schedules/{duration_id}").status_code == 204
+        assert client.get("/api/schedules").json()["schedules"] == []
+    from watering_dashboard.persistence.database import connect
+
+    connection = connect(database)
+    rows = {
+        str(row["id"]): row
+        for row in connection.execute(
+            "SELECT id, duration_seconds, superseded_at, supersedes FROM schedule"
+        )
+    }
+    connection.close()
+    assert set(rows) == {original, duration_id}
+    assert rows[original]["superseded_at"] is not None
+    assert rows[original]["supersedes"] is None
+    assert int(rows[original]["duration_seconds"]) == 900
+    assert rows[duration_id]["supersedes"] == original
+    assert int(rows[duration_id]["duration_seconds"]) == 1800
+    assert rows[duration_id]["superseded_at"] is not None
+
+
+def test_fork_inside_the_window_does_not_start_the_new_schedule(tmp_path: Path) -> None:
+    """An edit during a run finishes on the old id and leaves the new one idle."""
+    clock = _Clock()
+    clock.instant = datetime(2026, 11, 2, 0, 10, tzinfo=timezone.utc)
+    app = create_app(
+        _config(str(tmp_path / "dashboard.sqlite")),
+        clock_now=clock.now,
+        start_mqtt=False,
+        hasher=_FastHasher(),
+        login_delay=_no_delay,
+    )
+    with TestClient(app) as client:
+        _setup(client)
+        _feed(app, client, "watering/slot/1", "Online Solenoid addr=0x10", clock.instant)
+        _feed(app, client, "watering/slot/1/solenoid/1", "off", clock.instant)
+        stored = client.put(
+            "/api/bindings",
+            json={"revision": 1, "items": [_zone_binding()]},
+        )
+        assert stored.status_code == 204, stored.text
+        created = client.post(
+            "/api/schedules",
+            json=_monday_schedule(start_minute=0, duration_seconds=3600),
+        )
+        assert created.status_code == 204, created.text
+        started = client.get("/api/schedules").json()["schedules"]
+        assert len(started) == 1
+        assert started[0]["phase"] == "starting"
+        original = started[0]["id"]
+        app.state.publisher.outbounds.clear()
+        edited = client.put(
+            f"/api/schedules/{original}",
+            json=_monday_schedule(start_minute=0, duration_seconds=1800),
+        )
+        assert edited.status_code == 204, edited.text
+        listed = {row["id"]: row for row in client.get("/api/schedules").json()["schedules"]}
+        assert original in listed
+        assert listed[original]["phase"] == "starting"
+        assert listed[original]["duration_seconds"] == 3600
+        fresh = [row for row_id, row in listed.items() if row_id != original]
+        assert len(fresh) == 1
+        assert fresh[0]["phase"] == "idle"
+        assert fresh[0]["duration_seconds"] == 1800
+        assert app.state.publisher.outbounds == []
+
+
 def _later_schedule() -> dict:
     """Return a schedule whose weekday is not today.
 
@@ -1640,6 +1751,29 @@ def _later_schedule() -> dict:
         "pump_id": "pump-house",
         "colour": "royal",
     }
+
+
+def _monday_schedule(**overrides: object) -> dict:
+    """Return a Monday schedule on the seeded garden zone.
+
+    Args:
+        overrides: Wire fields to replace.
+
+    Returns:
+        A body the schedule route accepts.
+    """
+    body: dict[str, object] = {
+        "name": "Morning",
+        "enabled": True,
+        "days": [0],
+        "start_minute": 360,
+        "duration_seconds": 900,
+        "zone_ids": ["zone-garden"],
+        "pump_id": "pump-house",
+        "colour": "royal",
+    }
+    body.update(overrides)
+    return body
 
 
 def _zone_binding() -> dict:

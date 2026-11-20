@@ -50,6 +50,10 @@ export interface SiteSettings {
   weather_interval_hours: number;
   /** Millimetres the current hour needs before the yard draws rain or storm. */
   weather_rain_mm: number;
+  /** Whole years of readings and runs to keep, from 1 to 20. */
+  history_years: number;
+  /** Whole weeks of MQTT messages to keep, from 1 to 52. */
+  mqtt_retention_weeks: number;
   /** When the forecast was last accepted. Null until the first reading. */
   weather_fetched_at?: string | null;
   /** When the last forecast attempt failed. Null after a reading is accepted. */
@@ -72,6 +76,8 @@ export const DEFAULT_SITE: SiteSettings = {
   weather_fetch: true,
   weather_interval_hours: 6,
   weather_rain_mm: 0.5,
+  history_years: 5,
+  mqtt_retention_weeks: 2,
   weather_fetched_at: null,
   weather_failed_at: null,
   weather_failure: null,

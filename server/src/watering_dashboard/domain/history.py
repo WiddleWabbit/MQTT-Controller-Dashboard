@@ -1,7 +1,9 @@
-"""Which reports become rows, and how a long read is shortened.
+"""How a long history read is shortened.
 
-The chart plots the arrays this module already reduced. A range of 24
-hours or less is returned as stored.
+The repository stores every accepted sensor, solenoid, and pump report.
+This module does not decide which arrivals become rows. The chart plots
+the arrays this module already reduced. A range of 24 hours or less is
+returned as stored.
 """
 
 from __future__ import annotations
@@ -10,8 +12,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-RETENTION = timedelta(days=730, hours=12)
-UNCHANGED_INTERVAL = timedelta(minutes=5)
 RAW_RANGE = timedelta(hours=24)
 DELETE_BATCH = 5000
 
@@ -27,32 +27,6 @@ class SamplePoint:
 
     received_at: datetime
     payload: str
-
-
-def should_store_sample(
-    previous_payload: str | None,
-    previous_at: datetime | None,
-    payload: str,
-    received_at: datetime,
-) -> bool:
-    """Decide whether an inbound payload becomes a history row.
-
-    Args:
-        previous_payload: Last stored text for this series, if any.
-        previous_at: When that row was stored.
-        payload: New MQTT text.
-        received_at: When this process handled the message.
-
-    Returns:
-        True when the text changed, or when the same text has not been
-        stored for 5 minutes. False when no time has been reached and
-        the text is unchanged. Does not invent rows for silent gaps.
-    """
-    if previous_payload is None or previous_at is None:
-        return True
-    if payload != previous_payload:
-        return True
-    return received_at - previous_at >= UNCHANGED_INTERVAL
 
 
 def bucket_samples(

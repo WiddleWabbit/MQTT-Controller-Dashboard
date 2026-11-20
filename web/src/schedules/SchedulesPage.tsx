@@ -158,6 +158,15 @@ export function SchedulesPage(props: {
     if (creating) {
       return;
     }
+    const added = adoptedScheduleId(previousIds, nextIds);
+    if (added !== null && selectedId !== null && previousIds.includes(selectedId)) {
+      const replacement = props.schedules.find((item) => item.id === added);
+      if (replacement !== undefined) {
+        setSelectedId(replacement.id);
+        applyRow(replacement);
+        return;
+      }
+    }
     const kept = keptScheduleId(selectedId, nextIds);
     if (kept === selectedId) {
       return;

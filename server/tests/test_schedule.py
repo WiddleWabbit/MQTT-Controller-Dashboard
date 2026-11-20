@@ -24,6 +24,7 @@ from watering_dashboard.domain.schedule import (
     schedule_document,
     schedule_tick,
 )
+from watering_dashboard.domain.schedule_edit import forks_schedule
 from watering_dashboard.persistence.database import connect
 from watering_dashboard.persistence.repository import Repository
 
@@ -604,8 +605,26 @@ def test_schedule_colour_is_a_palette_token() -> None:
         parse_schedule(missing, schedule_id="morning")
 
 
+def test_forks_when_water_per_run_changes() -> None:
+    """Duration, zones, and pump start a new id. Name and timing keep it."""
+    base = _schedule()
+    assert forks_schedule(base, _schedule(name="Later")) is False
+    assert forks_schedule(base, _schedule(colour="green")) is False
+    assert forks_schedule(base, _schedule(days=frozenset({0, 2}))) is False
+    assert forks_schedule(base, _schedule(start_minute=400)) is False
+    assert forks_schedule(base, _schedule(enabled=False)) is False
+    assert forks_schedule(base, _schedule(duration_seconds=1200)) is True
+    assert forks_schedule(base, _schedule(pump_id="p2")) is True
+    assert forks_schedule(base, _schedule(zone_ids=("z2",))) is True
+    assert forks_schedule(base, _schedule(zone_ids=("z1", "z2"))) is True
+    assert forks_schedule(base, _schedule(zone_ids=("z1",))) is False
+
+
 def test_version_4_schedules_gain_cycled_colours(tmp_path) -> None:
-    """A version 4 file gains a colour, and existing rows cycle through the palette."""
+    """A version 4 file gains a colour, and existing rows cycle through the palette.
+
+    Version 3 already created schedule runtime. The list joins that table.
+    """
     connection = connect(str(tmp_path / "v4.sqlite"))
     connection.execute("CREATE TABLE schema_version (version INTEGER NOT NULL)")
     connection.execute("INSERT INTO schema_version (version) VALUES (4)")
@@ -631,6 +650,18 @@ def test_version_4_schedules_gain_cycled_colours(tmp_path) -> None:
         )
         """
     )
+    connection.execute(
+        """
+        CREATE TABLE schedule_runtime (
+            schedule_id TEXT PRIMARY KEY,
+            phase TEXT NOT NULL,
+            phase_deadline INTEGER,
+            suppressed_occurrence_start INTEGER,
+            occurrence_start INTEGER,
+            pump_started INTEGER NOT NULL
+        )
+        """
+    )
     connection.executemany(
         """
         INSERT INTO schedule (
@@ -643,7 +674,7 @@ def test_version_4_schedules_gain_cycled_colours(tmp_path) -> None:
     Repository(connection).migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 10
+    assert int(version["version"]) == 12
     stored = {item.id: item.colour for item in Repository(connection).list_schedules()}
     assert stored == {
         "one": "royal",
@@ -662,7 +693,7 @@ def test_schedule_colour_round_trip(tmp_path) -> None:
     repository.migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 10
+    assert int(version["version"]) == 12
     repository.insert_schedule(_schedule(colour="teal"))
     assert repository.list_schedules()[0].colour == "teal"
     assert repository.update_schedule(_schedule(colour="green"))

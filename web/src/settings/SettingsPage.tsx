@@ -2,12 +2,16 @@ import { useEffect, useState } from "react";
 import type { SiteSettings } from "../schedules/form";
 import type { YardStyle } from "../yard/appearance";
 import {
+  HISTORY_YEARS,
+  MQTT_WEEKS,
   OVERRIDE_SECONDS,
   PUMP_REPEAT_SECONDS,
   SOLENOID_REPEAT_SECONDS,
   WEATHER_INTERVAL_HOURS,
   failureLabel,
   fetchedLabel,
+  historyLabel,
+  messageLabel,
   overrideLabel,
   rainMinimumLabel,
   repeatLabel,
@@ -98,6 +102,7 @@ function SettingsReadout(props: {
         <p>Time zone {props.site.timezone}</p>
         <p>Latitude {shown(props.site.latitude)}</p>
         <p>Longitude {shown(props.site.longitude)}</p>
+        <p>Keep history {historyLabel(props.site.history_years)}</p>
         <p className="site-note">Style is saved on this browser. Watering times use the time zone. Set both coordinates, or leave both empty. The yard light uses them.</p>
       </section>
       <section className="settings-block" role="tabpanel" aria-label="Weather" hidden={props.tab !== "weather"}>
@@ -129,6 +134,8 @@ function SettingsForm(props: {
   const [weatherFetch, setWeatherFetch] = useState(props.site.weather_fetch);
   const [weatherInterval, setWeatherInterval] = useState(props.site.weather_interval_hours);
   const [weatherRain, setWeatherRain] = useState(String(props.site.weather_rain_mm));
+  const [historyYears, setHistoryYears] = useState(props.site.history_years);
+  const [mqttWeeks, setMqttWeeks] = useState(props.site.mqtt_retention_weeks);
   const [error, setError] = useState("");
   useEffect(() => {
     setTimezone(props.site.timezone);
@@ -143,6 +150,8 @@ function SettingsForm(props: {
     setWeatherFetch(props.site.weather_fetch);
     setWeatherInterval(props.site.weather_interval_hours);
     setWeatherRain(String(props.site.weather_rain_mm));
+    setHistoryYears(props.site.history_years);
+    setMqttWeeks(props.site.mqtt_retention_weeks);
     setError("");
   }, [props.site]);
   return (
@@ -163,6 +172,8 @@ function SettingsForm(props: {
           weatherFetch,
           weatherIntervalHours: weatherInterval,
           weatherRain,
+          historyYears,
+          mqttWeeks,
         });
         if ("error" in result) {
           setError(result.error);
@@ -191,6 +202,20 @@ function SettingsForm(props: {
           <label>
             Longitude
             <input aria-label="Longitude" value={longitude} onChange={(event) => setLongitude(event.target.value)} />
+          </label>
+          <label>
+            Keep history
+            <select
+              aria-label="Keep history"
+              value={historyYears}
+              onChange={(event) => setHistoryYears(Number(event.target.value))}
+            >
+              {HISTORY_YEARS.map((years) => (
+                <option key={years} value={years}>
+                  {historyLabel(years)}
+                </option>
+              ))}
+            </select>
           </label>
         </div>
         <p className="site-note">Style is saved on this browser. Watering times use the time zone. Set both coordinates, or leave both empty. The yard light uses them.</p>
@@ -345,6 +370,28 @@ function SettingsForm(props: {
               <p className="note">{overrideNote(overrideSeconds)}</p>
             </div>
           </article>
+          <article>
+            <h3>Messages</h3>
+            <div className="settings-controls">
+              <label>
+                Keep messages
+                <select
+                  aria-label="Keep messages"
+                  value={mqttWeeks}
+                  onChange={(event) => setMqttWeeks(Number(event.target.value))}
+                >
+                  {MQTT_WEEKS.map((weeks) => (
+                    <option key={weeks} value={weeks}>
+                      {messageLabel(weeks)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="settings-copy">
+              <p className="note">Inbound reports and outbound commands older than this are deleted. Readings and runs use the history setting on Site.</p>
+            </div>
+          </article>
         </div>
       </section>
       {error !== "" ? <p className="warn">{error}</p> : null}
@@ -392,6 +439,7 @@ function MqttCopy(props: { site: SiteSettings }) {
       <p>Solenoids repeat {repeatLabel(props.site.solenoid_repeat_seconds)}</p>
       <p>When all zones are off {props.site.solenoid_repeat_off ? "Keep repeating" : "Send once"}</p>
       <p>Clear after {overrideLabel(props.site.override_seconds)}</p>
+      <p>Keep messages {messageLabel(props.site.mqtt_retention_weeks)}</p>
     </>
   );
 }

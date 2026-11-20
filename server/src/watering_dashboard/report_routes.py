@@ -13,8 +13,8 @@ from watering_dashboard.domain.bindings import Binding
 from watering_dashboard.domain.calibration import tank_level
 from watering_dashboard.domain.codec import parse_sensor_payload
 from watering_dashboard.domain.history import SamplePoint
-from watering_dashboard.domain.report import DayWater, LevelReading, PumpHistory, build_report
-from watering_dashboard.domain.schedule import Schedule, Site
+from watering_dashboard.domain.report import DayWater, LevelReading, PumpHistory, ReportRun, build_report
+from watering_dashboard.domain.schedule import Schedule, Site, schedule_document
 from watering_dashboard.domain.weather import (
     StoredWeather,
     WeatherDayRow,
@@ -23,7 +23,7 @@ from watering_dashboard.domain.weather import (
     build_weather_report,
 )
 from watering_dashboard.domain.yard import SceneObject
-from watering_dashboard.history_routes import _instant, _series_key, _yard
+from watering_dashboard.history_routes import _instant, _object_samples, _yard
 from watering_dashboard.persistence.repository import Repository
 
 _RUN_TAIL = timedelta(hours=4)
@@ -77,12 +77,37 @@ def install_report_routes(
         tail = end + _RUN_TAIL
         tank_rows = [(tank.id, _tank_readings(repository, tank, bindings, start, tail)) for tank in tanks]
         pump_rows = [_pump_history(repository, pump, bindings, start, tail) for pump in pumps]
-        days, runs, manual = build_report(tank_rows, pump_rows, schedules, start, end, zone)
+        ledger = repository.runs_starting_between(start, end)
+        overlapping = repository.runs_overlapping(start, end)
+        stored = [
+            ReportRun(
+                run.schedule_id,
+                run.occurrence_start,
+                run.water_l,
+                run.cycles,
+                run.on_seconds,
+                run.outcome,
+            )
+            for run in ledger
+        ]
+        occupied = [
+            (
+                run.pump_object_id,
+                run.occurrence_start,
+                run.occurrence_start + timedelta(seconds=run.duration_seconds),
+            )
+            for run in overlapping
+            if run.outcome == "ran"
+        ]
+        days, runs, manual = build_report(
+            tank_rows, pump_rows, schedules, start, end, zone, stored, occupied
+        )
         by_id = {tank_id: rows for tank_id, rows in days}
         return JSONResponse(
             {
                 "timezone": zone_name,
                 "tanks": [_tank_document(tank, by_id.get(tank.id, [])) for tank in tanks],
+                "schedules": _schedule_documents(app, repository, runs, end, zone),
                 "runs": [
                     {
                         "schedule_id": run.schedule_id,
@@ -90,6 +115,7 @@ def install_report_routes(
                         "water_l": _litres(run.water_l),
                         "cycles": run.cycles,
                         "on_seconds": run.on_seconds,
+                        "outcome": run.outcome,
                     }
                     for run in runs
                 ],
@@ -148,6 +174,46 @@ def _schedules(app: FastAPI) -> list[Schedule]:
     return [row for row in rows if isinstance(row, Schedule)]
 
 
+def _schedule_documents(
+    app: FastAPI,
+    repository: Repository,
+    runs: list[ReportRun],
+    at: datetime,
+    zone: ZoneInfo,
+) -> list[dict]:
+    """List the live definitions and any superseded one a run still names.
+
+    Args:
+        app: Application whose plan holds the live schedules.
+        repository: Open repository. Used to load a superseded definition.
+        runs: Runs in the report window.
+        at: Instant used for the next edge.
+        zone: Site timezone.
+
+    Returns:
+        Schedule documents. A superseded definition is included when the
+        window contains one of its runs.
+    """
+    ordered = _schedules(app)
+    seen = {schedule.id for schedule in ordered}
+    for run in runs:
+        if run.schedule_id in seen:
+            continue
+        stored = repository.schedule_by_id(run.schedule_id)
+        if stored is None:
+            continue
+        ordered.append(stored)
+        seen.add(stored.id)
+    plan = getattr(app.state, "plan", None)
+    runtime = plan.get("runtime") if isinstance(plan, dict) else {}
+    if not isinstance(runtime, dict):
+        runtime = {}
+    return [
+        schedule_document(schedule, runtime.get(schedule.id), at, zone)
+        for schedule in ordered
+    ]
+
+
 def _tank_readings(
     repository: Repository,
     tank: SceneObject,
@@ -169,11 +235,7 @@ def _tank_readings(
         An unbound tank is empty.
     """
     binding = next((item for item in bindings if item.object_id == tank.id), None)
-    key = None if binding is None else _series_key(tank, binding)
-    if key is None:
-        return []
-    earlier = repository.sample_before(*key, start)
-    points = repository.samples_between(*key, start, tail)
+    points, earlier = _object_samples(repository, tank, binding, start, tail)
     readings: list[LevelReading] = []
     if earlier is not None:
         readings.append(_reading(earlier, tank))
@@ -201,13 +263,8 @@ def _pump_history(
         Payloads and the pump's source tanks. An unbound pump has no points.
     """
     binding = next((item for item in bindings if item.object_id == pump.id), None)
-    key = None if binding is None else _series_key(pump, binding)
-    earlier = None
-    points: tuple[SamplePoint, ...] = ()
-    if key is not None:
-        earlier = repository.sample_before(*key, start)
-        points = tuple(repository.samples_between(*key, start, tail))
-    return PumpHistory(pump.id, points, earlier, pump.source_tank_ids)
+    points, earlier = _object_samples(repository, pump, binding, start, tail)
+    return PumpHistory(pump.id, tuple(points), earlier, pump.source_tank_ids)
 
 
 def _reading(point: SamplePoint, tank: SceneObject) -> LevelReading:

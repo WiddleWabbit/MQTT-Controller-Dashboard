@@ -15,6 +15,12 @@ export const WEATHER_INTERVAL_HOURS = [6, 12, 24] as const;
 /** Largest rain minimum the operator may store, in millimetres. */
 export const WEATHER_RAIN_MM_MAX = 50;
 
+/** Whole years of readings and runs the operator may keep. */
+export const HISTORY_YEARS = Array.from({ length: 20 }, (_, index) => index + 1);
+
+/** Whole weeks of MQTT messages the operator may keep. */
+export const MQTT_WEEKS = Array.from({ length: 52 }, (_, index) => index + 1);
+
 /** Body sent to `PUT /api/site`. */
 export type SiteRequest = SiteSettings;
 
@@ -38,6 +44,8 @@ export type SiteRequest = SiteSettings;
  * @param input.weatherFetch - True requests a new forecast on the interval.
  * @param input.weatherIntervalHours - 6, 12, or 24.
  * @param input.weatherRain - Millimetres typed for the yard rain minimum.
+ * @param input.historyYears - Whole years of readings and runs to keep.
+ * @param input.mqttWeeks - Whole weeks of MQTT messages to keep.
  * @returns The JSON body, or an error the form can show.
  */
 export function siteRequest(input: {
@@ -53,6 +61,8 @@ export function siteRequest(input: {
   weatherFetch: boolean;
   weatherIntervalHours: number;
   weatherRain: string;
+  historyYears: number;
+  mqttWeeks: number;
 }): SiteRequest | { error: string } {
   const timezone = input.timezone.trim();
   if (timezone === "") {
@@ -91,6 +101,12 @@ export function siteRequest(input: {
   if (typeof weatherRain !== "number") {
     return weatherRain;
   }
+  if (!listed(input.historyYears, HISTORY_YEARS)) {
+    return { error: "Choose how many years of history to keep." };
+  }
+  if (!listed(input.mqttWeeks, MQTT_WEEKS)) {
+    return { error: "Choose how many weeks of messages to keep." };
+  }
   return {
     timezone,
     latitude,
@@ -104,6 +120,8 @@ export function siteRequest(input: {
     weather_fetch: input.weatherFetch,
     weather_interval_hours: input.weatherIntervalHours,
     weather_rain_mm: weatherRain,
+    history_years: input.historyYears,
+    mqtt_retention_weeks: input.mqttWeeks,
   };
 }
 
@@ -180,6 +198,26 @@ export function overrideLabel(seconds: number | null): string {
  * @param hours - The stored interval.
  * @returns The button label.
  */
+/**
+ * Label how long readings and runs are kept.
+ *
+ * @param years - The stored number of years.
+ * @returns `1 year` or `5 years`.
+ */
+export function historyLabel(years: number): string {
+  return years === 1 ? "1 year" : `${years} years`;
+}
+
+/**
+ * Label how long MQTT messages are kept.
+ *
+ * @param weeks - The stored number of weeks.
+ * @returns `1 week` or `2 weeks`.
+ */
+export function messageLabel(weeks: number): string {
+  return weeks === 1 ? "1 week" : `${weeks} weeks`;
+}
+
 export function weatherIntervalLabel(hours: number): string {
   if (hours === 24) {
     return "1 day";

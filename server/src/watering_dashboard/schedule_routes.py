@@ -8,6 +8,7 @@ layout route.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -17,11 +18,14 @@ from fastapi.responses import JSONResponse, Response
 from watering_dashboard.auth import Accounts
 from watering_dashboard.domain.schedule import (
     Schedule,
+    covering_start,
+    idle_runtime,
     new_schedule_id,
     parse_schedule,
     parse_site,
     schedule_document,
 )
+from watering_dashboard.domain.schedule_edit import forks_schedule
 from watering_dashboard.domain.yard import YardLayout
 from watering_dashboard.persistence.repository import Repository
 
@@ -122,15 +126,32 @@ def install_schedule_routes(
             schedule = parse_schedule(body, schedule_id=schedule_id, kinds=_kinds(app))
         except ValueError:
             return JSONResponse({"error": "bad_body"}, status_code=400)
-        repository.update_schedule(schedule)
-        _reload(app, repository)
+        current = _find(app, schedule_id)
+        if current is not None and forks_schedule(current, schedule):
+            forked = replace(schedule, id=_fresh_id(repository))
+            repository.insert_schedule(forked, supersedes=schedule_id)
+            repository.supersede_schedule(schedule_id, clock_now())
+            _reload(app, repository)
+            zone = ZoneInfo(app.state.plan["site"].timezone)
+            start = covering_start(forked, clock_now(), zone)
+            if start is not None:
+                seeded = replace(
+                    idle_runtime(),
+                    occurrence_start=start,
+                    suppressed_occurrence_start=start,
+                )
+                app.state.plan["runtime"][forked.id] = seeded
+                repository.save_runtime(forked.id, seeded)
+        else:
+            repository.update_schedule(schedule)
+            _reload(app, repository)
         advance(clock_now())
         notify()
         return Response(status_code=204)
 
     @app.delete("/api/schedules/{schedule_id}")
     async def delete_schedule(schedule_id: str, request: Request) -> Response:
-        """Stop a schedule if it is active, then delete it.
+        """Stop a schedule if it is active, then supersede it.
 
         Args:
             schedule_id: Schedule id.
@@ -139,7 +160,8 @@ def install_schedule_routes(
         Returns:
             204, 404 when the id is unknown, or 401 when logged out.
             An active schedule is disabled and ticked first. It remains
-            until the pump-off wait reaches idle, then the row is removed.
+            until the pump-off wait reaches idle, then the row is
+            superseded. Finished runs keep the id.
         """
         if not _authorized(request):
             return JSONResponse({"error": "unauthorized"}, status_code=401)
@@ -285,7 +307,7 @@ def _fresh_id(repository: Repository) -> str:
     Returns:
         Sixteen hex characters.
     """
-    taken = {schedule.id for schedule in repository.list_schedules()}
+    taken = repository.schedule_ids()
     schedule_id = new_schedule_id()
     while schedule_id in taken:
         schedule_id = new_schedule_id()

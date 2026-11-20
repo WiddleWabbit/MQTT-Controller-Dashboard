@@ -353,11 +353,15 @@ class _FastHasher:
 
 
 def test_report_read_uses_raw_samples_and_a_real_schedule(tmp_path) -> None:
-    """A disconnected sample does not invent a gain. The manual hour is separate.
+    """A disconnected sample does not invent a gain.
 
     The starter tank maps ``connected 12000`` to 500 L, ``connected 4000``
     to 0 L, and ``connected 8000`` to 250 L. The pump lists no source tanks,
-    so that tank is the one measured.
+    so that tank is the one measured. The schedule names a zone that is
+    not linked, so the occurrence is stored as a skip and both pump-on
+    intervals stay manual. The fall to 0 L is stamped at the same instant
+    the pump turns off, so that half-open interval adds time and no litres.
+    The later interval drops 250 L.
     """
     app = create_app(
         AppConfig(
@@ -447,9 +451,10 @@ def test_report_read_uses_raw_samples_and_a_real_schedule(tmp_path) -> None:
             {
                 "schedule_id": schedule_id,
                 "start": start.isoformat(),
-                "water_l": 500.0,
-                "cycles": 1,
-                "on_seconds": 600,
+                "water_l": 0.0,
+                "cycles": 0,
+                "on_seconds": 0,
+                "outcome": "skipped",
             }
         ]
-        assert report["manual"] == {"runs": 1, "water_l": 250.0, "cycles": 1, "on_seconds": 600}
+        assert report["manual"] == {"runs": 2, "water_l": 250.0, "cycles": 2, "on_seconds": 1200}

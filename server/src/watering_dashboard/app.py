@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 import uvicorn
@@ -23,15 +24,27 @@ from watering_dashboard.domain.codec import (
     parse_slot_line,
     parse_solenoid_payload,
 )
-from watering_dashboard.domain.bindings import pump_kind_conflicts, solenoid_kind_conflicts
-from watering_dashboard.domain.yard import YardLayout
+from watering_dashboard.domain.bindings import Binding, pump_kind_conflicts, solenoid_kind_conflicts
+from watering_dashboard.domain.calibration import tank_level
+from watering_dashboard.domain.yard import SceneObject, YardLayout
 from watering_dashboard.command_service import CommandOutcome
 from watering_dashboard.domain.desired import ChannelId, DesiredState
 from watering_dashboard.domain.live import LiveState, online_channel_kind
 from watering_dashboard.domain.mqtt_log import object_for_message, outbound_command
 from watering_dashboard.domain.advisors import AlwaysAllow, NoSun
-from watering_dashboard.domain.history import DELETE_BATCH, RETENTION
-from watering_dashboard.domain.schedule import Site, active_ids, idle_runtime, persisted_key, site_document
+from watering_dashboard.domain.history import DELETE_BATCH, SamplePoint
+from watering_dashboard.domain.report import LevelReading, measured_run, measured_tank_ids
+from watering_dashboard.domain.retention import history_cutoff
+from watering_dashboard.domain.runs import FinishedRun
+from watering_dashboard.domain.schedule import (
+    Schedule,
+    ScheduleRuntime,
+    Site,
+    active_ids,
+    idle_runtime,
+    persisted_key,
+    site_document,
+)
 from watering_dashboard.domain.weather import StoredWeather, view_weather
 from watering_dashboard.domain.repeater import (
     Discovery,
@@ -640,9 +653,26 @@ def create_app(
             )
             if turned_on:
                 publisher.submit(turned_on)
+        schedules_list = schedules if isinstance(schedules, list) else []
+        runtime = advanced.result.runtime
+        for schedule in schedules_list:
+            row = runtime.get(schedule.id)
+            if row is not None and row.phase == "running" and row.running_since is None:
+                runtime[schedule.id] = replace(row, running_since=at)
+        layout = yard_box.get("layout")
+        stored_items = yard_box.get("items")
+        _note_runs(
+            repository,
+            schedules_list,
+            previous,
+            runtime,
+            at,
+            layout if isinstance(layout, YardLayout) else None,
+            stored_items if isinstance(stored_items, list) else [],
+        )
         changed_runtime = False
-        for schedule in schedules if isinstance(schedules, list) else []:
-            row = advanced.result.runtime.get(schedule.id)
+        for schedule in schedules_list:
+            row = runtime.get(schedule.id)
             if row is None:
                 continue
             prior = previous.get(schedule.id, idle_runtime())
@@ -652,23 +682,24 @@ def create_app(
         for warning in advanced.result.warnings:
             _LOG.warning("%s", warning)
         retiring = plan_box["retiring"]
-        removed = False
         if isinstance(retiring, set):
             for schedule_id in list(retiring):
-                row = advanced.result.runtime.get(schedule_id)
+                row = runtime.get(schedule_id)
                 if row is None or row.phase == "idle":
                     repository.delete_schedule(str(schedule_id))
                     retiring.discard(schedule_id)
-                    removed = True
-            if removed:
-                plan_box["schedules"] = repository.list_schedules()
-                known = {schedule.id for schedule in plan_box["schedules"]}  # type: ignore[attr-defined]
-                plan_box["runtime"] = {
-                    schedule_id: row
-                    for schedule_id, row in advanced.result.runtime.items()
-                    if schedule_id in known
-                }
-                plan_box["active"] = active_ids(plan_box["runtime"])  # type: ignore[arg-type]
+        current = repository.list_schedules()
+        current_ids = {item.id for item in current}
+        known_ids = {item.id for item in schedules_list}
+        removed = current_ids != known_ids
+        if removed:
+            plan_box["schedules"] = current
+            plan_box["runtime"] = {
+                schedule_id: row
+                for schedule_id, row in runtime.items()
+                if schedule_id in current_ids
+            }
+            plan_box["active"] = active_ids(plan_box["runtime"])  # type: ignore[arg-type]
         after = due_outbounds(discovery, desired, items, at)
         seen = {(item.topic, item.payload) for item in before}
         fresh = [item for item in after if (item.topic, item.payload) not in seen]
@@ -881,9 +912,11 @@ def create_app(
         async def _retain() -> None:
             while True:
                 try:
-                    cutoff = now() - RETENTION
+                    cutoff = history_cutoff(now(), repository.load_site().history_years)
                     while repository.delete_samples_before(cutoff, DELETE_BATCH) >= DELETE_BATCH:
                         await asyncio.sleep(0)
+                    repository.delete_runs_before(cutoff)
+                    repository.delete_superseded_without_runs()
                 except Exception:
                     _LOG.exception("history retention failed")
                 await asyncio.sleep(3600)
@@ -1072,6 +1105,240 @@ def _reconcile_empty_slots(
         repository.unlink_slot(prefix, slot)
 
 
+_RUN_PHASES = frozenset({"starting", "running", "stopping"})
+
+
+def _note_runs(
+    repository: Repository,
+    schedules: Sequence[object],
+    previous: dict[str, ScheduleRuntime],
+    runtime: dict[str, ScheduleRuntime],
+    at: datetime,
+    layout: YardLayout | None,
+    bindings: Sequence[object],
+) -> None:
+    """Store a run when an occurrence finishes or is skipped.
+
+    Args:
+        repository: Open repository.
+        schedules: Definitions ticked on this pass, including one that
+            is finishing on an older id.
+        previous: Phase before the tick.
+        runtime: Phase after the tick. ``running_since`` is already set
+            on a row that just entered ``running``.
+        at: Timezone-aware UTC instant of the tick.
+        layout: Yard used to choose the tanks a pump draws from.
+        bindings: Links at this moment. A zone or pump with no link
+            stores a null hardware id.
+    """
+    objects = () if layout is None else layout.objects
+    tanks = [item for item in objects if item.type == "tank"]
+    pumps = {item.id: item for item in objects if item.type == "pump"}
+    linked = {
+        item.object_id: item
+        for item in bindings
+        if isinstance(item, Binding)
+    }
+    for schedule in schedules:
+        if not isinstance(schedule, Schedule):
+            continue
+        row = runtime.get(schedule.id)
+        if row is None:
+            continue
+        prior = previous.get(schedule.id, idle_runtime())
+        if prior.phase in _RUN_PHASES and row.phase == "idle" and prior.occurrence_start is not None:
+            _store_ran(repository, schedule, prior, at, tanks, pumps, linked)
+        elif (
+            prior.phase == "idle"
+            and row.phase == "idle"
+            and row.occurrence_start is not None
+            and row.occurrence_start != prior.occurrence_start
+        ):
+            _store_skipped(repository, schedule, row.occurrence_start, at, linked)
+
+
+def _store_ran(
+    repository: Repository,
+    schedule: Schedule,
+    prior: ScheduleRuntime,
+    at: datetime,
+    tanks: Sequence[SceneObject],
+    pumps: dict[str, SceneObject],
+    linked: dict[str, Binding],
+) -> None:
+    """Snapshot one occurrence that returned to idle.
+
+    Args:
+        repository: Open repository.
+        schedule: Definition that just finished.
+        prior: Phase before the tick. ``occurrence_start`` is set.
+        at: When the tick saw idle.
+        tanks: Yard tanks.
+        pumps: Yard pumps by id.
+        linked: Object id to its hardware link.
+    """
+    start = prior.occurrence_start
+    if start is None:
+        return
+    pump = pumps.get(schedule.pump_id)
+    sources = () if pump is None else pump.source_tank_ids
+    measured = measured_tank_ids(sources, [tank.id for tank in tanks])
+    readings: dict[str, list[LevelReading]] = {}
+    for tank in tanks:
+        if tank.id not in measured:
+            continue
+        points, earlier = _device_points(repository, linked.get(tank.id), "sensor", start, at)
+        rows: list[LevelReading] = []
+        if earlier is not None:
+            rows.append(_tank_reading(earlier, tank))
+        rows.extend(_tank_reading(point, tank) for point in points)
+        readings[tank.id] = rows
+    points, earlier = _device_points(repository, linked.get(schedule.pump_id), "pump", start, at)
+    water, cycles, seconds = measured_run(points, earlier, readings, measured, start, at)
+    repository.insert_run(
+        FinishedRun(
+            schedule_id=schedule.id,
+            occurrence_start=start,
+            started_at=prior.running_since,
+            ended_at=at,
+            duration_seconds=schedule.duration_seconds,
+            pump_object_id=schedule.pump_id,
+            pump_device_id=_linked_device(repository, linked.get(schedule.pump_id), "pump"),
+            pump_started=prior.pump_started,
+            outcome="ran",
+            water_l=water,
+            cycles=cycles,
+            on_seconds=seconds,
+            zones=_zone_links(repository, schedule, linked),
+        )
+    )
+
+
+def _store_skipped(
+    repository: Repository,
+    schedule: Schedule,
+    occurrence_start: datetime,
+    at: datetime,
+    linked: dict[str, Binding],
+) -> None:
+    """Store one occurrence that stayed idle.
+
+    Args:
+        repository: Open repository.
+        schedule: Definition that skipped.
+        occurrence_start: The occurrence that will not run.
+        at: When the tick recorded the skip.
+        linked: Object id to its hardware link.
+    """
+    repository.insert_run(
+        FinishedRun(
+            schedule_id=schedule.id,
+            occurrence_start=occurrence_start,
+            started_at=None,
+            ended_at=at,
+            duration_seconds=schedule.duration_seconds,
+            pump_object_id=schedule.pump_id,
+            pump_device_id=_linked_device(repository, linked.get(schedule.pump_id), "pump"),
+            pump_started=False,
+            outcome="skipped",
+            water_l=0.0,
+            cycles=0,
+            on_seconds=0,
+            zones=_zone_links(repository, schedule, linked),
+        )
+    )
+
+
+def _zone_links(
+    repository: Repository,
+    schedule: Schedule,
+    linked: dict[str, Binding],
+) -> tuple[tuple[str, int | None], ...]:
+    """Pair each zone with the solenoid row linked then.
+
+    Args:
+        repository: Open repository.
+        schedule: Definition whose zones are copied onto the run.
+        linked: Object id to its hardware link.
+
+    Returns:
+        Zone id and solenoid id. The id is None when the zone is unbound.
+    """
+    return tuple(
+        (zone_id, _linked_device(repository, linked.get(zone_id), "solenoid"))
+        for zone_id in schedule.zone_ids
+    )
+
+
+def _linked_device(repository: Repository, binding: Binding | None, kind: str) -> int | None:
+    """Return the hardware id for one link.
+
+    Args:
+        repository: Open repository.
+        binding: The object's link, or None.
+        kind: ``sensor``, ``solenoid``, or ``pump``.
+
+    Returns:
+        The device id, or None when the link is missing or a different kind.
+    """
+    if binding is None or binding.slot is None or binding.kind != kind:
+        return None
+    channel = None if kind == "pump" else binding.channel
+    return repository.device_id(kind, binding.prefix, binding.slot, channel)
+
+
+def _device_points(
+    repository: Repository,
+    binding: Binding | None,
+    kind: str,
+    start: datetime,
+    end: datetime,
+) -> tuple[list[SamplePoint], SamplePoint | None]:
+    """Load one device's reports for a finished window.
+
+    Args:
+        repository: Open repository.
+        binding: Hardware link, or None.
+        kind: ``sensor`` or ``pump``.
+        start: Inclusive start.
+        end: Exclusive end.
+
+    Returns:
+        Points inside the window, and the sample before it. Both are
+        empty when the object is unbound.
+    """
+    if binding is None or binding.slot is None or binding.kind != kind:
+        return [], None
+    channel = None if kind == "pump" else binding.channel
+    earlier = repository.sample_before(binding.prefix, binding.slot, kind, channel, start)
+    points = repository.samples_between(binding.prefix, binding.slot, kind, channel, start, end)
+    return points, earlier
+
+
+def _tank_reading(point: SamplePoint, tank: SceneObject) -> LevelReading:
+    """Map one stored sensor payload to litres with the tank's calibration.
+
+    Args:
+        point: Stored sample.
+        tank: Tank whose current calibration interprets the raw value.
+
+    Returns:
+        The instant and the litres. A sample with no level has null litres.
+    """
+    sample = parse_sensor_payload(point.payload)
+    litres = None
+    if sample is not None:
+        litres = tank_level(
+            sample.value,
+            sample.status,
+            tank.capacity_litres,
+            tank.raw_empty,
+            tank.raw_full,
+            tank.zero_litres,
+        ).litres
+    return LevelReading(point.received_at, litres)
+
+
 def _persist_status(
     repository: Repository,
     live: LiveState,
@@ -1134,7 +1401,9 @@ def _persist_status(
             parsed.reason,
             received_at,
         )
-        repository.remember_sample(prefix, device.slot, "slot", None, payload.strip(), received_at)
+        repository.remember_sample(
+            prefix, device.slot, "slot", None, payload.strip(), received_at, object_id
+        )
         if parsed.state == "empty":
             desired.forget_slot(prefix, device.slot)
             repository.forget_slot(prefix, device.slot)
@@ -1157,7 +1426,9 @@ def _persist_status(
     repository.save_channel(
         prefix, device.slot, device.kind, device.channel, text, received_at, reason
     )
-    repository.remember_sample(prefix, device.slot, device.kind, device.channel, text, received_at)
+    repository.remember_sample(
+        prefix, device.slot, device.kind, device.channel, text, received_at, object_id
+    )
     return False
 
 

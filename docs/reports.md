@@ -1,16 +1,16 @@
 # Reports
 
-Daily water change and the schedule runs that can be seen in stored samples. The object chart still uses `GET /api/history`. This page does not. See [History](history.md) for how samples are stored.
+Daily water change and the schedule runs stored when each occurrence finished. The object chart still uses `GET /api/history`. This page does not. See [History](history.md) for how readings and runs are stored.
 
 ## Purpose
 
-Show how much water the tanks gained and used over a chosen window, how much they held at the end, and what each schedule run did. Litres are computed when the report is read, from the tank's current calibration, after subtracting `zero_litres`. Samples start when this process is running. Nothing is backfilled. There is no stored list of finished runs. A run is inferred from the schedule clock and the pump and tank samples. The Weather tab reads the stored forecast: the current hour, today's hours, and the days after today. It does not use the date window, and past weather is not stored.
+Show how much water the tanks gained and used over a chosen window, how much they held at the end, and what each schedule run did. Litres on the tank days are computed when the report is read, from the tank's current calibration, after subtracting `zero_litres`. Water, cycles, and pump-on seconds on a finished run were snapshotted when that run returned to idle, so a later calibration or duration edit does not remeasure them. Readings start when this process is running. Runs from before that are not invented. With no stored runs, manual use is all of the pump-on time. The domain still infers runs from the schedule clock when the caller omits the ledger. The route always passes the stored runs. The Weather tab reads the stored forecast: the current hour, today's hours, and the days after today. It does not use the date window, and past weather is not stored.
 
 ## Classes
 
 `LevelReading`, `DayWater`, `PumpHistory`, `ReportRun`, and `ManualUse` in `domain/report.py` are the values the calculation returns. `water_days` splits one tank into site-local days. `build_report` returns those days, the finished runs newest first, and the manual pump use. `measured_tank_ids` chooses which tanks a pump's falls count against. `occurrence_starts` in `domain/schedule.py` lists the civil starts inside the window.
 
-The route in `report_routes.py` loads the sample before the window and the samples up to four hours after it, because a run can last that long. It does not call the history shortener.
+The route in `report_routes.py` loads the reading before the window and the readings up to four hours after it, because a run can last that long. It does not call the history shortener. It also loads runs whose start is inside the window, and ran runs whose planned window overlaps it.
 
 `build_weather_report` in `domain/weather.py` returns today's hours, the days after today, and the rain totals. A missing reading is left out of a total. Zero counts. Hiding the hour on the yard does not hide the report. `GET /api/weather` rounds temperatures and millimetres to one decimal.
 
@@ -20,17 +20,17 @@ The route in `report_routes.py` loads the sample before the window and the sampl
 
 A day with no sample keeps the last numeric level. A day before the first numeric level has no end level. A reading with no litres (disconnected, unavailable, off, fault, or uncalibrated) adds no gain and no use, and it clears the carried level until the next number. Current is the end level of the ticked tanks. It is unknown when any ticked tank's end level is unknown.
 
-A finished run is an enabled occurrence whose start is inside the window and whose pump was on for at least one second, or whose measured tanks fell. A planned slot that never ran is left out. A run that started before the window is in the tank totals. It is not a finished run and it is not called manual.
+A stored run whose start is inside the window is listed, including a skip. `outcome` is `ran` or `skipped`. A skipped run has no water, no cycles, and no pump-on seconds. A run that started before the window is in the tank totals. It is not listed and it is not called manual. When the ledger is omitted, a finished run is still an enabled occurrence whose start is inside the window and whose pump was on for at least one second, or whose measured tanks fell.
 
-Manual use is pump-on time inside the window that no occurrence of a schedule using that pump covers, including an occurrence that started before the window. Disabled schedules do not cover that time. A schedule window in the middle splits the interval. Manual use is a footnote. It is not part of the schedule averages.
+Manual use is pump-on time inside the window that no ran occurrence of that pump already claimed, including a run that started before the window. A skip does not claim that time. The claimed window is the occurrence start plus the duration stored on the run. A window in the middle splits the interval. A level sample stamped at the same instant the pump turns off sits outside that half-open on interval. Manual use is a footnote. It is not part of the schedule averages. Averages are the mean of the stored runs for that one schedule id. A 15-minute version and a 30-minute version stay separate.
 
 ## Sequences
 
 `GET /api/reports` is unauthenticated. Query names are `from` and `to`. Both instants must be timezone-aware ISO. A trailing `Z` is UTC. `to` must be after `from`. The site timezone comes from the stored site, or UTC when no site is loaded. Day boundaries are local midnights.
 
-The body is `timezone`, `tanks`, `runs`, and `manual`. Each tank has `id`, `name`, the yard colour token, and `days`. Each day has `date`, `gained_l`, `used_l`, and `end_l`. `end_l` is null when the level is unknown. Runs are newest first: `schedule_id`, `start`, `water_l`, `cycles`, and `on_seconds`. Manual has `runs`, `water_l`, `cycles`, and `on_seconds`. Litres are rounded to one decimal on the wire.
+The body is `timezone`, `tanks`, `schedules`, `runs`, and `manual`. Each tank has `id`, `name`, the yard colour token, and `days`. Each day has `date`, `gained_l`, `used_l`, and `end_l`. `end_l` is null when the level is unknown. `schedules` is the live list plus any superseded schedule a run in this window names. Runs are newest first: `schedule_id`, `start`, `water_l`, `cycles`, `on_seconds`, and `outcome`. Manual has `runs`, `water_l`, `cycles`, and `on_seconds`. Litres are rounded to one decimal on the wire.
 
-Water for a run is the sum of the falls on the pump's source tanks during the occurrence, including a fall up to four hours after the report end when the run started inside the window. An empty source list measures every tank. A list that names no tank that exists measures none. A missing pump measures none. Cycles are the off-to-on transitions inside the occurrence, plus one when the pump was already on at the start. Pump-on time is `on_seconds` from the raw samples.
+Water stored on a ran run is the sum of the falls on the pump's source tanks from the occurrence start until the tick that saw idle. An empty source list measures every tank. A list that names no tank that exists measures none. A missing pump measures none. Cycles are the off-to-on transitions inside that window, plus one when the pump was already on at the start. Pump-on time is `on_seconds` from the raw reports. The route returns those stored numbers. A fall up to four hours after the report end still counts on a run that started inside the window when the ledger is inferred.
 
 Overlapping schedules each count the same fall. Two pumps that share a tank can each count the same manual fall.
 
@@ -44,7 +44,7 @@ Usage stacks used water by ticked tank. The green gained line shares that scale 
 
 The table stays one row per day until the operator picks another grouping. Week appears once the window is longer than seven days. Month appears from 28 days. The window opens on Day under 28 days, Week from 28 days, and Month from 365 days. A week row is Monday through Sunday, clipped to days inside the window. Used and gained are sums. "In the tanks" is the level at the end of that row. The Window footer uses the window's used, gained, and current held.
 
-The Schedules tab averages every selected finished run, so a busier schedule counts more. The bars are each schedule on its own. All schedules start selected. None selected says "Choose a schedule." Selected schedules with no finished runs say "No finished runs in this window."
+The Schedules tab averages every selected run, so a busier schedule counts more. Each schedule id has its own bar. A superseded id appears when the window contains one of its runs. Two bars that share a name show the duration in minutes. When the duration matches as well, the bar also shows the first four characters of the id. All schedules start selected. None selected says "Choose a schedule." Selected schedules with no runs say "No finished runs in this window."
 
 On the phone the header Reports control opens this page. Now, Week, and Hardware stay the tabs, and none of them is current while Reports is open. A Now crumb returns to the home list. The desktop rail item sits after Schedules. The card fills the width beside the rail, and the schedule clock and summary stay hidden.
 
@@ -80,7 +80,7 @@ Chart geometry is fixed in `charts.ts`: the figure is 640 by 210. Supply padding
 - `test_build_report_splits_manual_time_around_a_schedule` splits pump-on time around a schedule, and treats a disabled schedule as uncovered.
 - `test_build_report_counts_a_fall_after_the_window_when_the_run_started_inside_it` counts a later fall on a run that started inside, and does not call that time manual.
 - `test_build_report_counts_a_cycle_when_the_pump_was_already_on` counts an already-on pump and a later start.
-- `test_report_read_uses_raw_samples_and_a_real_schedule` reads the route from stored samples and a saved schedule, and rejects a naive window.
+- `test_report_read_uses_raw_samples_and_a_real_schedule` reads the route from stored readings and a saved schedule. The unbound zone is a skip, both pump-on intervals stay manual, and a naive window is rejected.
 
 `server/tests/test_weather.py`
 

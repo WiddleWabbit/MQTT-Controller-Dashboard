@@ -77,6 +77,7 @@ class ReportRun:
         water_l: Litres the measured tanks lost during the occurrence.
         cycles: Off-to-on transitions, plus one when the pump was already on.
         on_seconds: Whole seconds the pump reported ``on``.
+        outcome: ``ran`` or ``skipped``. A skipped occurrence stored no water.
     """
 
     schedule_id: str
@@ -84,6 +85,7 @@ class ReportRun:
     water_l: float
     cycles: int
     on_seconds: int
+    outcome: str = "ran"
 
 
 @dataclass(frozen=True)
@@ -165,6 +167,8 @@ def build_report(
     start: datetime,
     end: datetime,
     tz: ZoneInfo,
+    stored_runs: Sequence[ReportRun] | None = None,
+    occupied: Sequence[tuple[str, datetime, datetime]] | None = None,
 ) -> tuple[list[tuple[str, list[DayWater]]], list[ReportRun], ManualUse]:
     """Build day rows, finished runs, and manual pump use.
 
@@ -173,6 +177,10 @@ def build_report(
     fell. Overlapping schedules each count the same fall. A pump that is
     not in ``pumps`` measures no tanks.
 
+    When ``stored_runs`` is passed, those rows are the run list and
+    ``occupied`` is the pump time already claimed by a ran occurrence.
+    The inferred list is used only when ``stored_runs`` is omitted.
+
     Manual use is pump-on time inside the window that does not overlap an
     occurrence of a schedule using that pump, including an occurrence that
     started before the window. Disabled schedules do not cover that time.
@@ -180,11 +188,15 @@ def build_report(
     Args:
         tank_readings: Tank id and its levels, in yard order.
         pumps: One history per yard pump.
-        schedules: Stored schedules.
+        schedules: Stored schedules. Used to infer runs when no ledger
+            is passed.
         start: Inclusive UTC instant.
         end: Exclusive UTC instant. Readings after ``end`` still count
             inside an occurrence that began before ``end``.
         tz: Site timezone.
+        stored_runs: Ledger rows. None infers runs from the schedules.
+        occupied: Pump id and the half-open window a ran occurrence
+            claimed. Ignored when ``stored_runs`` is omitted.
 
     Returns:
         Day rows per tank, runs newest first, and the manual totals.
@@ -199,6 +211,71 @@ def build_report(
         for tank_id, readings in tank_readings
     }
     days = [(tank_id, water_days(ordered[tank_id], start, end, tz)) for tank_id in tank_ids]
+    if stored_runs is None:
+        runs = _inferred_runs(pumps, schedules, ordered, tank_ids, start, end, tz)
+        manual = _manual_use(pumps, schedules, ordered, tank_ids, start, end, tz)
+        return days, runs, manual
+    runs = [run for run in stored_runs if start <= run.start < end]
+    runs.sort(key=lambda run: (-run.start.timestamp(), run.schedule_id))
+    manual = _manual_from_windows(pumps, occupied or (), ordered, tank_ids, start, end)
+    return days, runs, manual
+
+
+def measured_run(
+    points: Sequence[SamplePoint],
+    earlier: SamplePoint | None,
+    readings: dict[str, Sequence[LevelReading]],
+    tank_ids: Sequence[str],
+    start: datetime,
+    end: datetime,
+) -> tuple[float, int, int]:
+    """Measure water, cycles, and pump-on seconds for one window.
+
+    Args:
+        points: Pump samples. Instants outside the window are ignored.
+        earlier: Last pump sample before ``start``.
+        readings: Sorted tank levels by tank id.
+        tank_ids: Tanks whose falls count.
+        start: Inclusive instant.
+        end: Exclusive instant.
+
+    Returns:
+        Litres lost, cycles, and whole seconds on. An empty window is
+        zeros.
+    """
+    if end <= start:
+        return (0.0, 0, 0)
+    return (
+        _dropped(readings, tank_ids, start, end),
+        _on_cycles(points, earlier, start, end),
+        on_seconds(points, earlier, start, end),
+    )
+
+
+def _inferred_runs(
+    pumps: Sequence[PumpHistory],
+    schedules: Sequence[Schedule],
+    ordered: dict[str, Sequence[LevelReading]],
+    tank_ids: Sequence[str],
+    start: datetime,
+    end: datetime,
+    tz: ZoneInfo,
+) -> list[ReportRun]:
+    """Infer runs from the current schedule definitions and the samples.
+
+    Args:
+        pumps: One history per yard pump.
+        schedules: Definitions whose occurrences are candidates.
+        ordered: Sorted tank readings.
+        tank_ids: Tanks in the report.
+        start: Inclusive instant.
+        end: Exclusive instant.
+        tz: Site timezone.
+
+    Returns:
+        Runs newest first. An occurrence with no pump-on time and no
+        tank fall is left out.
+    """
     pumps_by_id = {pump.pump_id: pump for pump in pumps}
     runs: list[ReportRun] = []
     for schedule in schedules:
@@ -222,8 +299,7 @@ def build_report(
                 )
             )
     runs.sort(key=lambda run: (-run.start.timestamp(), run.schedule_id))
-    manual = _manual_use(pumps, schedules, ordered, tank_ids, start, end, tz)
-    return days, runs, manual
+    return runs
 
 
 def _require_window(start: datetime, end: datetime) -> None:
@@ -512,6 +588,46 @@ def _manual_use(
             if schedule.pump_id != pump.pump_id:
                 continue
             covered.extend(_occupied(schedule, start, end, tz))
+        pieces = _uncovered(_on_intervals(pump.points, pump.earlier, start, end), covered)
+        sources = measured_tank_ids(pump.source_tank_ids, tank_ids)
+        for piece_start, piece_end in pieces:
+            runs += 1
+            seconds += (piece_end - piece_start).total_seconds()
+            water += _dropped(ordered, sources, piece_start, piece_end)
+    return ManualUse(runs, water, runs, int(seconds))
+
+
+def _manual_from_windows(
+    pumps: Sequence[PumpHistory],
+    occupied: Sequence[tuple[str, datetime, datetime]],
+    ordered: dict[str, Sequence[LevelReading]],
+    tank_ids: Sequence[str],
+    start: datetime,
+    end: datetime,
+) -> ManualUse:
+    """Sum pump-on time outside the windows a stored run already claimed.
+
+    Args:
+        pumps: Yard pumps.
+        occupied: Pump id and the half-open window of a ran occurrence.
+            A skipped occurrence is not in this list.
+        ordered: Sorted tank readings.
+        tank_ids: Tanks in the report.
+        start: Inclusive instant.
+        end: Exclusive instant.
+
+    Returns:
+        The manual totals.
+    """
+    runs = 0
+    water = 0.0
+    seconds = 0.0
+    for pump in pumps:
+        covered: list[tuple[datetime, datetime]] = []
+        for pump_id, win_start, win_end in occupied:
+            if pump_id != pump.pump_id or win_end <= start or win_start >= end:
+                continue
+            covered.append((max(win_start, start), min(win_end, end)))
         pieces = _uncovered(_on_intervals(pump.points, pump.earlier, start, end), covered)
         sources = measured_tank_ids(pump.source_tank_ids, tank_ids)
         for piece_start, piece_end in pieces:

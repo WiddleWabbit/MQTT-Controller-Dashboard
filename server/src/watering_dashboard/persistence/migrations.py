@@ -8,6 +8,8 @@ Version 6 adds the controller name and the MQTT log. Version 7 adds
 Version 9 adds the command repeat and the override limit on ``site``.
 Version 10 adds the weather switches on ``site`` and the forecast row.
 Version 11 adds ``site.weather_rain_mm``.
+Version 12 replaces ``series``, ``sample``, and ``mqtt_log`` with
+readings, pump and solenoid reports, runs, and ``mqtt_message``.
 """
 
 from __future__ import annotations
@@ -301,3 +303,295 @@ def migrate_to_11(connection: sqlite3.Connection) -> None:
         )
     connection.execute("UPDATE schema_version SET version = 11")
     connection.commit()
+
+
+_HISTORY_TABLES = """
+CREATE TABLE IF NOT EXISTS sensor_state (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pump_state (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS solenoid_state (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sensor (
+    id INTEGER PRIMARY KEY,
+    prefix TEXT NOT NULL,
+    slot INTEGER NOT NULL,
+    channel INTEGER NOT NULL,
+    UNIQUE (prefix, slot, channel)
+);
+CREATE TABLE IF NOT EXISTS pump (
+    id INTEGER PRIMARY KEY,
+    prefix TEXT NOT NULL,
+    slot INTEGER NOT NULL,
+    UNIQUE (prefix, slot)
+);
+CREATE TABLE IF NOT EXISTS solenoid (
+    id INTEGER PRIMARY KEY,
+    prefix TEXT NOT NULL,
+    slot INTEGER NOT NULL,
+    channel INTEGER NOT NULL,
+    UNIQUE (prefix, slot, channel)
+);
+CREATE TABLE IF NOT EXISTS reading (
+    id INTEGER PRIMARY KEY,
+    sensor_id INTEGER NOT NULL REFERENCES sensor(id),
+    received_at INTEGER NOT NULL,
+    state_id INTEGER NOT NULL REFERENCES sensor_state(id),
+    value INTEGER,
+    object_id TEXT
+);
+CREATE INDEX IF NOT EXISTS reading_sensor_time ON reading (sensor_id, received_at);
+CREATE INDEX IF NOT EXISTS reading_object_time ON reading (object_id, received_at)
+    WHERE object_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS pump_report (
+    id INTEGER PRIMARY KEY,
+    pump_id INTEGER NOT NULL REFERENCES pump(id),
+    received_at INTEGER NOT NULL,
+    state_id INTEGER NOT NULL REFERENCES pump_state(id),
+    object_id TEXT
+);
+CREATE INDEX IF NOT EXISTS pump_report_pump_time ON pump_report (pump_id, received_at);
+CREATE INDEX IF NOT EXISTS pump_report_object_time ON pump_report (object_id, received_at)
+    WHERE object_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS solenoid_report (
+    id INTEGER PRIMARY KEY,
+    solenoid_id INTEGER NOT NULL REFERENCES solenoid(id),
+    received_at INTEGER NOT NULL,
+    state_id INTEGER NOT NULL REFERENCES solenoid_state(id),
+    object_id TEXT
+);
+CREATE INDEX IF NOT EXISTS solenoid_report_solenoid_time
+    ON solenoid_report (solenoid_id, received_at);
+CREATE INDEX IF NOT EXISTS solenoid_report_object_time
+    ON solenoid_report (object_id, received_at) WHERE object_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS run (
+    id INTEGER PRIMARY KEY,
+    schedule_id TEXT NOT NULL,
+    occurrence_start INTEGER NOT NULL,
+    started_at INTEGER,
+    ended_at INTEGER NOT NULL,
+    duration_seconds INTEGER NOT NULL,
+    pump_object_id TEXT NOT NULL,
+    pump_id INTEGER,
+    pump_started INTEGER NOT NULL,
+    outcome INTEGER NOT NULL,
+    water_l REAL NOT NULL,
+    cycles INTEGER NOT NULL,
+    on_seconds INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS run_schedule_start ON run (schedule_id, occurrence_start);
+CREATE INDEX IF NOT EXISTS run_start ON run (occurrence_start);
+CREATE TABLE IF NOT EXISTS run_solenoid (
+    run_id INTEGER NOT NULL REFERENCES run(id) ON DELETE CASCADE,
+    object_id TEXT NOT NULL,
+    solenoid_id INTEGER,
+    PRIMARY KEY (run_id, object_id)
+);
+CREATE TABLE IF NOT EXISTS mqtt_message (
+    id INTEGER PRIMARY KEY,
+    received_at INTEGER NOT NULL,
+    prefix TEXT NOT NULL REFERENCES controller(prefix) ON DELETE CASCADE,
+    slot INTEGER NOT NULL,
+    direction INTEGER NOT NULL CHECK (direction IN (0, 1)),
+    topic TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    object_id TEXT
+);
+CREATE INDEX IF NOT EXISTS mqtt_message_slot_time
+    ON mqtt_message (prefix, slot, received_at);
+CREATE INDEX IF NOT EXISTS mqtt_message_object_time
+    ON mqtt_message (object_id, received_at);
+CREATE INDEX IF NOT EXISTS mqtt_message_time ON mqtt_message (received_at);
+"""
+
+
+def migrate_to_12(connection: sqlite3.Connection) -> None:
+    """Add readings, runs, and the two retention settings.
+
+    Args:
+        connection: Open dashboard database on version 11. Existing
+            samples and MQTT lines are copied. Slot samples are left
+            out. A file that has no site table still advances.
+    """
+    from watering_dashboard.domain.device_state import (
+        PUMP_STATE_NAMES,
+        SENSOR_STATE_NAMES,
+        SOLENOID_STATE_NAMES,
+        pump_state,
+        sensor_state,
+        solenoid_state,
+    )
+
+    tables = {
+        str(row[0])
+        for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
+    connection.executescript(_HISTORY_TABLES)
+    for state_id, name in SENSOR_STATE_NAMES:
+        connection.execute(
+            "INSERT OR IGNORE INTO sensor_state (id, name) VALUES (?, ?)",
+            (state_id, name),
+        )
+    for state_id, name in PUMP_STATE_NAMES:
+        connection.execute(
+            "INSERT OR IGNORE INTO pump_state (id, name) VALUES (?, ?)",
+            (state_id, name),
+        )
+    for state_id, name in SOLENOID_STATE_NAMES:
+        connection.execute(
+            "INSERT OR IGNORE INTO solenoid_state (id, name) VALUES (?, ?)",
+            (state_id, name),
+        )
+    if "site" in tables:
+        columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(site)")}
+        if "history_years" not in columns:
+            connection.execute(
+                "ALTER TABLE site ADD COLUMN history_years INTEGER NOT NULL DEFAULT 5"
+            )
+        if "mqtt_retention_weeks" not in columns:
+            connection.execute(
+                "ALTER TABLE site ADD COLUMN mqtt_retention_weeks INTEGER NOT NULL DEFAULT 2"
+            )
+    if "schedule" in tables:
+        columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(schedule)")}
+        if "superseded_at" not in columns:
+            connection.execute("ALTER TABLE schedule ADD COLUMN superseded_at INTEGER")
+        if "supersedes" not in columns:
+            connection.execute("ALTER TABLE schedule ADD COLUMN supersedes TEXT")
+    if "schedule_runtime" in tables:
+        columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(schedule_runtime)")}
+        if "running_since" not in columns:
+            connection.execute("ALTER TABLE schedule_runtime ADD COLUMN running_since INTEGER")
+    if "sample" in tables and "series" in tables:
+        _copy_samples(connection, sensor_state, solenoid_state, pump_state)
+        connection.execute("DROP TABLE sample")
+        connection.execute("DROP TABLE series")
+    if "mqtt_log" in tables:
+        connection.execute(
+            """
+            INSERT INTO mqtt_message (
+                id, received_at, prefix, slot, direction, topic, payload, object_id
+            )
+            SELECT id, received_at, prefix, slot,
+                   CASE direction WHEN 'in' THEN 0 ELSE 1 END,
+                   topic, payload, object_id
+            FROM mqtt_log
+            """
+        )
+        connection.execute("DROP TABLE mqtt_log")
+    connection.execute("UPDATE schema_version SET version = 12")
+    connection.commit()
+
+
+def _copy_samples(connection: sqlite3.Connection, sensor_state, solenoid_state, pump_state) -> None:
+    """Copy channel samples into the reading tables.
+
+    Args:
+        connection: Open database that still has ``sample`` and ``series``.
+        sensor_state: Maps a sensor payload to a state id and raw count.
+        solenoid_state: Maps a solenoid payload to a state id.
+        pump_state: Maps a pump payload to a state id.
+    """
+    rows = connection.execute(
+        """
+        SELECT series.prefix, series.slot, series.kind, series.channel,
+               sample.payload, sample.received_at
+        FROM sample JOIN series ON series.id = sample.series_id
+        ORDER BY sample.received_at, sample.id
+        """
+    ).fetchall()
+    for row in rows:
+        kind = str(row["kind"])
+        prefix = str(row["prefix"])
+        slot = int(row["slot"])
+        payload = str(row["payload"])
+        received_at = int(row["received_at"])
+        channel = None if row["channel"] is None else int(row["channel"])
+        if kind == "sensor" and channel is not None:
+            parsed = sensor_state(payload)
+            if parsed is None:
+                continue
+            state_id, value = parsed
+            device = _device_id(connection, "sensor", prefix, slot, channel)
+            connection.execute(
+                """
+                INSERT INTO reading (sensor_id, received_at, state_id, value, object_id)
+                VALUES (?, ?, ?, ?, NULL)
+                """,
+                (device, received_at, state_id, value),
+            )
+        elif kind == "solenoid" and channel is not None:
+            state_id = solenoid_state(payload)
+            if state_id is None:
+                continue
+            device = _device_id(connection, "solenoid", prefix, slot, channel)
+            connection.execute(
+                """
+                INSERT INTO solenoid_report (solenoid_id, received_at, state_id, object_id)
+                VALUES (?, ?, ?, NULL)
+                """,
+                (device, received_at, state_id),
+            )
+        elif kind == "pump":
+            state_id = pump_state(payload)
+            if state_id is None:
+                continue
+            device = _device_id(connection, "pump", prefix, slot, None)
+            connection.execute(
+                """
+                INSERT INTO pump_report (pump_id, received_at, state_id, object_id)
+                VALUES (?, ?, ?, NULL)
+                """,
+                (device, received_at, state_id),
+            )
+
+
+def _device_id(
+    connection: sqlite3.Connection,
+    kind: str,
+    prefix: str,
+    slot: int,
+    channel: int | None,
+) -> int:
+    """Return the hardware row for one copied sample, inserting it when needed.
+
+    Args:
+        connection: Open database.
+        kind: ``sensor``, ``solenoid``, or ``pump``.
+        prefix: Controller topic prefix.
+        slot: Motherboard slot.
+        channel: Channel index. None for a pump.
+
+    Returns:
+        The device id.
+    """
+    if kind == "pump":
+        found = connection.execute(
+            "SELECT id FROM pump WHERE prefix = ? AND slot = ?",
+            (prefix, slot),
+        ).fetchone()
+        if found is not None:
+            return int(found["id"])
+        cursor = connection.execute(
+            "INSERT INTO pump (prefix, slot) VALUES (?, ?)",
+            (prefix, slot),
+        )
+        return int(cursor.lastrowid)
+    table = "sensor" if kind == "sensor" else "solenoid"
+    found = connection.execute(
+        f"SELECT id FROM {table} WHERE prefix = ? AND slot = ? AND channel = ?",
+        (prefix, slot, channel),
+    ).fetchone()
+    if found is not None:
+        return int(found["id"])
+    cursor = connection.execute(
+        f"INSERT INTO {table} (prefix, slot, channel) VALUES (?, ?, ?)",
+        (prefix, slot, channel),
+    )
+    return int(cursor.lastrowid)

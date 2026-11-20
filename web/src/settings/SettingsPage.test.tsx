@@ -18,6 +18,8 @@ describe("SettingsPage", () => {
     expect(html).toContain("Time zone UTC");
     expect(html).toContain("Latitude not set");
     expect(html).toContain("Longitude not set");
+    expect(html).toContain("Keep history 5 years");
+    expect(html).toContain("Keep messages 2 weeks");
     expect(html).not.toContain(">Save<");
     expect(html).toContain('aria-label="Style"');
     expect(html).toContain("Infographic");
@@ -48,6 +50,10 @@ describe("SettingsPage", () => {
     expect(html).toContain('aria-label="Time zone"');
     expect(html).toContain('aria-label="Latitude"');
     expect(html).toContain('aria-label="Longitude"');
+    expect(html).toContain('aria-label="Keep history"');
+    expect(html).toContain('aria-label="Keep messages"');
+    expect(html).toContain("20 years");
+    expect(html).toContain("52 weeks");
     expect(html).toContain("Australia/Sydney");
     expect(html).toContain("-33.5");
     expect(html).toContain("151.25");

@@ -5,7 +5,7 @@
 | Author | [placeholder] |
 | Date | 2026-09-26 |
 | Status | Draft |
-| Audience | Engineers implementing the dashboard. The firmware MQTT contract is already shipped and is the source of truth. |
+| Audience | Engineers implementing the dashboard. The firmware MQTT contract is already shipped and is the source of truth. Shipped history, retention, and schedule identity are in `docs/history.md`, `docs/persistence.md`, and `docs/reports.md`. |
 | Spec scope | Behaviour, module boundaries, and the PR sequence. This document does not add application code. |
 
 ## Overview

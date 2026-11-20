@@ -99,7 +99,7 @@ def test_empty_slot_forgets_channels_desired_and_links(tmp_path) -> None:
     assert repository.unlink_slot("watering", 1) == 0
     final, _left = repository.load_bindings()
     assert final == again
-    count = connection.execute("SELECT COUNT(*) FROM sample").fetchone()[0]
+    count = connection.execute("SELECT COUNT(*) FROM reading").fetchone()[0]
     assert count == 1
     connection.close()
 
@@ -160,10 +160,11 @@ def test_mqtt_log_is_newest_first_and_follows_the_object(tmp_path) -> None:
     assert [(row.payload) for row in repository.mqtt_log_for_prefix("watering", 2)] == ["off"]
     followed = [(row.slot, row.payload) for row in repository.mqtt_log_for_object("pump-house")]
     assert followed == [(2, "off"), (3, "3 off")]
-    assert repository.remember_sample("watering", 1, "slot", None, "Empty", _T0)
+    assert repository.remember_sample("watering", 1, "slot", None, "Empty", _T0) is False
+    assert repository.remember_sample("watering", 1, "pump", None, "off", _T0) is True
     assert repository.delete_controller("watering") is True
     assert repository.mqtt_log("watering", 2) == []
-    count = connection.execute("SELECT COUNT(*) FROM sample").fetchone()[0]
+    count = connection.execute("SELECT COUNT(*) FROM pump_report").fetchone()[0]
     assert count == 1
     connection.close()
 
@@ -214,7 +215,7 @@ def test_version_5_controller_gains_a_name(tmp_path) -> None:
     repository.migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 10
+    assert int(version["version"]) == 12
     assert repository.controller_records() == [("watering", "watering")]
     connection.close()
 
@@ -262,7 +263,7 @@ def test_version_7_channel_gains_a_null_fault_reason(tmp_path) -> None:
     Repository(connection).migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 10
+    assert int(version["version"]) == 12
     row = connection.execute("SELECT fault_reason FROM channel_cache").fetchone()
     assert row is not None
     assert row["fault_reason"] is None

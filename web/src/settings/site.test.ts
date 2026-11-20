@@ -11,6 +11,8 @@ const command = {
   weatherFetch: true,
   weatherIntervalHours: 6,
   weatherRain: "0.5",
+  historyYears: 5,
+  mqttWeeks: 2,
 };
 
 const stored = {
@@ -23,6 +25,8 @@ const stored = {
   weather_fetch: true,
   weather_interval_hours: 6,
   weather_rain_mm: 0.5,
+  history_years: 5,
+  mqtt_retention_weeks: 2,
 };
 
 describe("siteRequest", () => {
@@ -84,6 +88,8 @@ describe("siteRequest", () => {
       weather_fetch: true,
       weather_interval_hours: 6,
       weather_rain_mm: 0.5,
+      history_years: 5,
+      mqtt_retention_weeks: 2,
     });
     expect(siteRequest({ timezone: "UTC", latitude: "", longitude: "", ...command, weatherRain: "1.5" })).toEqual({
       timezone: "UTC",
@@ -116,6 +122,12 @@ describe("siteRequest", () => {
     });
     expect(siteRequest({ timezone: "UTC", latitude: "", longitude: "", ...command, overrideSeconds: 60 })).toEqual({
       error: "Choose how long an override lasts.",
+    });
+    expect(siteRequest({ timezone: "UTC", latitude: "", longitude: "", ...command, historyYears: 0 })).toEqual({
+      error: "Choose how many years of history to keep.",
+    });
+    expect(siteRequest({ timezone: "UTC", latitude: "", longitude: "", ...command, mqttWeeks: 53 })).toEqual({
+      error: "Choose how many weeks of messages to keep.",
     });
   });
 });
