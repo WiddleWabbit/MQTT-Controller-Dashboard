@@ -39,7 +39,7 @@ def _payloads(discovery: Discovery, overrides: set[tuple[str, int, int]] | None 
 
 
 def test_inventory_turns_every_input_on_until_it_reports() -> None:
-    """A count with no indexes turns on 1..count, then stops once each reports."""
+    """A count with no indexes turns on 1..count. Only ``connected`` stops that."""
     discovery = Discovery(("watering",))
     asked: dict[tuple[str, int], datetime] = {}
     discovery.observe("watering/slot/1", "Online Sensor addr=0x10", _T0)
@@ -51,10 +51,25 @@ def test_inventory_turns_every_input_on_until_it_reports() -> None:
     assert _payloads(discovery) == ["1 1 on", "1 2 on", "1 3 on"]
     discovery.observe("watering/slot/1/sensor/1", "connected 2500", _T0)
     discovery.observe("watering/slot/1/sensor/2", "disconnected", _T0)
-    assert _payloads(discovery) == ["1 3 on"]
+    assert _payloads(discovery) == ["1 2 on", "1 3 on"]
     discovery.observe("watering/slot/1/sensor/3", "connected 1", _T0)
-    assert _payloads(discovery) == []
+    assert _payloads(discovery) == ["1 2 on"]
     assert sensor_queries_due(discovery, asked, _T0 + timedelta(seconds=181)) == []
+
+
+def test_disconnected_before_the_count_still_commands_on() -> None:
+    """An open jack is still commanded on. The report stays disconnected."""
+    discovery = Discovery(("watering",))
+    discovery.observe("watering/slot/1", "Online Sensor addr=0x10", _T0)
+    discovery.observe("watering/slot/1/sensor/1", "disconnected", _T0)
+    discovery.observe("watering/slot/1/sensor/2", "disconnected", _T0)
+    discovery.observe("watering/slot/1/sensors", "3", _T0)
+    assert _payloads(discovery) == ["1 1 on", "1 2 on", "1 3 on"]
+    discovery.observe("watering/slot/1/sensor/3", "disconnected", _T0)
+    assert _payloads(discovery) == ["1 1 on", "1 2 on", "1 3 on"]
+    discovery.observe("watering/slot/1/sensor/1", "connected 2400", _T0)
+    assert _payloads(discovery) == ["1 2 on", "1 3 on"]
+    assert _payloads(discovery, {("watering", 1, 2)}) == ["1 2 off", "1 3 on"]
 
 
 def test_listed_indexes_do_not_limit_default_on() -> None:
