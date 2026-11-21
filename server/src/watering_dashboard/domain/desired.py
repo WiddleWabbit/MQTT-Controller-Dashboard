@@ -198,8 +198,8 @@ class DesiredState:
             seconds: How long a held-off input lasts. None clears nothing.
 
         Returns:
-            The inputs that were dropped, in stored order. Each one should
-            be commanded on again.
+            The inputs that were dropped, in stored order. The caller
+            commands one on when its report is ``off``.
         """
         if seconds is None:
             return ()

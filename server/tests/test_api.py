@@ -779,7 +779,7 @@ def _new_outbounds(app: object, before: int) -> list[tuple[str, str]]:
 
 
 def test_sensor_default_on_override_read_reset_and_zero() -> None:
-    """A sensor module turns its inputs on, and a manual off sticks.
+    """A sensor input is turned on when it reports off, and a manual off sticks.
 
     Zero stores the unclamped litres. History and the report then use it.
     """
@@ -819,9 +819,9 @@ def test_sensor_default_on_override_read_reset_and_zero() -> None:
         assert ("watering/sensor/connected", "1") in _new_outbounds(app, 0)
         _feed(app, client, "watering/slot/1/sensors", "3", _T0)
         turned = [payload for topic, payload in _new_outbounds(app, 0) if topic == "watering/sensor"]
-        assert "1 1 on" in turned
+        assert "1 1 on" not in turned
         assert "1 2 off" in turned
-        assert "1 3 on" in turned
+        assert "1 3 on" not in turned
         assert "1 2 on" not in turned
 
         _feed(app, client, "watering/slot/1/sensor/1", "connected 12000", _T0)
@@ -920,9 +920,7 @@ def test_sensor_override_survives_restart(tmp_path: Path) -> None:
         before = len(reopened.state.publisher.outbounds)
         _feed(reopened, client, "watering/slot/1/sensors", "3", _T0)
         payloads = [payload for _topic, payload in _new_outbounds(reopened, before)]
-        assert "1 1 on" not in payloads
-        assert "1 2 on" in payloads
-        assert "1 3 on" in payloads
+        assert payloads == []
         before = len(reopened.state.publisher.outbounds)
         _feed(reopened, client, "watering/slot/1/sensor/1", "connected 12000", _T0)
         assert ("watering/sensor", "1 1 off") in _new_outbounds(reopened, before)

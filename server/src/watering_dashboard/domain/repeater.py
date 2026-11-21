@@ -808,12 +808,11 @@ def sensor_commands_due(
 
     Returns:
         One QoS-1 retain-false ``P/sensor`` publish per input that
-        disagrees. Desired on publishes ``on`` when the report is missing,
-        ``off``, or ``disconnected``. ``disconnected`` is an open circuit
-        while the loop is driven, so ``on`` is sent again and the report
-        stays ``disconnected``. ``connected`` already matches desired on.
-        Desired off publishes ``off`` when the report is missing,
-        ``connected``, or ``disconnected``. ``fault`` and ``unavailable``
+        disagrees. Desired on publishes ``on`` only when the report is
+        ``off``. ``connected``, ``disconnected``, ``fault``,
+        ``unavailable``, and a missing report publish nothing. Desired
+        off publishes ``off`` when the report is missing, ``connected``,
+        or ``disconnected``. ``off``, ``fault``, and ``unavailable``
         publish nothing. A count of 0 or an unknown count publishes nothing.
     """
     outbounds: list[Outbound] = []
@@ -827,7 +826,7 @@ def sensor_commands_due(
                 if report is None or report in ("connected", "disconnected"):
                     outbounds.append(sensor_command(prefix, slot, channel, "off"))
                 continue
-            if report is None or report in ("off", "disconnected"):
+            if report == "off":
                 outbounds.append(sensor_command(prefix, slot, channel, "on"))
     return outbounds
 

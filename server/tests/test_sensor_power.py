@@ -38,8 +38,8 @@ def _payloads(discovery: Discovery, overrides: set[tuple[str, int, int]] | None 
     return [item.payload for item in sensor_commands_due(discovery, held)]
 
 
-def test_inventory_turns_every_input_on_until_it_reports() -> None:
-    """A count with no indexes turns on 1..count. Only ``connected`` stops that."""
+def test_inventory_commands_on_only_after_an_off_report() -> None:
+    """A count alone publishes nothing. ``off`` is commanded on until it changes."""
     discovery = Discovery(("watering",))
     asked: dict[tuple[str, int], datetime] = {}
     discovery.observe("watering/slot/1", "Online Sensor addr=0x10", _T0)
@@ -48,39 +48,63 @@ def test_inventory_turns_every_input_on_until_it_reports() -> None:
     assert sensor_queries_due(discovery, asked, _T0 + timedelta(seconds=1)) == []
     assert _payloads(discovery) == []
     discovery.observe("watering/slot/1/sensors", "3", _T0)
-    assert _payloads(discovery) == ["1 1 on", "1 2 on", "1 3 on"]
+    assert _payloads(discovery) == []
     discovery.observe("watering/slot/1/sensor/1", "connected 2500", _T0)
     discovery.observe("watering/slot/1/sensor/2", "disconnected", _T0)
-    assert _payloads(discovery) == ["1 2 on", "1 3 on"]
-    discovery.observe("watering/slot/1/sensor/3", "connected 1", _T0)
-    assert _payloads(discovery) == ["1 2 on"]
+    discovery.observe("watering/slot/1/sensor/3", "off", _T0)
+    assert _payloads(discovery) == ["1 3 on"]
+    assert _payloads(discovery) == ["1 3 on"]
+    discovery.observe("watering/slot/1/sensor/3", "disconnected", _T0)
+    assert _payloads(discovery) == []
     assert sensor_queries_due(discovery, asked, _T0 + timedelta(seconds=181)) == []
 
 
-def test_disconnected_before_the_count_still_commands_on() -> None:
-    """An open jack is still commanded on. The report stays disconnected."""
+def test_desired_on_accepts_every_report_except_off() -> None:
+    """Connected, disconnected, fault, unavailable, and silence publish nothing."""
+    discovery = Discovery(("watering",))
+    _sensor_slot(discovery)
+    assert _payloads(discovery) == []
+    discovery.observe("watering/slot/1/sensor/1", "connected 2500", _T0)
+    discovery.observe("watering/slot/1/sensor/2", "disconnected", _T0)
+    discovery.observe("watering/slot/1/sensor/3", "fault", _T0)
+    assert _payloads(discovery) == []
+    discovery.observe("watering/slot/1/sensor/1", "unavailable", _T0)
+    assert _payloads(discovery) == []
+    discovery.observe("watering/slot/1/sensor/2", "off", _T0)
+    assert _payloads(discovery) == ["1 2 on"]
+    discovery.observe("watering/slot/1/sensor/2", "connected 2400", _T0)
+    assert _payloads(discovery) == []
+
+
+def test_disconnected_does_not_command_on() -> None:
+    """An open jack is already acceptable. A held-off open jack is still turned off."""
     discovery = Discovery(("watering",))
     discovery.observe("watering/slot/1", "Online Sensor addr=0x10", _T0)
     discovery.observe("watering/slot/1/sensor/1", "disconnected", _T0)
     discovery.observe("watering/slot/1/sensor/2", "disconnected", _T0)
     discovery.observe("watering/slot/1/sensors", "3", _T0)
-    assert _payloads(discovery) == ["1 1 on", "1 2 on", "1 3 on"]
+    assert _payloads(discovery) == []
     discovery.observe("watering/slot/1/sensor/3", "disconnected", _T0)
-    assert _payloads(discovery) == ["1 1 on", "1 2 on", "1 3 on"]
+    assert _payloads(discovery) == []
     discovery.observe("watering/slot/1/sensor/1", "connected 2400", _T0)
-    assert _payloads(discovery) == ["1 2 on", "1 3 on"]
-    assert _payloads(discovery, {("watering", 1, 2)}) == ["1 2 off", "1 3 on"]
+    assert _payloads(discovery) == []
+    assert _payloads(discovery, {("watering", 1, 2)}) == ["1 2 off"]
+    discovery.observe("watering/slot/1/sensor/2", "off", _T0)
+    assert _payloads(discovery) == ["1 2 on"]
+    assert _payloads(discovery, {("watering", 1, 2)}) == []
 
 
-def test_listed_indexes_do_not_limit_default_on() -> None:
-    """``3 1`` still commands every input until its own report arrives."""
+def test_listed_indexes_do_not_command_on() -> None:
+    """``3 1`` waits for that input's own ``off``. The index is not a command."""
     discovery = Discovery(("watering",))
     _sensor_slot(discovery, "3 1")
-    assert _payloads(discovery) == ["1 1 on", "1 2 on", "1 3 on"]
+    assert _payloads(discovery) == []
+    discovery.observe("watering/slot/1/sensor/2", "off", _T0)
+    assert _payloads(discovery) == ["1 2 on"]
 
 
 def test_count_zero_and_unavailable_publish_nothing() -> None:
-    """An empty module and a failed read are not commanded."""
+    """An empty module, a failed read, and a silent input are not commanded."""
     discovery = Discovery(("watering",))
     _sensor_slot(discovery, "0")
     assert _payloads(discovery) == []
@@ -89,23 +113,30 @@ def test_count_zero_and_unavailable_publish_nothing() -> None:
     discovery.observe("watering/slot/1/sensors", "3", _T0)
     discovery.observe("watering/slot/1/sensor/1", "unavailable", _T0)
     discovery.observe("watering/slot/1/sensor/2", "fault", _T0)
+    assert _payloads(discovery) == []
+    discovery.observe("watering/slot/1/sensor/3", "off", _T0)
     assert _payloads(discovery) == ["1 3 on"]
 
 
 def test_override_republishes_off_and_a_surprise_off_turns_back_on() -> None:
-    """Held off stays off. Desired on publishes on again when the report is off."""
+    """Held off stays off. Desired on publishes on again only when the report is off."""
     discovery = Discovery(("watering",))
     _sensor_slot(discovery)
     overrides = {("watering", 1, 2)}
-    assert _payloads(discovery, overrides) == ["1 1 on", "1 2 off", "1 3 on"]
+    assert _payloads(discovery, overrides) == ["1 2 off"]
     discovery.observe("watering/slot/1/sensor/2", "off", _T0)
     assert "1 2 off" not in _payloads(discovery, overrides)
     discovery.observe("watering/slot/1/sensor/2", "connected 9", _T0)
     assert "1 2 off" in _payloads(discovery, overrides)
     discovery.observe("watering/slot/1/sensor/2", "disconnected", _T0)
     assert "1 2 off" in _payloads(discovery, overrides)
+    discovery.observe("watering/slot/1/sensor/2", "fault", _T0)
+    assert "1 2 off" not in _payloads(discovery, overrides)
+    discovery.observe("watering/slot/1/sensor/2", "unavailable", _T0)
+    assert "1 2 off" not in _payloads(discovery, overrides)
     discovery.observe("watering/slot/1/sensor/1", "off", _T0)
     assert "1 1 on" in _payloads(discovery, overrides)
+    assert "1 2 off" not in _payloads(discovery, overrides)
 
 
 def test_missing_report_while_overridden_publishes_off() -> None:
@@ -116,7 +147,7 @@ def test_missing_report_while_overridden_publishes_off() -> None:
 
 
 def test_leaving_the_sensor_module_clears_reports() -> None:
-    """A later return commands on immediately, including after a connected report."""
+    """A later return waits for ``off``. A connected report from the last visit is gone."""
     discovery = Discovery(("watering",))
     _sensor_slot(discovery, "1")
     discovery.observe("watering/slot/1/sensor/1", "connected 2500", _T0)
@@ -124,6 +155,8 @@ def test_leaving_the_sensor_module_clears_reports() -> None:
     discovery.observe("watering/slot/1", "Empty", _T0)
     discovery.observe("watering/slot/1", "Online Sensor addr=0x10", _T0)
     discovery.observe("watering/slot/1/sensors", "1", _T0)
+    assert _payloads(discovery) == []
+    discovery.observe("watering/slot/1/sensor/1", "off", _T0)
     assert _payloads(discovery) == ["1 1 on"]
 
 
