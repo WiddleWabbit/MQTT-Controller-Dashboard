@@ -11,7 +11,7 @@ export type SensorState = "on" | "off" | "reset" | "read";
 
 /** Words the tank page shows for a sensor report. */
 export interface SensorStatusWord {
-  word: "On" | "Off" | "Fault" | "Disconnected" | "Unavailable";
+  word: "On (Connected)" | "Off" | "Fault" | "On (Disconnected)" | "Unavailable";
   tone: "on" | "fault" | "plain";
 }
 
@@ -64,7 +64,8 @@ export function tankZeroBody(): { state: "zero" } {
 /**
  * Map a sensor report to the tank page's status word.
  *
- * `connected` with a raw count is On. `disconnected` stays its own word.
+ * `connected` with a raw count is On (Connected). An open jack is
+ * On (Disconnected). Off, Fault, and Unavailable keep those words.
  * Anything else has no chip.
  *
  * @param payload - Latest sensor payload.
@@ -73,7 +74,7 @@ export function tankZeroBody(): { state: "zero" } {
 export function sensorStatusWord(payload: string): SensorStatusWord | null {
   const head = payload.trim().split(" ")[0] ?? "";
   if (head === "connected") {
-    return { word: "On", tone: "on" };
+    return { word: "On (Connected)", tone: "on" };
   }
   if (head === "off") {
     return { word: "Off", tone: "plain" };
@@ -82,7 +83,7 @@ export function sensorStatusWord(payload: string): SensorStatusWord | null {
     return { word: "Fault", tone: "fault" };
   }
   if (head === "disconnected") {
-    return { word: "Disconnected", tone: "plain" };
+    return { word: "On (Disconnected)", tone: "plain" };
   }
   if (head === "unavailable") {
     return { word: "Unavailable", tone: "plain" };

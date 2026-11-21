@@ -335,7 +335,7 @@ describe("ObjectPage", () => {
       reported: [sensor],
       levels: [],
     });
-    expect(signedOut).toContain("On");
+    expect(signedOut).toContain("On (Connected)");
     expect(signedOut).toContain("status-word is-on");
     expect(signedOut).not.toContain('aria-label="On"');
     expect(signedOut).not.toContain('aria-label="Off"');
@@ -405,7 +405,7 @@ describe("ObjectPage", () => {
       authenticated: true,
       onCommand: () => undefined,
     });
-    expect(openJack).toContain("Disconnected");
+    expect(openJack).toContain("On (Disconnected)");
     expect(openJack).not.toContain("is-on");
     expect(openJack).not.toContain('aria-label="Reset"');
 

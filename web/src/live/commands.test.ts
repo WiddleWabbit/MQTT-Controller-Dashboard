@@ -40,11 +40,11 @@ describe("sensor commands", () => {
   });
 
   it("names connected, off, fault, disconnected, and unavailable", () => {
-    expect(sensorStatusWord("connected 2500")).toEqual({ word: "On", tone: "on" });
-    expect(sensorStatusWord("connected -4")).toEqual({ word: "On", tone: "on" });
+    expect(sensorStatusWord("connected 2500")).toEqual({ word: "On (Connected)", tone: "on" });
+    expect(sensorStatusWord("connected -4")).toEqual({ word: "On (Connected)", tone: "on" });
     expect(sensorStatusWord("off")).toEqual({ word: "Off", tone: "plain" });
     expect(sensorStatusWord("fault")).toEqual({ word: "Fault", tone: "fault" });
-    expect(sensorStatusWord("disconnected")).toEqual({ word: "Disconnected", tone: "plain" });
+    expect(sensorStatusWord("disconnected")).toEqual({ word: "On (Disconnected)", tone: "plain" });
     expect(sensorStatusWord("unavailable")).toEqual({ word: "Unavailable", tone: "plain" });
     expect(sensorStatusWord("ON")).toBeNull();
   });
