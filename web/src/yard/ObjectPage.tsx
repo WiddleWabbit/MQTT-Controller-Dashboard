@@ -19,6 +19,7 @@ import type { DesiredBit, MqttLogLine, ReportedChannel, SlotView } from "../live
 import { controllerBoard } from "./controllerBoard";
 import type { BindingItem, SceneObject } from "./types";
 import { HistoryChart } from "../reports/HistoryChart";
+import { litresText } from "../reports/window";
 import { applyObjectDetails, orderedOfType, type WalkType } from "./walk";
 import type { TankLevelView } from "./YardView";
 
@@ -861,16 +862,16 @@ function ObjectLog(props: { objectId: string; name: string; onClose: () => void 
 }
 
 /**
- * Grouped digits, or an em dash when the value is unset.
+ * Whole litres, or an em dash when the value is unset.
  *
  * @param value - A litre reading or a capacity.
- * @returns Text for the card.
+ * @returns Grouped text for the card. `148.798` is `149`.
  */
 function digits(value: number | null): string {
   if (value === null) {
     return "—";
   }
-  return value.toLocaleString("en-AU");
+  return litresText(value);
 }
 
 /**

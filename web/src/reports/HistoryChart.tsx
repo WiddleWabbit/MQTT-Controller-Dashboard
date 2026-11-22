@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   chartSeries,
   historyPath,
+  litreAxisLabels,
   onDurationText,
   type HistoryResponse,
   type HistorySpan,
@@ -85,6 +86,10 @@ export function HistoryChart(props: { objectId: string }) {
           height: 220,
           legend: { show: false },
           cursor: { drag: { x: false, y: false } },
+          axes: [
+            {},
+            kind === "tank" ? { values: (_self, splits) => litreAxisLabels(splits) } : {},
+          ],
           series: [
             {},
             {

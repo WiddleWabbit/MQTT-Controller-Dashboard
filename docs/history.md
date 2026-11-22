@@ -36,7 +36,7 @@ An accepted MQTT report updates the in-memory cache, then `remember_sample` in t
 
 The read follows the yard object. A row stored with that object id is included. A row stored with no object id is included when it is on the hardware linked now, so samples copied from the older tables still chart. After a rebind, those older rows stay on the previous hardware.
 
-The body is the object id, its type, the window, `on_seconds`, and `points`. Each point has `received_at`, `payload`, `litres`, and `fill_fraction`. Zone and pump numbers are null. A tank point uses `tank_level` on the current capacity, raw points, and zero offset. Editing the two raw points or the zero offset reinterprets old samples. The UI does not recompute litres.
+The body is the object id, its type, the window, `on_seconds`, and `points`. Each point has `received_at`, `payload`, `litres`, and `fill_fraction`. Zone and pump numbers are null. A tank point uses `tank_level` on the current capacity, raw points, and zero offset. Editing the two raw points or the zero offset reinterprets old samples. The UI does not recompute litres. The tank page, the phone row, and the chart axis show those litres as whole numbers.
 
 An unknown object id is 404 `not_found`. A bad or missing window is 400 `bad_query`. An unbound object, or a decor, plant, or controller, is 200 with no points. A zone or pump with no samples has `on_seconds` 0.
 

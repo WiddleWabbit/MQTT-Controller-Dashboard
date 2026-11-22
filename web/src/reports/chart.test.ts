@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chartSeries, historyPath, type HistoryResponse } from "./chart";
+import { chartSeries, historyPath, litreAxisLabels, type HistoryResponse } from "./chart";
 
 const fixture: HistoryResponse = {
   object_id: "tank-main",
@@ -61,6 +61,12 @@ describe("chartSeries", () => {
     for (const path of names) {
       expect((sources[path] ?? "").includes("buck" + "et"), path).toBe(false);
     }
+  });
+});
+
+describe("litreAxisLabels", () => {
+  it("labels tank ticks as whole litres", () => {
+    expect(litreAxisLabels([148.798, 10.4, 10.5, 18400])).toEqual(["149", "10", "11", "18,400"]);
   });
 });
 

@@ -300,6 +300,30 @@ describe("ObjectPage", () => {
     expect(bare).not.toContain('aria-label="Zero"');
   });
 
+  it("shows a tank reading as whole litres", () => {
+    const tank: SceneObject = {
+      id: "tank-house",
+      type: "tank",
+      name: "House tank",
+      position: { x: 0, y: 0, z: 0 },
+      size: { x: 3, y: 2, z: 3 },
+      facing: 0,
+      colour: "blue",
+      capacity_litres: 2000,
+    };
+    const html = markup({
+      type: "tank",
+      object: tank,
+      binding: undefined,
+      reported: [],
+      levels: [{ object_id: "tank-house", litres: 148.798, fill_fraction: 0.07, raw: 5546 }],
+    });
+    expect(html).toContain("149");
+    expect(html).not.toContain("148.798");
+    expect(html).toContain("2,000");
+    expect(html).toContain("5546");
+  });
+
   it("offers sensor rings on a linked tank and Reset only while faulted", () => {
     const tank: SceneObject = {
       id: "tank-house",

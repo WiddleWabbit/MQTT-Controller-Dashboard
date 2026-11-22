@@ -54,4 +54,22 @@ describe("PhoneHome", () => {
     expect(html).not.toContain("tank-bar");
     expect(html).not.toContain("<canvas");
   });
+
+  it("shows a tank reading as whole litres", () => {
+    const html = renderToStaticMarkup(
+      <PhoneHome
+        objects={[tank]}
+        bindings={[]}
+        reported={[]}
+        levels={[{ object_id: "tank-rain", litres: 148.798 }]}
+        schedules={[]}
+        now={new Date("2026-10-18T06:12:00+08:00")}
+        timeZone="Australia/Perth"
+        onOpen={() => undefined}
+      />,
+    );
+    expect(html).toContain("149");
+    expect(html).not.toContain("148.798");
+    expect(html).toContain("25,500");
+  });
 });

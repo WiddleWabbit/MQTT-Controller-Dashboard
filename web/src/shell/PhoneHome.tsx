@@ -1,4 +1,5 @@
 import type { ReportedChannel } from "../live/types";
+import { litresText } from "../reports/window";
 import { clockFromMinute, type ScheduleRow } from "../schedules/form";
 import type { BindingItem, SceneObject } from "../yard/types";
 import { phoneHome } from "./phone";
@@ -9,22 +10,22 @@ export type PhoneOpen =
   | { kind: "tank" | "zone" | "pump"; id: string };
 
 /**
- * Grouped digits, or an em dash when the value is unset.
+ * Whole litres, or an em dash when the value is unset.
  *
  * @param value - Litres or capacity.
- * @returns Text for the row.
+ * @returns Text for the row. `148.798` is `149`.
  */
 function digits(value: number | null): string {
   if (value === null) {
     return "—";
   }
-  return value.toLocaleString("en-AU");
+  return litresText(value);
 }
 
 /**
  * The Rows home: On now, Later, then tanks, pumps, and zones.
  *
- * A tank row is litres and percent. It does not draw a level bar.
+ * A tank row is whole litres and percent. It does not draw a level bar.
  * Tapping a run opens that schedule. Tapping a block opens its page.
  *
  * @param props - The yard, the live rows, and the open handler.

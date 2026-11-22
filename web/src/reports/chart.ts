@@ -1,3 +1,5 @@
+import { litresText } from "./window";
+
 /** How far back a history chart looks. */
 export type HistorySpan = "24h" | "7d" | "30d" | "1y";
 
@@ -60,6 +62,18 @@ export function chartSeries(history: HistoryResponse): { x: number[]; y: Array<n
     y.push(history.kind === "tank" ? point.litres : point.payload === "on" ? 1 : 0);
   }
   return { x, y };
+}
+
+/**
+ * Whole-litre labels for a tank chart's value axis.
+ *
+ * The plotted series stays at full precision. Only the tick text is rounded.
+ *
+ * @param splits - Tick values in litres.
+ * @returns One grouped integer per tick. `148.798` is `149`.
+ */
+export function litreAxisLabels(splits: readonly number[]): string[] {
+  return splits.map((split) => litresText(split));
 }
 
 /**
