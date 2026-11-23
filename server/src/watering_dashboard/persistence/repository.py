@@ -264,8 +264,11 @@ class Repository:
         """
         self._connection = connection
 
-    def migrate(self) -> None:
+    def migrate(self) -> int:
         """Create version 1, then advance through history.
+
+        Returns:
+            The schema version stored after this call.
 
         Raises:
             RuntimeError: The file is newer than this process understands.
@@ -305,6 +308,10 @@ class Repository:
             migrate_to_11(self._connection)
         if version < 12:
             migrate_to_12(self._connection)
+        stored = self._connection.execute("SELECT version FROM schema_version").fetchone()
+        if stored is None:
+            raise RuntimeError("unsupported schema version: None")
+        return int(stored["version"])
 
     def seed_controllers_if_empty(self, prefixes: tuple[str, ...] | list[str], now: datetime) -> None:
         """Copy config prefixes into an empty controller table.

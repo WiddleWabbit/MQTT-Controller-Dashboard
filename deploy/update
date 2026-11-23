@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Install Python packages, build the page, then restart. A failed build leaves the service running.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+if [[ "$(id -u)" -eq 0 ]]; then
+  echo "Run ./deploy/update as your user, not with sudo."
+  exit 1
+fi
+
+if [[ ! -x "$ROOT/server/.venv/bin/pip" ]]; then
+  echo "Run sudo ./deploy/install first."
+  exit 1
+fi
+
+# shellcheck source=check.sh
+source "$ROOT/deploy/check.sh"
+require_node
+
+echo "Building. The running dashboard stays up until this finishes."
+"$ROOT/server/.venv/bin/pip" install -e "$ROOT/server"
+( cd "$ROOT/web" && npm ci && npm run build )
+sudo systemctl restart watering-dashboard
+echo "Restarted. Startup migrates /var/lib/watering-dashboard/dashboard.sqlite."

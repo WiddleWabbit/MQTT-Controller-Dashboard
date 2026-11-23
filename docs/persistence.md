@@ -2,6 +2,8 @@
 
 One SQLite file in WAL mode, `synchronous=NORMAL`, foreign keys on, busy timeout 5 seconds. The domain does not open it. `persistence/repository.py` does, on the asyncio thread. Routes that touch it are `async def` so they are not run on FastAPI's thread pool.
 
+On the Pi that file is `/var/lib/watering-dashboard/dashboard.sqlite`. Deleting it and the `-wal` and `-shm` sidecars while the service is stopped clears the household. The commands are in [deployment](deployment.md).
+
 Schema version 1 holds `operator`, `session`, `controller`, `slot_cache`, `channel_cache`, `desired_solenoid`, and `desired_pump`. The operator row is the argon2id hash. The session row stores the SHA-256 of the cookie, not the cookie. An empty controller table is filled from `[mqtt] prefixes` once; later prefixes come from the logged-in page.
 
 Version 2, in `persistence/migrations.py`, adds `layout` (one JSON document and a revision), `binding_set` (one revision for the whole set), and `binding` (one row per linked object). The layout text is `{"north": 0, "objects": [...]}`. A row that is still only the object list, from an older file, loads with north 0. That does not bump the schema version. A new file, and a version 1 file opened by this process, are seeded with the starter yard and binding revision 1. Replacing the binding set increments that one integer and, in the same transaction, writes any solenoid or pump row the rebind turned off.

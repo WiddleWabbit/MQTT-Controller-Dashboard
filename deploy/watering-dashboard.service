@@ -1,0 +1,21 @@
+[Unit]
+Description=Watering dashboard
+After=network-online.target mosquitto.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+WorkingDirectory=@ROOT@
+Environment=WATERING_CONFIG=@ROOT@/config.toml
+ExecStart=@ROOT@/server/.venv/bin/watering-dashboard
+Restart=on-failure
+RestartSec=3
+TimeoutStartSec=30
+TimeoutStopSec=20
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

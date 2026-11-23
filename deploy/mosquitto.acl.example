@@ -1,0 +1,23 @@
+# Example only. deploy/install does not copy this into Mosquitto.
+# The dashboard user can read slot status and write the three command topics.
+# A controller user can publish its own slot status and read those commands.
+
+user dashboard
+topic read +/slot/#
+topic read +/controller
+topic write +/solenoids
+topic write +/solenoids/connected
+topic write +/pump
+topic write +/sensor
+topic write +/sensor/connected
+topic write +/sensor/read
+
+user controller-watering
+topic write watering/slot/#
+topic write watering/controller
+topic read watering/solenoids
+topic read watering/solenoids/connected
+topic read watering/pump
+topic read watering/sensor
+topic read watering/sensor/connected
+topic read watering/sensor/read

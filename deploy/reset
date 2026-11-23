@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Stop the service, delete the database and its WAL sidecars, and start again.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+if [[ "$(id -u)" -ne 0 ]]; then
+  echo "Run: sudo ./deploy/reset"
+  exit 1
+fi
+
+PY="$ROOT/server/.venv/bin/python"
+if [[ ! -x "$PY" ]]; then
+  echo "Run sudo ./deploy/install first."
+  exit 1
+fi
+
+FILES="$("$PY" -m watering_dashboard.service_unit database-files --config "$ROOT/config.toml")"
+systemctl stop watering-dashboard
+while IFS= read -r file; do
+  if [[ -n "$file" ]]; then
+    rm -f -- "$file"
+  fi
+done <<< "$FILES"
+systemctl start watering-dashboard
+echo "Cleared the database. Create the account again."
+echo "The setup token is in: journalctl -u watering-dashboard -n 40"

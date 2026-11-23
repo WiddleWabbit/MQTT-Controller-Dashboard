@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI
@@ -58,6 +59,7 @@ from watering_dashboard.domain.repeater import (
     solenoid_masks_due,
 )
 from watering_dashboard.domain.subscriptions import matching_prefix
+from watering_dashboard.page import default_page_dist, install_page
 from watering_dashboard.persistence.database import connect
 from watering_dashboard.persistence.repository import Repository
 from watering_dashboard.schedule_service import advance_plan, due_outbounds, release_one
@@ -267,6 +269,7 @@ def create_app(
     login_delay: Callable[[float], Awaitable[None]] | None = None,
     weather_client: ForecastSource | None = None,
     start_weather: bool = False,
+    page_dist: Path | None = None,
 ) -> FastAPI:
     """Build the watcher application.
 
@@ -281,6 +284,9 @@ def create_app(
             The process entry point passes the Open-Meteo client.
         start_weather: When True, a task fetches on startup and once a
             minute thereafter. Tests call ``refresh_weather`` themselves.
+        page_dist: Built page directory. None leaves ``/`` unserved, which
+            is what the tests use. The process entry point passes
+            ``web/dist``.
 
     Returns:
         A FastAPI app with ``ingest`` on ``app.state``.
@@ -845,7 +851,9 @@ def create_app(
         app.state.loop = loop_box["loop"]
         connection_db = connect(config.sqlite_path)
         repository = Repository(connection_db)
-        repository.migrate()
+        version = repository.migrate()
+        shown = config.sqlite_path if config.sqlite_path else "(memory)"
+        _LOG.info("database %s schema %s", shown, version)
         repository.seed_controllers_if_empty(config.prefixes, now())
         prefixes = repository.controllers()
         cache.replace_prefixes(prefixes)
@@ -912,6 +920,8 @@ def create_app(
         from watering_dashboard.persistence.browser import DatabaseBrowser
 
         install_database_routes(app, accounts, DatabaseBrowser(connection_db), now)
+        if page_dist is not None:
+            install_page(app, page_dist)
 
         async def _retain() -> None:
             while True:
@@ -1507,6 +1517,7 @@ def app_from_env() -> FastAPI:
         load_config(config_path()),
         weather_client=OpenMeteoClient(),
         start_weather=True,
+        page_dist=default_page_dist(),
     )
 
 

@@ -93,6 +93,10 @@ docs/history.md
 docs/reports.md
 docs/site.md
 docs/deployment.md
+deploy/install
+deploy/update
+deploy/reset
+deploy/check.sh
 deploy/watering-dashboard.service
 deploy/mosquitto.acl.example
 config.example.toml

@@ -49,7 +49,7 @@ Setup gate, while the operator table is empty. Process start mints a one-time to
 
 Status codes: 200 reads, 201 setup, 204 success with no body, 202 accepted but not published, 400 bad body, 401 missing session on a write or on `/db`, or a bad setup token from a non-loopback address, 403 WebSocket `Origin` host mismatch, 404 unknown object, 409 conflict (revision, fault, setup already done, binding, schedule reference).
 
-Dev serves the UI from Vite and proxies `/api`, `/db`, and the WebSocket to uvicorn, so the browser stays on one origin. Production mounts `web/dist` after the API routes, with an SPA fallback to `index.html` for paths that are not `/api` or `/db`. No CORS middleware. No `Access-Control-Allow-Origin: *`.
+Dev serves the UI from Vite and proxies `/api`, `/db`, and the WebSocket to uvicorn, so the browser stays on one origin. Production mounts `web/dist` after the API routes, with an SPA fallback to `index.html` for paths that are not `/api` or `/db`. A path with a file suffix that is not in the build is 404. When `web/dist/index.html` is missing, `/` returns 503 and names `deploy/update`. No CORS middleware. No `Access-Control-Allow-Origin: *`.
 
 CSRF: the cookie is host-only and SameSite=Lax, and mutations are JSON POSTs. A page on another host does not get the cookie. v1 does not add a CSRF token.
 
