@@ -1,32 +1,32 @@
+import { useEffect } from "react";
+
 /**
- * Login and first-time setup. Commands stay on the status page.
+ * Login button, or log out once a session is open.
  *
- * The mark stays visible on the collapsed rail. The fields sit in
- * `.rail-extra` so the rail can clip them until hover or focus.
+ * The password fields live in {@link AccountDialog}. The rail and the
+ * phone settings page only keep the button.
  *
- * @param props - Session and the two submit handlers.
+ * @param props - Where the control sits, and the two actions.
+ * @param props.place - `rail` hides the word until the rail opens. `page` shows it.
  * @param props.authenticated - Whether a session cookie is live.
- * @param props.message - Login or setup error text.
- * @param props.onLogin - Posts the password.
- * @param props.onSetup - Posts the password and optional setup token.
+ * @param props.onOpen - Opens the account dialog.
  * @param props.onLogout - Deletes the session.
- * @returns The account controls.
+ * @returns The account control.
  */
 export function AccountPanel(props: {
+  place: "rail" | "page";
   authenticated: boolean;
-  message: string;
-  onLogin: (password: string) => void;
-  onSetup: (password: string, setupToken: string) => void;
+  onOpen: () => void;
   onLogout: () => void;
 }) {
-  return (
-    <div className={props.authenticated ? "account account-in" : "account"}>
-      <span className="account-mark" aria-hidden="true">
-        {props.authenticated ? <PersonIcon /> : <LoginIcon />}
-      </span>
-      {props.authenticated ? (
+  if (props.authenticated) {
+    return (
+      <div className="account account-in">
+        <span className="account-mark" aria-hidden="true">
+          <PersonIcon />
+        </span>
         <form
-          className="rail-extra"
+          className={props.place === "rail" ? "rail-extra" : undefined}
           onSubmit={(event) => {
             event.preventDefault();
             props.onLogout();
@@ -34,41 +34,111 @@ export function AccountPanel(props: {
         >
           <button type="submit">Log out</button>
         </form>
-      ) : (
-        <div className="rail-extra">
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              const data = new FormData(event.currentTarget);
-              props.onLogin(String(data.get("password") ?? ""));
-            }}
-          >
-            <label>
-              Password
-              <input name="password" type="password" autoComplete="current-password" />
-            </label>
-            <button type="submit">Log in</button>
-          </form>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              const data = new FormData(event.currentTarget);
-              props.onSetup(String(data.get("password") ?? ""), String(data.get("setup_token") ?? ""));
-            }}
-          >
+      </div>
+    );
+  }
+  return (
+    <div className="account">
+      <button type="button" className="account-open" aria-label="Log in" onClick={() => props.onOpen()}>
+        <span className="account-mark" aria-hidden="true">
+          <LoginIcon />
+        </span>
+        <span className={props.place === "rail" ? "rail-label" : "account-label"}>Log in</span>
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Card for the first password or for a later login.
+ *
+ * Before the session reply, the card waits. A veil click, Cancel, or
+ * Escape closes it. The caller switches the fields when login reports
+ * that setup is still required, or when setup finds an account.
+ *
+ * @param props - Which fields to show, and the submit handlers.
+ * @param props.setupRequired - True before the first account. Null until the session reply.
+ * @param props.message - Login or setup error text.
+ * @param props.onLogin - Posts the password.
+ * @param props.onSetup - Posts the password and optional setup token.
+ * @param props.onCancel - Closes the card.
+ * @returns The dialog.
+ */
+export function AccountDialog(props: {
+  setupRequired: boolean | null;
+  message: string;
+  onLogin: (password: string) => void;
+  onSetup: (password: string, setupToken: string) => void;
+  onCancel: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        props.onCancel();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [props.onCancel]);
+
+  let title = "Account";
+  if (props.setupRequired === true) {
+    title = "Create account";
+  } else if (props.setupRequired === false) {
+    title = "Log in";
+  }
+  return (
+    <div className="account-lightbox" onClick={() => props.onCancel()}>
+      <form
+        className="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="account-title"
+        onClick={(event) => event.stopPropagation()}
+        onSubmit={(event) => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          if (props.setupRequired === true) {
+            props.onSetup(String(data.get("password") ?? ""), String(data.get("setup_token") ?? ""));
+            return;
+          }
+          if (props.setupRequired === false) {
+            props.onLogin(String(data.get("password") ?? ""));
+          }
+        }}
+      >
+        <h2 id="account-title">{title}</h2>
+        {props.setupRequired === null ? <p>Checking the account.</p> : null}
+        {props.setupRequired === true ? (
+          <>
             <label>
               First password
-              <input name="password" type="password" autoComplete="new-password" />
+              <input name="password" type="password" autoComplete="new-password" autoFocus />
             </label>
             <label>
               Setup token
               <input name="setup_token" autoComplete="off" />
             </label>
-            <button type="submit">Create account</button>
-          </form>
-          {props.message ? <p className="warn">{props.message}</p> : null}
+          </>
+        ) : null}
+        {props.setupRequired === false ? (
+          <label>
+            Password
+            <input name="password" type="password" autoComplete="current-password" autoFocus />
+          </label>
+        ) : null}
+        {props.message ? <p className="warn">{props.message}</p> : null}
+        <div className="actions">
+          <button type="button" className="ghost" onClick={() => props.onCancel()}>
+            Cancel
+          </button>
+          {props.setupRequired === null ? null : (
+            <button type="submit" className="primary">
+              {props.setupRequired ? "Create account" : "Log in"}
+            </button>
+          )}
         </div>
-      )}
+      </form>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AccountPanel } from "./AccountPanel";
+import { AccountDialog, AccountPanel } from "./AccountPanel";
 import { Editor, EditorFrame } from "./editor/Editor";
 import { createObject, dropSourceTank, nextPlacement } from "./editor/edit";
 import { applySnapshot } from "./live/applySnapshot";
@@ -57,6 +57,8 @@ export function App() {
   const [layout, setLayout] = useState<YardLayout | null>(null);
   const [bindings, setBindings] = useState<BindingSet | null>(null);
   const [authenticated, setAuthenticated] = useState(false);
+  const [setupRequired, setSetupRequired] = useState<boolean | null>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [notice, setNotice] = useState("");
   const [ready, setReady] = useState(false);
@@ -104,9 +106,10 @@ export function App() {
     let cancelled = false;
     void fetch("/api/session", { credentials: "same-origin" })
       .then((response) => response.json())
-      .then((body: { authenticated?: boolean }) => {
+      .then((body: { authenticated?: boolean; setup_required?: boolean }) => {
         if (!cancelled) {
           setAuthenticated(body.authenticated === true);
+          setSetupRequired(body.setup_required === true);
         }
       })
       .catch(() => {
@@ -628,11 +631,14 @@ export function App() {
     void postJson("/api/login", { password }).then((response) => {
       if (response.status === 204) {
         setAuthenticated(true);
+        setSetupRequired(false);
+        setAccountOpen(false);
         setMessage("");
         return;
       }
       if (response.status === 409) {
-        setMessage("Set the first password below. From another computer, use the setup token printed by the server.");
+        setSetupRequired(true);
+        setMessage("Set the first password. From another computer, use the setup token printed by the server.");
         return;
       }
       setMessage("That password was not accepted.");
@@ -647,10 +653,13 @@ export function App() {
     void postJson("/api/setup", body).then((response) => {
       if (response.status === 201) {
         setAuthenticated(true);
+        setSetupRequired(false);
+        setAccountOpen(false);
         setMessage("");
         return;
       }
       if (response.status === 409) {
+        setSetupRequired(false);
         setMessage("An account already exists. Log in.");
         return;
       }
@@ -666,6 +675,18 @@ export function App() {
   };
 
   const weather = yardWeather(snapshot?.weather?.grade);
+  const accountDialog = accountOpen ? (
+    <AccountDialog
+      setupRequired={setupRequired}
+      message={message}
+      onLogin={signIn}
+      onSetup={setUp}
+      onCancel={() => {
+        setAccountOpen(false);
+        setMessage("");
+      }}
+    />
+  ) : null;
 
   if (phoneLayout(width)) {
     const home = phoneHome({
@@ -683,6 +704,7 @@ export function App() {
       setSelectedId(id);
     };
     return (
+      <>
       <PhoneFrame
         page={page}
         clockLabel={home.clockLabel}
@@ -845,7 +867,7 @@ export function App() {
             <button type="button" className="phone-crumb" onClick={() => setPage("yard")}>
               Now
             </button>
-            <AccountPanel authenticated={authenticated} message={message} onLogin={signIn} onSetup={setUp} onLogout={signOut} />
+            <AccountPanel place="page" authenticated={authenticated} onOpen={() => setAccountOpen(true)} onLogout={signOut} />
             <SettingsPage
               site={site}
               authenticated={authenticated}
@@ -857,6 +879,8 @@ export function App() {
           </div>
         ) : null}
       </PhoneFrame>
+      {accountDialog}
+      </>
     );
   }
 
@@ -907,7 +931,6 @@ export function App() {
         page={page}
         connected={snapshot === null ? null : snapshot.mqtt_connected}
         authenticated={authenticated}
-        message={message}
         onSelect={(next) => {
           if (next === "yard") {
             setPage("yard");
@@ -923,8 +946,7 @@ export function App() {
           }
           setPage(next);
         }}
-        onLogin={signIn}
-        onSetup={setUp}
+        onOpenAccount={() => setAccountOpen(true)}
         onLogout={signOut}
       />
       <YardTools
@@ -1108,6 +1130,7 @@ export function App() {
           />
         ) : null}
       </EditorFrame>
+      {accountDialog}
     </div>
   );
 }

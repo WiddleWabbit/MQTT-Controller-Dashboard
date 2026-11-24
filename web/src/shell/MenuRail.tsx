@@ -20,7 +20,7 @@ const ITEMS: readonly { id: "yard" | WalkType | "hardware" | "schedules" | "repo
  *
  * Hover or keyboard focus widens it and shows the names. A pointer
  * click shuts it until the pointer leaves, so the open card stays
- * visible. The account control sits above the broker dot. The rail
+ * visible. The login button sits above the broker dot. The rail
  * itself stays opaque.
  *
  * @param props - The open page, the broker, and the account handlers.
@@ -31,10 +31,8 @@ export function MenuRail(props: {
   /** Null while the first snapshot has not arrived. */
   connected: boolean | null;
   authenticated: boolean;
-  message: string;
   onSelect: (page: "yard" | WalkType | "hardware" | "schedules" | "reports" | "settings") => void;
-  onLogin: (password: string) => void;
-  onSetup: (password: string, setupToken: string) => void;
+  onOpenAccount: () => void;
   onLogout: () => void;
 }) {
   const broker = props.connected === null ? "Waiting for the dashboard." : props.connected ? "Broker connected" : "Broker disconnected";
@@ -72,10 +70,9 @@ export function MenuRail(props: {
         ))}
       </nav>
       <AccountPanel
+        place="rail"
         authenticated={props.authenticated}
-        message={props.message}
-        onLogin={props.onLogin}
-        onSetup={props.onSetup}
+        onOpen={props.onOpenAccount}
         onLogout={props.onLogout}
       />
       <p className="broker" title={broker}>

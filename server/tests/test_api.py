@@ -613,7 +613,18 @@ def test_login_cookie_flags_http_only_samesite_lax() -> None:
         assert "path=/" in cookie
         assert "domain=" not in cookie
         assert "; secure" not in cookie
-        assert client.get("/api/session").json() == {"authenticated": True}
+        assert client.get("/api/session").json() == {"authenticated": True, "setup_required": False}
+
+
+def test_session_reports_setup_until_an_account_exists() -> None:
+    """The session says setup is still required, then not, including after logout."""
+    app = _client_app()
+    with TestClient(app) as client:
+        assert client.get("/api/session").json() == {"authenticated": False, "setup_required": True}
+        _setup(client)
+        assert client.get("/api/session").json() == {"authenticated": True, "setup_required": False}
+        assert client.post("/api/logout").status_code == 204
+        assert client.get("/api/session").json() == {"authenticated": False, "setup_required": False}
 
 
 def test_setup_from_non_loopback_requires_token(capsys: pytest.CaptureFixture[str]) -> None:

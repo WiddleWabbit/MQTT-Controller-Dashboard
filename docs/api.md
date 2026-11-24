@@ -15,7 +15,7 @@ Authenticated writes: everything that mutates, including pump reset and immediat
 | `POST /api/setup` `{password, setup_token?}` | no | 201 and a session cookie when the gate below passes and no operator exists. 409 if one does. 401 if a non-loopback caller omits the token or sends the wrong one. No row and no cookie on 401. |
 | `POST /api/login` `{password}` | no | 204 and cookie, or 401. 409 `setup_required` if no operator yet. |
 | `POST /api/logout` | yes | 204, deletes the session row. |
-| `GET /api/session` | no | `{authenticated: bool}`. |
+| `GET /api/session` | no | `{authenticated, setup_required}`. `setup_required` is true while the operator table is empty. |
 | `GET /api/health` | no | `{ok, mqtt_connected}`. No tank readings. |
 | `GET /api/bootstrap` | no | Layout, bindings, site, live snapshot. First paint. |
 | `GET /api/layout` | no | `{revision, north, objects}`. `north` is degrees clockwise from -Z: 0, 45, 90, 135, 180, 225, 270, or 315. A missing `north` on a write is stored as 0. |

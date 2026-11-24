@@ -147,9 +147,13 @@ def install_write_routes(
             request: Current request.
 
         Returns:
-            ``authenticated``.
+            ``authenticated`` and ``setup_required``. The second is true
+            while the operator table is empty.
         """
-        return {"authenticated": _authorized(request)}
+        return {
+            "authenticated": _authorized(request),
+            "setup_required": accounts.password_hash() is None,
+        }
 
     @app.post("/api/setup")
     async def setup(request: Request) -> Response:
