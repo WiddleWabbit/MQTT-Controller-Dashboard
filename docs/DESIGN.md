@@ -141,7 +141,7 @@ flowchart TB
   ui --> http
 ```
 
-Dev today is a Windows machine whose `python` command is the Microsoft Store stub. The project requires CPython 3.12 or newer and a current Node.js LTS (22 or newer) plus npm. Those are named dependencies of the toolchain. Installing them is not part of this spec. pytest and vitest do not need the Pi, the broker, or a GPU.
+Dev today is a Windows machine whose `python` command is the Microsoft Store stub. The project requires CPython 3.12 or newer and npm, plus Node.js 22.12 or a later 22, Node.js 24, or Node.js 26 or newer. Vitest 5 accepts those lines. Those are named dependencies of the toolchain. Installing them is not part of this spec. pytest and vitest do not need the Pi, the broker, or a GPU.
 
 Production bind is `0.0.0.0:8080` so a phone on the house Wi-Fi can open the Pi. That is a LAN bind, not an invitation to forward the port.
 
