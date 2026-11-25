@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AccountDialog, AccountPanel } from "./AccountPanel";
 import { Editor, EditorFrame } from "./editor/Editor";
 import { createObject, dropSourceTank, nextPlacement } from "./editor/edit";
+import { newObjectId } from "./editor/id";
 import { applySnapshot } from "./live/applySnapshot";
 import { commandNotice, pendingNotice } from "./live/commands";
 import { deleteBlockedNotice, deleteControllerOutcome, linkedNames } from "./live/controllers";
@@ -382,7 +383,7 @@ export function App() {
     if (draft === null || draft.objects.length >= 200) {
       return;
     }
-    const id = crypto.randomUUID();
+    const id = newObjectId();
     setDraft({
       ...draft,
       objects: [...draft.objects, createObject(type, id, nextPlacement(draft.objects))],
