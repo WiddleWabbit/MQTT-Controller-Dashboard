@@ -21,6 +21,49 @@ export const HISTORY_YEARS = Array.from({ length: 20 }, (_, index) => index + 1)
 /** Whole weeks of MQTT messages the operator may keep. */
 export const MQTT_WEEKS = Array.from({ length: 52 }, (_, index) => index + 1);
 
+/** Time zones the Settings page offers. The id is the IANA name. */
+export const TIME_ZONES = [
+  { id: "UTC", label: "UTC" },
+  { id: "Australia/Perth", label: "Perth" },
+  { id: "Australia/Eucla", label: "Eucla" },
+  { id: "Australia/Darwin", label: "Darwin" },
+  { id: "Australia/Adelaide", label: "Adelaide" },
+  { id: "Australia/Broken_Hill", label: "Broken Hill" },
+  { id: "Australia/Brisbane", label: "Brisbane" },
+  { id: "Australia/Lindeman", label: "Lindeman" },
+  { id: "Australia/Sydney", label: "Sydney" },
+  { id: "Australia/Melbourne", label: "Melbourne" },
+  { id: "Australia/Hobart", label: "Hobart" },
+  { id: "Australia/Lord_Howe", label: "Lord Howe" },
+] as const;
+
+/**
+ * Zones offered on the Settings page.
+ *
+ * UTC comes first, then the Australian civil zones from west to east.
+ * A stored name outside that list is one extra option, so it can be saved again.
+ *
+ * @param stored - The saved IANA name.
+ * @returns The options, with the stored name appended when it is not already listed.
+ */
+export function timezoneChoices(stored: string): { id: string; label: string }[] {
+  const choices = TIME_ZONES.map((zone) => ({ id: zone.id, label: zone.label }));
+  if (stored.trim() === "" || choices.some((zone) => zone.id === stored)) {
+    return choices;
+  }
+  return [...choices, { id: stored, label: stored }];
+}
+
+/**
+ * Place name for a stored time zone.
+ *
+ * @param id - IANA name.
+ * @returns The list label, or the name itself when it is not in the list.
+ */
+export function timezoneLabel(id: string): string {
+  return TIME_ZONES.find((zone) => zone.id === id)?.label ?? id;
+}
+
 /** Body sent to `PUT /api/site`. */
 export type SiteRequest = SiteSettings;
 

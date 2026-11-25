@@ -16,6 +16,7 @@ describe("SettingsPage", () => {
     );
     expect(html).toContain("Watering times are UTC until a time zone is set.");
     expect(html).toContain("Time zone UTC");
+    expect(html).not.toContain('aria-label="Time zone"');
     expect(html).toContain("Latitude not set");
     expect(html).toContain("Longitude not set");
     expect(html).toContain("Keep history 5 years");
@@ -47,7 +48,12 @@ describe("SettingsPage", () => {
         onSave={() => undefined}
       />,
     );
-    expect(html).toContain('aria-label="Time zone"');
+    expect(html).toContain('<select aria-label="Time zone"');
+    expect(html).toContain('value="Australia/Sydney" selected=""');
+    expect(html).toContain(">Sydney</option>");
+    expect(html).toContain(">Perth</option>");
+    expect(html).toContain(">Lord Howe</option>");
+    expect(html).not.toContain('placeholder="Australia/Sydney"');
     expect(html).toContain('aria-label="Latitude"');
     expect(html).toContain('aria-label="Longitude"');
     expect(html).toContain('aria-label="Keep history"');
@@ -83,6 +89,35 @@ describe("SettingsPage", () => {
     expect(html).toContain(">Hide<");
     expect(html).toContain(">1 day<");
     expect(html).toContain("Weather data by Open-Meteo.com");
+  });
+
+  it("names a known time zone and hides the select until login", () => {
+    const html = renderToStaticMarkup(
+      <SettingsPage
+        site={{ ...DEFAULT_SITE, timezone: "Australia/Sydney" }}
+        authenticated={false}
+        style="infographic"
+        onStyle={() => undefined}
+        onSave={() => undefined}
+      />,
+    );
+    expect(html).toContain("Time zone Sydney");
+    expect(html).not.toContain('aria-label="Time zone"');
+  });
+
+  it("keeps a stored time zone that is not in the list", () => {
+    const html = renderToStaticMarkup(
+      <SettingsPage
+        site={{ ...DEFAULT_SITE, timezone: "Asia/Singapore" }}
+        authenticated={true}
+        style="infographic"
+        onStyle={() => undefined}
+        onSave={() => undefined}
+      />,
+    );
+    expect(html.split('value="Asia/Singapore"').length - 1).toBe(1);
+    expect(html).toContain('value="Asia/Singapore" selected=""');
+    expect(html).toContain(">Asia/Singapore</option>");
   });
 
   it("can open on the MQTT tab", () => {

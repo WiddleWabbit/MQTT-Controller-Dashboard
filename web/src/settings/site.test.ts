@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { failureLabel, fetchedLabel, siteRequest } from "./site";
+import { failureLabel, fetchedLabel, siteRequest, timezoneChoices, timezoneLabel } from "./site";
 
 const command = {
   pumpRepeatSeconds: 60,
@@ -129,6 +129,46 @@ describe("siteRequest", () => {
     expect(siteRequest({ timezone: "UTC", latitude: "", longitude: "", ...command, mqttWeeks: 53 })).toEqual({
       error: "Choose how many weeks of messages to keep.",
     });
+  });
+});
+
+const offered = [
+  ["UTC", "UTC"],
+  ["Australia/Perth", "Perth"],
+  ["Australia/Eucla", "Eucla"],
+  ["Australia/Darwin", "Darwin"],
+  ["Australia/Adelaide", "Adelaide"],
+  ["Australia/Broken_Hill", "Broken Hill"],
+  ["Australia/Brisbane", "Brisbane"],
+  ["Australia/Lindeman", "Lindeman"],
+  ["Australia/Sydney", "Sydney"],
+  ["Australia/Melbourne", "Melbourne"],
+  ["Australia/Hobart", "Hobart"],
+  ["Australia/Lord_Howe", "Lord Howe"],
+];
+
+describe("timezoneChoices", () => {
+  it("offers UTC and the Australian zones, west to east", () => {
+    expect(timezoneChoices("UTC").map((zone) => [zone.id, zone.label])).toEqual(offered);
+    const sydney = timezoneChoices("Australia/Sydney");
+    expect(sydney).toHaveLength(offered.length);
+    expect(sydney.filter((zone) => zone.id === "Australia/Sydney")).toHaveLength(1);
+  });
+
+  it("keeps one extra option for a stored name that is not in the list", () => {
+    const zones = timezoneChoices("Asia/Singapore");
+    expect(zones.map((zone) => zone.id)).toEqual([...offered.map(([id]) => id), "Asia/Singapore"]);
+    expect(zones.at(-1)).toEqual({ id: "Asia/Singapore", label: "Asia/Singapore" });
+    expect(timezoneChoices("Asia/Singapore").filter((zone) => zone.id === "Asia/Singapore")).toHaveLength(1);
+    expect(timezoneChoices("")).toHaveLength(offered.length);
+    expect(timezoneChoices(" ")).toHaveLength(offered.length);
+  });
+
+  it("labels a known place and leaves an unknown name as it is", () => {
+    expect(timezoneLabel("UTC")).toBe("UTC");
+    expect(timezoneLabel("Australia/Perth")).toBe("Perth");
+    expect(timezoneLabel("Australia/Lord_Howe")).toBe("Lord Howe");
+    expect(timezoneLabel("Asia/Singapore")).toBe("Asia/Singapore");
   });
 });
 

@@ -16,6 +16,8 @@ import {
   rainMinimumLabel,
   repeatLabel,
   siteRequest,
+  timezoneChoices,
+  timezoneLabel,
   weatherIntervalLabel,
   type SiteRequest,
 } from "./site";
@@ -99,7 +101,7 @@ function SettingsReadout(props: {
         <div className="site-fields">
           <StyleField style={props.style} onStyle={props.onStyle} />
         </div>
-        <p>Time zone {props.site.timezone}</p>
+        <p>Time zone {timezoneLabel(props.site.timezone)}</p>
         <p>Latitude {shown(props.site.latitude)}</p>
         <p>Longitude {shown(props.site.longitude)}</p>
         <p>Keep history {historyLabel(props.site.history_years)}</p>
@@ -188,12 +190,13 @@ function SettingsForm(props: {
           <StyleField style={props.style} onStyle={props.onStyle} />
           <label>
             Time zone
-            <input
-              aria-label="Time zone"
-              placeholder="Australia/Sydney"
-              value={timezone}
-              onChange={(event) => setTimezone(event.target.value)}
-            />
+            <select aria-label="Time zone" value={timezone} onChange={(event) => setTimezone(event.target.value)}>
+              {timezoneChoices(props.site.timezone).map((zone) => (
+                <option key={zone.id} value={zone.id}>
+                  {zone.label}
+                </option>
+              ))}
+            </select>
           </label>
           <label>
             Latitude
