@@ -14,7 +14,7 @@ The route in `report_routes.py` loads the reading before the window and the read
 
 `build_weather_report` in `domain/weather.py` returns today's hours, the days after today, and the rain totals. A missing reading is left out of a total. Zero counts. Hiding the hour on the yard does not hide the report. `GET /api/weather` rounds temperatures and millimetres to one decimal.
 
-`web/src/reports/window.ts` turns the presets and the table grouping into civil dates. `web/src/reports/charts.ts` draws the usage bars, the two line charts, the schedule bars, and the forecast chart. `web/src/reports/weather.ts` names the grades, the hours, and the empty forecast. `ReportsPage` fetches the window and draws the cards, the charts, and the tables. The Weather tab fetches `GET /api/weather` when it is opened.
+`web/src/reports/window.ts` turns the presets and the table grouping into civil dates. `web/src/reports/charts.ts` draws the usage bars, the two line charts, the schedule bars, and the forecast chart, and returns a hover column for each time-series point. `web/src/reports/weather.ts` names the grades, the hours, and the empty forecast. `ReportsPage` fetches the window and draws the cards, the charts, and the tables. The Weather tab fetches `GET /api/weather` when it is opened.
 
 ## States
 
@@ -42,6 +42,8 @@ Grades are Clear, Cloud, Fog, Rain, and Storm. A missing reading is an em dash. 
 
 Usage stacks used water by ticked tank. The green gained line shares that scale only when the largest gain is at most 1.2 times the largest use. Otherwise a window of 45 days or fewer marks each gain above its day, and a longer window points at Gain / loss. Gain / loss is two lines from zero. Supply is one line of the water held at the end of each day, padded around the high and low of the window. One ticked tank uses that tank's colour. Several use blue. Unticked tanks leave the cards, the chart, and the table.
 
+Moving the pointer across a chart shows a card for the column underneath. The card names that date or hour and each value drawn there. Usage includes every ticked tank, and the gained litres when the green line or the + marks are drawn. Gain / loss includes each line that has a number that day. Supply includes the water held. A weather column includes the rain, and the temperature, low, or high when that reading was supplied. Zero is shown. A missing level or temperature is left out of that column. A missing rainfall stays an em dash. The card sits just above the highest mark in the column, and shifts inward when it would leave the plot. The schedule bars already print their litres.
+
 The table stays one row per day until the operator picks another grouping. Week appears once the window is longer than seven days. Month appears from 28 days. The window opens on Day under 28 days, Week from 28 days, and Month from 365 days. A week row is Monday through Sunday, clipped to days inside the window. Used and gained are sums. "In the tanks" is the level at the end of that row. The Window footer uses the window's used, gained, and current held.
 
 The Schedules tab averages every selected run, so a busier schedule counts more. Each schedule id has its own bar. A superseded id appears when the window contains one of its runs. Two bars that share a name show the duration in minutes. When the duration matches as well, the bar also shows the first four characters of the id. All schedules start selected. None selected says "Choose a schedule." Selected schedules with no runs say "No finished runs in this window."
@@ -60,7 +62,7 @@ An unbound tank contributes days with no end level. An unbound pump contributes 
 
 The sample read extends four hours past `to`. The maximum schedule duration is 14400 seconds. The page asks again when the window changes. Today changes as the clock moves, about once a minute.
 
-Chart height is 210. The width matches the slot after layout, and stays 640 until that width has been measured, so the plot fills the column and the type stays the same size. Supply and temperature padding is 18 percent of the range, and at least 1. Dots are drawn when a line has 16 points or fewer.
+Chart height is 210. The width matches the slot after layout, and stays 640 until that width has been measured, so the plot fills the column and the type stays the same size. Supply and temperature padding is 18 percent of the range, and at least 1. Dots are drawn when a line has 16 points or fewer. A hover column fills its slot from the top of the plot to the baseline, so a thin bar can still be hovered. The card follows the pointer's x.
 
 ## Tests
 
@@ -94,7 +96,7 @@ Chart height is 210. The width matches the slot after layout, and stays 640 unti
 - `test_weather_read_reports_a_missing_place` reads the route with no session.
 - `test_weather_read_returns_the_forecast_without_a_session` returns the rounded forecast while the live hour is hidden.
 
-`web/src/reports/window.test.ts` covers the presets, the table grouping, the net sign, and the empty captions. `web/src/reports/charts.test.ts` covers the shared scale, the gain marks, the supply scale, the schedule bars, the rain bars, the temperature line, and a wider figure. `web/src/reports/weather.test.ts` covers the grade words, the hour labels, and the empty forecast. `web/src/reports/ReportsPage.test.tsx` renders the water, schedule, and weather tabs from fixtures and does not fetch. `web/src/shell/MenuRail.test.tsx` expects Reports on the rail. `web/src/shell/PhoneFrame.test.tsx` expects the header control, with no tab current while that page is open. `web/src/reports/chart.test.ts` still checks that these sources do not shorten the object-chart series.
+`web/src/reports/window.test.ts` covers the presets, the table grouping, the net sign, and the empty captions. `web/src/reports/charts.test.ts` covers the shared scale, the gain marks, the supply scale, the schedule bars, the rain bars, the temperature line, a wider figure, and the hover card text and placement. `ReportsPage.test.tsx` expects that card text in the usage chart and both weather charts. `web/src/reports/weather.test.ts` covers the grade words, the hour labels, and the empty forecast. `web/src/reports/ReportsPage.test.tsx` renders the water, schedule, and weather tabs from fixtures and does not fetch. `web/src/shell/MenuRail.test.tsx` expects Reports on the rail. `web/src/shell/PhoneFrame.test.tsx` expects the header control, with no tab current while that page is open. `web/src/reports/chart.test.ts` still checks that these sources do not shorten the object-chart series.
 
 ## Source
 

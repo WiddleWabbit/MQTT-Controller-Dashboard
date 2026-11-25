@@ -3118,6 +3118,18 @@ li > .warn {
   display: block;
 }
 
+.reports .chart .hit {
+  cursor: crosshair;
+}
+
+.reports .chart .callout {
+  visibility: hidden;
+}
+
+.reports .chart .column.is-hot .callout {
+  visibility: visible;
+}
+
 .reports .bars {
   width: 100%;
   height: auto;

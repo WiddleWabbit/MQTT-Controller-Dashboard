@@ -1,12 +1,20 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { onDurationText } from "./chart";
 import {
+  CALLOUT_DOT,
+  CALLOUT_ROW,
+  CALLOUT_TEXT_X,
+  CALLOUT_TEXT_Y,
   CHART_HEIGHT,
   CHART_WIDTH,
+  columnIndexAt,
   compareBars,
   forecastChart,
   lineChart,
+  PLOT_HEIGHT,
+  PLOT_TOP,
   usageChart,
+  type ChartColumn,
   type ForecastFigure,
   type LineFigure,
   type UsageFigure,
@@ -516,8 +524,8 @@ function WaterChart(props: {
           const figure = lineChart(
             dates,
             [
-              { color: "#178a4c", values: props.days.map((day) => day.gainedL) },
-              { color: "#1b1d22", values: props.days.map((day) => day.usedL) },
+              { name: "Gained", color: "#178a4c", values: props.days.map((day) => day.gainedL) },
+              { name: "Used", color: "#1b1d22", values: props.days.map((day) => day.usedL) },
             ],
             "zero",
             width,
@@ -541,7 +549,7 @@ function WaterChart(props: {
     return (
       <ChartSlot>
         {(width) => {
-          const figure = lineChart(dates, [{ color, values: props.days.map((day) => day.heldL) }], "fit", width);
+          const figure = lineChart(dates, [{ name: "Held", color, values: props.days.map((day) => day.heldL) }], "fit", width);
           return (
             <>
               <LineSvg label="Water in the tanks" figure={figure} />
@@ -556,6 +564,7 @@ function WaterChart(props: {
     );
   }
   const stacks = props.tanks.map((tank) => ({
+    name: tank.name,
     color: tank.hex,
     values: props.days.map((day) => tank.days.find((item) => item.date === day.date)?.usedL ?? 0),
   }));
@@ -591,7 +600,7 @@ function WaterChart(props: {
 function UsageSvg(props: { figure: UsageFigure }) {
   const figure = props.figure;
   return (
-    <svg className="chart" viewBox={`0 0 ${figure.width} ${CHART_HEIGHT}`} role="img" aria-label="Water used and gained">
+    <HoverChart label="Water used and gained" width={figure.width} columns={figure.columns}>
       <line x1="8" y1="168" x2={figure.width - 8} y2="168" stroke="#e6e8ee" />
       {figure.bars.map((bar, index) => (
         <rect key={index} x={bar.x.toFixed(1)} y={bar.y.toFixed(1)} width={bar.width.toFixed(1)} height={bar.height.toFixed(1)} fill={bar.color} />
@@ -608,7 +617,7 @@ function UsageSvg(props: { figure: UsageFigure }) {
         </text>
       ))}
       <text x="8" y="16" fill="#8b909a" fontSize="11">{figure.scaleLabel}</text>
-    </svg>
+    </HoverChart>
   );
 }
 
@@ -620,7 +629,7 @@ function UsageSvg(props: { figure: UsageFigure }) {
  */
 function LineSvg(props: { label: string; figure: LineFigure }) {
   return (
-    <svg className="chart" viewBox={`0 0 ${props.figure.width} ${CHART_HEIGHT}`} role="img" aria-label={props.label}>
+    <HoverChart label={props.label} width={props.figure.width} columns={props.figure.columns}>
       <line x1="8" y1="168" x2={props.figure.width - 8} y2="168" stroke="#e6e8ee" />
       {props.figure.paths.map((path) => (
         <path key={path.d} d={path.d} fill="none" stroke={path.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
@@ -634,7 +643,7 @@ function LineSvg(props: { label: string; figure: LineFigure }) {
         </text>
       ))}
       <text x="8" y="16" fill="#8b909a" fontSize="11">{props.figure.scaleLabel}</text>
-    </svg>
+    </HoverChart>
   );
 }
 
@@ -855,11 +864,12 @@ function WeatherReport(props: {
     ? props.report.hours.map((hour) => hour.precipitation_mm)
     : props.report.days.map((day) => day.precipitation_mm);
   const temperatures = hourly
-    ? [{ color: TEMPERATURE, values: props.report.hours.map((hour) => hour.temperature_c) }]
+    ? [{ name: "Temperature", color: TEMPERATURE, values: props.report.hours.map((hour) => hour.temperature_c) }]
     : [
-        { color: TEMPERATURE_LOW, values: props.report.days.map((day) => day.temperature_min_c) },
-        { color: TEMPERATURE, values: props.report.days.map((day) => day.temperature_max_c) },
+        { name: "Low", color: TEMPERATURE_LOW, values: props.report.days.map((day) => day.temperature_min_c) },
+        { name: "High", color: TEMPERATURE, values: props.report.days.map((day) => day.temperature_max_c) },
       ];
+  const headings = hourly ? props.report.hours.map((hour) => hourClock(hour.time)) : undefined;
   return (
     <>
       <div className="stats">
@@ -877,7 +887,7 @@ function WeatherReport(props: {
         {blank ? <p className="empty">{hourly ? NO_HOURS : NO_DAYS}</p> : (
           <ChartSlot>
             {(width) => {
-              const figure = forecastChart(labels, rain, temperatures, width);
+              const figure = forecastChart(labels, rain, temperatures, width, headings);
               const hasTemperature = figure.temperatureLabel !== null;
               const title = hourly
                 ? hasTemperature ? "Rain and temperature through today" : "Rain through today"
@@ -990,7 +1000,7 @@ function WeatherReport(props: {
 function ForecastSvg(props: { label: string; figure: ForecastFigure }) {
   const figure = props.figure;
   return (
-    <svg className="chart" viewBox={`0 0 ${figure.width} ${CHART_HEIGHT}`} role="img" aria-label={props.label}>
+    <HoverChart label={props.label} width={figure.width} columns={figure.columns}>
       <line x1="8" y1="168" x2={figure.width - 8} y2="168" stroke="#e6e8ee" />
       {figure.bars.map((bar, index) => (
         <rect key={index} x={bar.x.toFixed(1)} y={bar.y.toFixed(1)} width={bar.width.toFixed(1)} height={bar.height.toFixed(1)} fill="#2f5bff" />
@@ -1010,7 +1020,98 @@ function ForecastSvg(props: { label: string; figure: ForecastFigure }) {
       {figure.temperatureLabel === null ? null : (
         <text x={figure.width - 8} y="16" textAnchor="end" fill="#8b909a" fontSize="11">{figure.temperatureLabel}</text>
       )}
+    </HoverChart>
+  );
+}
+
+/**
+ * Draw a chart and the hover card for the column under the pointer.
+ *
+ * The card is chosen from the pointer's x, so a card that covers the next
+ * column does not switch to that column.
+ *
+ * @param props - The accessible name, the figure width, the columns, and the marks.
+ * @returns The svg.
+ */
+function HoverChart(props: { label: string; width: number; columns: readonly ChartColumn[]; children: ReactNode }) {
+  const [hot, setHot] = useState<number | null>(null);
+  const move = (event: PointerEvent<SVGSVGElement>) => {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const next = bounds.width <= 0
+      ? null
+      : columnIndexAt(props.columns, ((event.clientX - bounds.left) / bounds.width) * props.width);
+    setHot((current) => (current === next ? current : next));
+  };
+  return (
+    <svg
+      className="chart"
+      viewBox={`0 0 ${props.width} ${CHART_HEIGHT}`}
+      role="img"
+      aria-label={props.label}
+      onPointerMove={move}
+      onPointerLeave={() => setHot(null)}
+    >
+      {props.children}
+      {props.columns.map((column, index) => (
+        <g key={index} className={index === hot ? "column is-hot" : "column"}>
+          <rect
+            className="hit"
+            x={(column.x - column.width / 2).toFixed(1)}
+            y={PLOT_TOP}
+            width={column.width.toFixed(1)}
+            height={PLOT_HEIGHT}
+            fill="transparent"
+          >
+            <title>{column.title}</title>
+          </rect>
+          <CalloutCard column={column} />
+        </g>
+      ))}
     </svg>
+  );
+}
+
+/**
+ * Draw one hidden hover card.
+ *
+ * The card becomes visible while its column is under the pointer.
+ *
+ * @param props - The column, including the card rectangle.
+ * @returns The card.
+ */
+function CalloutCard(props: { column: ChartColumn }) {
+  const column = props.column;
+  const card = column.callout;
+  const heading = column.label === "" ? 0 : 1;
+  const rowY = (index: number) => card.y + CALLOUT_TEXT_Y + 11 + index * CALLOUT_ROW;
+  return (
+    <g className="callout" pointerEvents="none">
+      <rect
+        x={card.x.toFixed(1)}
+        y={card.y.toFixed(1)}
+        width={card.width.toFixed(1)}
+        height={card.height.toFixed(1)}
+        rx="8"
+        fill="#ffffff"
+        stroke="#e6e8ee"
+      />
+      {column.label === "" ? null : (
+        <text x={(card.x + CALLOUT_TEXT_X).toFixed(1)} y={rowY(0).toFixed(1)} fill="#8b909a" fontSize="11">
+          {column.label}
+        </text>
+      )}
+      {column.lines.map((line, index) => {
+        const y = rowY(heading + index);
+        return (
+          <g key={`${line.name}-${index}`}>
+            <circle cx={(card.x + CALLOUT_TEXT_X + 3).toFixed(1)} cy={(y - 3).toFixed(1)} r="2.5" fill={line.color} />
+            <text x={(card.x + CALLOUT_TEXT_X + CALLOUT_DOT).toFixed(1)} y={y.toFixed(1)} fill="#1b1d22" fontSize="11">
+              {line.name} {line.text}
+            </text>
+          </g>
+        );
+      })}
+    </g>
   );
 }
 

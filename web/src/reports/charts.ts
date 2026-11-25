@@ -1,3 +1,4 @@
+import { rainText, temperatureText } from "./weather";
 import { litresText } from "./window";
 
 /** Width of a time-series chart, in viewBox units. */
@@ -8,6 +9,34 @@ export const CHART_HEIGHT = 210;
 
 const PLOT = 136;
 const BASE = 168;
+
+/** Y of the plot top. The baseline is 168. */
+export const PLOT_TOP = BASE - PLOT;
+
+/** Height of the plot, from its top to the baseline. */
+export const PLOT_HEIGHT = PLOT;
+
+const GAINED_COLOR = "#178a4c";
+const RAIN_COLOR = "#2f5bff";
+const CALLOUT_CHAR = 7;
+const CALLOUT_PAD_X = 8;
+const CALLOUT_PAD_Y = 6;
+const CALLOUT_LINE = 14;
+const CALLOUT_SWATCH = 10;
+const CALLOUT_INSET = 4;
+const CALLOUT_GAP = 8;
+
+/** Padding before the callout text, in viewBox units. */
+export const CALLOUT_TEXT_X = CALLOUT_PAD_X;
+
+/** Padding above the first callout row, in viewBox units. */
+export const CALLOUT_TEXT_Y = CALLOUT_PAD_Y;
+
+/** Distance from one callout row to the next. */
+export const CALLOUT_ROW = CALLOUT_LINE;
+
+/** Space reserved for a series dot before its text. */
+export const CALLOUT_DOT = CALLOUT_SWATCH;
 
 /** One stacked usage bar. */
 export interface UsageBar {
@@ -41,6 +70,7 @@ export interface UsageFigure {
   gainLabels: GainLabel[];
   axis: AxisLabel[];
   scaleLabel: string;
+  columns: ChartColumn[];
 }
 
 /** One polyline. */
@@ -56,6 +86,41 @@ export interface LineDot {
   cy: number;
 }
 
+/** One series inside a hover card. */
+export interface ChartCalloutLine {
+  color: string;
+  name: string;
+  text: string;
+}
+
+/** Where a hover card is drawn. */
+export interface CalloutFrame {
+  /** Left edge, in viewBox units. */
+  x: number;
+  /** Top edge. */
+  y: number;
+  width: number;
+  height: number;
+  /** Which side of the column the card is pinned to. */
+  anchor: "start" | "middle" | "end";
+}
+
+/** One date or hour that can be hovered. */
+export interface ChartColumn {
+  /** Date or hour shown at the top of the card. */
+  label: string;
+  /** Centre of the column. */
+  x: number;
+  /** Width of the hit area. */
+  width: number;
+  /** Y of the highest mark in the column. */
+  top: number;
+  lines: ChartCalloutLine[];
+  /** Heading and rows, one per line, for the hit area's title. */
+  title: string;
+  callout: CalloutFrame;
+}
+
 /** Gain / loss or Supply. */
 export interface LineFigure {
   width: number;
@@ -63,6 +128,7 @@ export interface LineFigure {
   dots: LineDot[];
   axis: AxisLabel[];
   scaleLabel: string;
+  columns: ChartColumn[];
 }
 
 /** One schedule's average bar. */
@@ -107,6 +173,7 @@ export interface ForecastFigure {
   axis: AxisLabel[];
   rainLabel: string;
   temperatureLabel: string | null;
+  columns: ChartColumn[];
 }
 
 /**
@@ -130,14 +197,15 @@ export function gainsFit(usedTotals: readonly number[], gained: readonly number[
  * leaves those numbers off.
  *
  * @param dates - ISO dates, oldest first.
- * @param stacks - One colour and one value per day, bottom of the stack first.
+ * @param stacks - One name, colour, and value per day, bottom of the stack first.
  * @param gained - Gained litres per day.
  * @param width - Figure width in viewBox units. The default is {@link CHART_WIDTH}.
  * @returns Marks in viewBox units. `line` is null when the scale is not shared.
+ *   `columns` are the hover cards.
  */
 export function usageChart(
   dates: readonly string[],
-  stacks: readonly { color: string; values: readonly number[] }[],
+  stacks: readonly { name: string; color: string; values: readonly number[] }[],
   gained: readonly number[],
   width: number = CHART_WIDTH,
 ): UsageFigure {
@@ -188,6 +256,7 @@ export function usageChart(
     gainLabels,
     axis: axisLabels(dates, centers),
     scaleLabel: `${litresText(max)} L`,
+    columns: usageColumns(dates, stacks, gained, shared, markGains, max, centers, slot, plot),
   };
 }
 
@@ -199,21 +268,21 @@ export function usageChart(
  * breaks the line.
  *
  * @param dates - ISO dates, oldest first.
- * @param series - Colours and values. Null is a gap.
+ * @param series - Names, colours, and values. Null is a gap.
  * @param scale - `zero` or `fit`.
  * @param width - Figure width in viewBox units. The default is {@link CHART_WIDTH}.
- * @returns Paths, dots for a short series, and the scale label.
+ * @returns Paths, dots for a short series, the scale label, and one hover column per date that has a value.
  */
 export function lineChart(
   dates: readonly string[],
-  series: readonly { color: string; values: readonly (number | null)[] }[],
+  series: readonly { name: string; color: string; values: readonly (number | null)[] }[],
   scale: "zero" | "fit",
   width: number = CHART_WIDTH,
 ): LineFigure {
   const plot = chartWidth(width);
   const values = series.flatMap((item) => item.values.filter((value): value is number => value !== null));
   if (dates.length === 0 || values.length === 0) {
-    return { width: plot, paths: [], dots: [], axis: [], scaleLabel: "—" };
+    return { width: plot, paths: [], dots: [], axis: [], scaleLabel: "—", columns: [] };
   }
   let min = scale === "zero" ? 0 : Math.min(...values);
   let max = Math.max(...values, min + 1);
@@ -253,7 +322,25 @@ export function lineChart(
   const low = Math.min(...values);
   const high = Math.max(...values);
   const scaleLabel = scale === "fit" ? `${litresText(low)}–${litresText(high)} L` : `${litresText(max)} L`;
-  return { width: plot, paths, dots, axis: axisLabels(dates, centers), scaleLabel };
+  const year = crossesYear(dates);
+  const columns: ChartColumn[] = [];
+  dates.forEach((date, index) => {
+    const lines: ChartCalloutLine[] = [];
+    let top = BASE;
+    for (const item of series) {
+      const value = item.values[index];
+      if (value === null || value === undefined) {
+        continue;
+      }
+      lines.push({ color: item.color, name: item.name, text: `${litresText(value)} L` });
+      top = Math.min(top, yOf(value));
+    }
+    if (lines.length === 0) {
+      return;
+    }
+    columns.push(chartColumn(axisDay(date, year), lines, centers[index] ?? 0, slot, top, plot));
+  });
+  return { width: plot, paths, dots, axis: axisLabels(dates, centers), scaleLabel, columns };
 }
 
 /**
@@ -341,21 +428,24 @@ export function rainChart(
  *
  * @param labels - Axis text for each point. An empty string is not drawn.
  * @param rain - Millimetres. Null is a gap.
- * @param temperatures - One line per series. Null is a gap.
+ * @param temperatures - One named line per series. Null is a gap.
  * @param width - Figure width in viewBox units. The default is {@link CHART_WIDTH}.
+ * @param headings - Callout heading for each point. A blank heading uses the axis label.
  * @returns Bars, lines, and the two scale labels. `temperatureLabel` is null when no temperature was supplied.
+ *   Every point has a hover column.
  */
 export function forecastChart(
   labels: readonly string[],
   rain: readonly (number | null)[],
-  temperatures: readonly { color: string; values: readonly (number | null)[] }[],
+  temperatures: readonly { name: string; color: string; values: readonly (number | null)[] }[],
   width: number = CHART_WIDTH,
+  headings?: readonly string[],
 ): ForecastFigure {
   const plot = chartWidth(width);
   const tempCount = temperatures.reduce((longest, item) => Math.max(longest, item.values.length), 0);
   const count = Math.max(labels.length, rain.length, tempCount);
   if (count === 0) {
-    return { width: plot, bars: [], paths: [], dots: [], axis: [], rainLabel: "—", temperatureLabel: null };
+    return { width: plot, bars: [], paths: [], dots: [], axis: [], rainLabel: "—", temperatureLabel: null, columns: [] };
   }
   const suppliedRain = rain.filter((value): value is number => value !== null);
   const maxRain = suppliedRain.length === 0 ? 0 : Math.max(...suppliedRain, 0);
@@ -380,8 +470,9 @@ export function forecastChart(
     }
   }
   const suppliedTemp = temperatures.flatMap((item) => item.values.filter((reading): reading is number => reading !== null));
+  const columns = forecastColumns(labels, headings, rain, temperatures, count, centers, slot, rainScale, suppliedTemp, plot);
   if (suppliedTemp.length === 0) {
-    return { width: plot, bars, paths: [], dots: [], axis, rainLabel, temperatureLabel: null };
+    return { width: plot, bars, paths: [], dots: [], axis, rainLabel, temperatureLabel: null, columns };
   }
   const bounds = fittedBounds(suppliedTemp);
   const yOf = (value: number) => BASE - ((value - bounds.min) / (bounds.max - bounds.min)) * PLOT;
@@ -413,7 +504,232 @@ export function forecastChart(
       paths.push({ color: item.color, d: current.trim() });
     }
   }
-  return { width: plot, bars, paths, dots, axis, rainLabel, temperatureLabel };
+  return { width: plot, bars, paths, dots, axis, rainLabel, temperatureLabel, columns };
+}
+
+/**
+ * Build one hover column for each usage day that has a drawn mark.
+ *
+ * A day of zeros is included when the gained line is drawn. A marked gain
+ * includes that day even when the bar is absent. A day with neither is omitted.
+ *
+ * @param dates - ISO dates, oldest first.
+ * @param stacks - Tank names, colours, and used litres.
+ * @param gained - Gained litres per day.
+ * @param shared - True when the gained line is drawn.
+ * @param markGains - True when large gains are marked above the day.
+ * @param max - The usage scale.
+ * @param centers - The x position of each day.
+ * @param slot - The hit width of one day.
+ * @param plot - Figure width.
+ * @returns The hover columns.
+ */
+function usageColumns(
+  dates: readonly string[],
+  stacks: readonly { name: string; color: string; values: readonly number[] }[],
+  gained: readonly number[],
+  shared: boolean,
+  markGains: boolean,
+  max: number,
+  centers: readonly number[],
+  slot: number,
+  plot: number,
+): ChartColumn[] {
+  const year = crossesYear(dates);
+  const columns: ChartColumn[] = [];
+  dates.forEach((date, index) => {
+    const values = stacks.map((stack) => stack.values[index] ?? 0);
+    const gain = gained[index] ?? 0;
+    const hasBar = values.some((value) => value > 0);
+    const hasMark = markGains && gain > 0;
+    if (!hasBar && !shared && !hasMark) {
+      return;
+    }
+    const lines: ChartCalloutLine[] = stacks.map((stack, stackIndex) => ({
+      color: stack.color,
+      name: stack.name,
+      text: `${litresText(values[stackIndex] ?? 0)} L`,
+    }));
+    if (shared || hasMark) {
+      lines.push({ color: GAINED_COLOR, name: "Gained", text: `${litresText(gain)} L` });
+    }
+    let top = BASE;
+    if (hasBar) {
+      const total = values.reduce((sum, value) => sum + value, 0);
+      top = BASE - (total / max) * PLOT;
+    }
+    if (shared) {
+      top = Math.min(top, BASE - (gain / max) * PLOT);
+    } else if (!hasBar && hasMark) {
+      top = 30;
+    }
+    columns.push(chartColumn(axisDay(date, year), lines, centers[index] ?? 0, slot, top, plot));
+  });
+  return columns;
+}
+
+/**
+ * Build one hover column for each forecast point.
+ *
+ * Rain is always listed. A temperature is listed only when that reading exists.
+ *
+ * @param labels - Axis text. An empty string is not used as the heading when a heading is supplied.
+ * @param headings - Callout headings. A blank entry falls back to the axis label.
+ * @param rain - Millimetres. Null is a missing reading.
+ * @param temperatures - Named temperature series.
+ * @param count - The number of points.
+ * @param centers - The x position of each point.
+ * @param slot - The hit width of one point.
+ * @param rainScale - The rainfall scale. Zero rain uses 1.
+ * @param suppliedTemp - Temperature readings that were supplied, used for the shared scale.
+ * @param plot - Figure width.
+ * @returns One column per point.
+ */
+function forecastColumns(
+  labels: readonly string[],
+  headings: readonly string[] | undefined,
+  rain: readonly (number | null)[],
+  temperatures: readonly { name: string; color: string; values: readonly (number | null)[] }[],
+  count: number,
+  centers: readonly number[],
+  slot: number,
+  rainScale: number,
+  suppliedTemp: readonly number[],
+  plot: number,
+): ChartColumn[] {
+  const bounds = suppliedTemp.length === 0 ? null : fittedBounds(suppliedTemp);
+  const yOf = bounds === null
+    ? null
+    : (value: number) => BASE - ((value - bounds.min) / (bounds.max - bounds.min)) * PLOT;
+  const columns: ChartColumn[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const rainValue = rain[index] ?? null;
+    const lines: ChartCalloutLine[] = [{ color: RAIN_COLOR, name: "Rain", text: rainText(rainValue) }];
+    let top = BASE;
+    if (rainValue !== null && rainValue > 0) {
+      top = BASE - (rainValue / rainScale) * PLOT;
+    }
+    if (yOf !== null) {
+      for (const item of temperatures) {
+        const reading = item.values[index];
+        if (reading === null || reading === undefined) {
+          continue;
+        }
+        lines.push({ color: item.color, name: item.name, text: temperatureText(reading) });
+        top = Math.min(top, yOf(reading));
+      }
+    }
+    const heading = headings?.[index] || labels[index] || "";
+    columns.push(chartColumn(heading, lines, centers[index] ?? 0, slot, top, plot));
+  }
+  return columns;
+}
+
+/**
+ * Assemble one hover column.
+ *
+ * @param label - The date or hour.
+ * @param lines - The series rows.
+ * @param x - The column centre.
+ * @param width - The hit width.
+ * @param top - The highest mark.
+ * @param plot - Figure width.
+ * @returns The column and its card.
+ */
+function chartColumn(
+  label: string,
+  lines: ChartCalloutLine[],
+  x: number,
+  width: number,
+  top: number,
+  plot: number,
+): ChartColumn {
+  return {
+    label,
+    x,
+    width,
+    top,
+    lines,
+    title: columnTitle(label, lines),
+    callout: calloutFrame(label, lines, x, top, plot),
+  };
+}
+
+/**
+ * Join a callout heading and its rows.
+ *
+ * @param label - The date or hour. An empty string is left out.
+ * @param lines - The series rows.
+ * @returns One line of text per row.
+ */
+function columnTitle(label: string, lines: readonly { name: string; text: string }[]): string {
+  const rows = lines.map((line) => `${line.name} ${line.text}`);
+  if (label === "") {
+    return rows.join("\n");
+  }
+  return [label, ...rows].join("\n");
+}
+
+/**
+ * Place the callout card above a mark, inside the plot.
+ *
+ * The card is centred on the column. It pins to the left or right inset
+ * when centring would leave the figure, and to the top inset when it
+ * would leave the top.
+ *
+ * @param label - The date or hour. An empty string draws no heading.
+ * @param lines - The series rows.
+ * @param x - The column centre.
+ * @param top - The highest mark.
+ * @param plotWidth - The figure width.
+ * @returns The card rectangle and which edge it is pinned to.
+ */
+export function calloutFrame(
+  label: string,
+  lines: readonly { name: string; text: string }[],
+  x: number,
+  top: number,
+  plotWidth: number,
+): CalloutFrame {
+  const content = Math.max(
+    label.length * CALLOUT_CHAR,
+    ...lines.map((line) => CALLOUT_SWATCH + `${line.name} ${line.text}`.length * CALLOUT_CHAR),
+    0,
+  );
+  const width = content + CALLOUT_PAD_X * 2;
+  const rows = (label === "" ? 0 : 1) + lines.length;
+  const height = CALLOUT_PAD_Y * 2 + rows * CALLOUT_LINE;
+  let anchor: CalloutFrame["anchor"] = "middle";
+  let left = x - width / 2;
+  if (left < CALLOUT_INSET) {
+    anchor = "start";
+    left = CALLOUT_INSET;
+  } else if (left + width > plotWidth - CALLOUT_INSET) {
+    anchor = "end";
+    left = plotWidth - CALLOUT_INSET - width;
+  }
+  const rawY = top - CALLOUT_GAP - height;
+  return { x: left, y: rawY < CALLOUT_INSET ? CALLOUT_INSET : rawY, width, height, anchor };
+}
+
+/**
+ * Find the column whose slot contains a pointer.
+ *
+ * The shared edge between two columns belongs to the earlier column.
+ *
+ * @param columns - Columns in chart order. Each `x` is the centre.
+ * @param pointerX - Pointer position in viewBox units.
+ * @returns The column index, or null when the pointer is outside every slot.
+ */
+export function columnIndexAt(
+  columns: readonly { x: number; width: number }[],
+  pointerX: number,
+): number | null {
+  const index = columns.findIndex((column) => {
+    const left = column.x - column.width / 2;
+    return pointerX >= left && pointerX <= left + column.width;
+  });
+  return index === -1 ? null : index;
 }
 
 /**
@@ -476,9 +792,7 @@ function axisLabels(dates: readonly string[], centers: readonly number[]): AxisL
   if (dates.length === 0) {
     return [];
   }
-  const first = dates[0] ?? "";
-  const last = dates[dates.length - 1] ?? first;
-  const withYear = first.slice(0, 4) !== last.slice(0, 4);
+  const withYear = crossesYear(dates);
   const step = dates.length <= 8 ? 1 : Math.ceil(dates.length / 6);
   const labels: AxisLabel[] = [];
   dates.forEach((date, index) => {
@@ -490,6 +804,18 @@ function axisLabels(dates: readonly string[], centers: readonly number[]): AxisL
     labels.push({ x, text: axisDay(date, withYear) });
   });
   return labels;
+}
+
+/**
+ * Report whether a series starts and ends in different years.
+ *
+ * @param dates - ISO dates.
+ * @returns True when the first and last years differ.
+ */
+function crossesYear(dates: readonly string[]): boolean {
+  const first = dates[0] ?? "";
+  const last = dates[dates.length - 1] ?? first;
+  return first.slice(0, 4) !== last.slice(0, 4);
 }
 
 /**

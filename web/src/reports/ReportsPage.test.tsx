@@ -62,6 +62,8 @@ describe("ReportsPage", () => {
     expect(html).toContain("Supply");
     expect(html).toContain("House");
     expect(html).toContain("#6aaee6");
+    expect(html).toContain("2 Nov\nHouse 30 L\nGained 80 L");
+    expect(html).toContain('class="callout"');
     expect(html).toContain("In the tanks");
     expect(html).toContain(">Day<");
     expect(html).not.toContain('aria-label="Table rows">Week');
@@ -131,6 +133,8 @@ describe("ReportsPage", () => {
     expect(html).toContain("Each bar is the rain in that hour.");
     expect(html).toContain("The line is the temperature.");
     expect(html).toContain("Rain and temperature through today");
+    expect(html).toContain("06:00\nRain 0.0 mm\nTemperature 12.5°C");
+    expect(html).toContain("14:00\nRain 1.1 mm\nTemperature 16.2°C");
     expect(html).toContain(">Temperature<");
     expect(html).toContain("Weather data by Open-Meteo.com · 6 Nov 2026, 06:00");
     expect(html).not.toContain("Usage");
@@ -148,6 +152,7 @@ describe("ReportsPage", () => {
     expect(days).toContain("Each bar is the rain on that day.");
     expect(days).toContain("The lines are the low and the high.");
     expect(days).toContain("Rain and temperature on coming days");
+    expect(days).toContain("Sat 7 Nov\nRain 0.0 mm\nLow 11.0°C\nHigh 20.1°C");
     expect(days).toContain(">Low<");
     expect(days).toContain(">High<");
     expect(days).toContain("3.4 mm");
