@@ -129,6 +129,9 @@ describe("ReportsPage", () => {
     expect(html).toContain("Cloud");
     expect(html).toContain("1.1 mm");
     expect(html).toContain("Each bar is the rain in that hour.");
+    expect(html).toContain("The line is the temperature.");
+    expect(html).toContain("Rain and temperature through today");
+    expect(html).toContain(">Temperature<");
     expect(html).toContain("Weather data by Open-Meteo.com · 6 Nov 2026, 06:00");
     expect(html).not.toContain("Usage");
     const days = renderToStaticMarkup(
@@ -143,6 +146,10 @@ describe("ReportsPage", () => {
     );
     expect(days.indexOf("Sat 7 Nov")).toBeLessThan(days.indexOf("Sun 8 Nov"));
     expect(days).toContain("Each bar is the rain on that day.");
+    expect(days).toContain("The lines are the low and the high.");
+    expect(days).toContain("Rain and temperature on coming days");
+    expect(days).toContain(">Low<");
+    expect(days).toContain(">High<");
     expect(days).toContain("3.4 mm");
     expect(days).toContain("9.6 mm");
     expect(days).not.toContain(">06:00<");

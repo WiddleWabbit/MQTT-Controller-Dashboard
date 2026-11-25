@@ -1,6 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { onDurationText } from "./chart";
-import { compareBars, lineChart, rainChart, usageChart, type LineFigure, type RainFigure, type UsageFigure } from "./charts";
+import {
+  CHART_HEIGHT,
+  CHART_WIDTH,
+  compareBars,
+  forecastChart,
+  lineChart,
+  usageChart,
+  type ForecastFigure,
+  type LineFigure,
+  type UsageFigure,
+} from "./charts";
 import { scheduleColourHex } from "../schedules/colours";
 import type { ScheduleRow } from "../schedules/form";
 import { scheduleWhen } from "../schedules/summary";
@@ -92,6 +102,12 @@ const WEATHER_CHARTS: { id: WeatherChart; label: string }[] = [
   { id: "today", label: "Today" },
   { id: "days", label: "Coming days" },
 ];
+
+/** Hourly temperature, and the high on a coming day. */
+const TEMPERATURE = "#c2410c";
+
+/** The low on a coming day. */
+const TEMPERATURE_LOW = "#0e7490";
 
 const CHARTS: { id: ChartKind; label: string }[] = [
   { id: "usage", label: "Usage" },
@@ -494,56 +510,75 @@ function WaterChart(props: {
 }) {
   const dates = props.days.map((day) => day.date);
   if (props.chart === "balance") {
-    const figure = lineChart(
-      dates,
-      [
-        { color: "#178a4c", values: props.days.map((day) => day.gainedL) },
-        { color: "#1b1d22", values: props.days.map((day) => day.usedL) },
-      ],
-      "zero",
-    );
     return (
-      <>
-        <LineSvg label="Gain and loss" figure={figure} />
-        <div className="legend">
-          <span><i className="swatch" style={{ background: "#178a4c" }} />Gained</span>
-          <span><i className="swatch" style={{ background: "#1b1d22" }} />Used</span>
-        </div>
-        <p className="note">{BALANCE_CAPTION}</p>
-      </>
+      <ChartSlot>
+        {(width) => {
+          const figure = lineChart(
+            dates,
+            [
+              { color: "#178a4c", values: props.days.map((day) => day.gainedL) },
+              { color: "#1b1d22", values: props.days.map((day) => day.usedL) },
+            ],
+            "zero",
+            width,
+          );
+          return (
+            <>
+              <LineSvg label="Gain and loss" figure={figure} />
+              <div className="legend">
+                <span><i className="swatch" style={{ background: "#178a4c" }} />Gained</span>
+                <span><i className="swatch" style={{ background: "#1b1d22" }} />Used</span>
+              </div>
+              <p className="note">{BALANCE_CAPTION}</p>
+            </>
+          );
+        }}
+      </ChartSlot>
     );
   }
   if (props.chart === "supply") {
     const color = props.tanks.length === 1 ? props.tanks[0]?.hex ?? "#2f5bff" : "#2f5bff";
-    const figure = lineChart(dates, [{ color, values: props.days.map((day) => day.heldL) }], "fit");
     return (
-      <>
-        <LineSvg label="Water in the tanks" figure={figure} />
-        <div className="legend">
-          <span><i className="swatch" style={{ background: color }} />Held at the end of the day</span>
-        </div>
-        <p className="note">{SUPPLY_CAPTION}</p>
-      </>
+      <ChartSlot>
+        {(width) => {
+          const figure = lineChart(dates, [{ color, values: props.days.map((day) => day.heldL) }], "fit", width);
+          return (
+            <>
+              <LineSvg label="Water in the tanks" figure={figure} />
+              <div className="legend">
+                <span><i className="swatch" style={{ background: color }} />Held at the end of the day</span>
+              </div>
+              <p className="note">{SUPPLY_CAPTION}</p>
+            </>
+          );
+        }}
+      </ChartSlot>
     );
   }
   const stacks = props.tanks.map((tank) => ({
     color: tank.hex,
     values: props.days.map((day) => tank.days.find((item) => item.date === day.date)?.usedL ?? 0),
   }));
-  const figure = usageChart(dates, stacks, props.days.map((day) => day.gainedL));
   return (
-    <>
-      <UsageSvg figure={figure} />
-      <div className="legend">
-        <span>Bars are water used, in tank colours</span>
-        {figure.shared ? (
-          <span><i className="swatch" style={{ background: "#178a4c" }} />Gained</span>
-        ) : figure.markGains ? (
-          <span className="gain-key">+ numbers are litres gained</span>
-        ) : null}
-      </div>
-      <p className="note">{usageCaption(figure.shared, figure.markGains)}</p>
-    </>
+    <ChartSlot>
+      {(width) => {
+        const figure = usageChart(dates, stacks, props.days.map((day) => day.gainedL), width);
+        return (
+          <>
+            <UsageSvg figure={figure} />
+            <div className="legend">
+              <span>Bars are water used, in tank colours</span>
+              {figure.shared ? (
+                <span><i className="swatch" style={{ background: "#178a4c" }} />Gained</span>
+              ) : figure.markGains ? (
+                <span className="gain-key">+ numbers are litres gained</span>
+              ) : null}
+            </div>
+            <p className="note">{usageCaption(figure.shared, figure.markGains)}</p>
+          </>
+        );
+      }}
+    </ChartSlot>
   );
 }
 
@@ -556,8 +591,8 @@ function WaterChart(props: {
 function UsageSvg(props: { figure: UsageFigure }) {
   const figure = props.figure;
   return (
-    <svg className="chart" viewBox="0 0 640 210" role="img" aria-label="Water used and gained">
-      <line x1="8" y1="168" x2="632" y2="168" stroke="#e6e8ee" />
+    <svg className="chart" viewBox={`0 0 ${figure.width} ${CHART_HEIGHT}`} role="img" aria-label="Water used and gained">
+      <line x1="8" y1="168" x2={figure.width - 8} y2="168" stroke="#e6e8ee" />
       {figure.bars.map((bar, index) => (
         <rect key={index} x={bar.x.toFixed(1)} y={bar.y.toFixed(1)} width={bar.width.toFixed(1)} height={bar.height.toFixed(1)} fill={bar.color} />
       ))}
@@ -585,8 +620,8 @@ function UsageSvg(props: { figure: UsageFigure }) {
  */
 function LineSvg(props: { label: string; figure: LineFigure }) {
   return (
-    <svg className="chart" viewBox="0 0 640 210" role="img" aria-label={props.label}>
-      <line x1="8" y1="168" x2="632" y2="168" stroke="#e6e8ee" />
+    <svg className="chart" viewBox={`0 0 ${props.figure.width} ${CHART_HEIGHT}`} role="img" aria-label={props.label}>
+      <line x1="8" y1="168" x2={props.figure.width - 8} y2="168" stroke="#e6e8ee" />
       {props.figure.paths.map((path) => (
         <path key={path.d} d={path.d} fill="none" stroke={path.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
       ))}
@@ -625,13 +660,11 @@ function ScheduleReport(props: {
     .slice()
     .sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
   const cards = runCards(runs);
-  const bars = compareBars(
-    selected.map((schedule) => {
-      const own = runs.filter((run) => run.schedule_id === schedule.id);
-      const avg = own.length === 0 ? 0 : own.reduce((sum, run) => sum + run.water_l, 0) / own.length;
-      return { name: scheduleBarName(schedule, selected), color: scheduleColourHex(schedule.colour), avgWater: avg };
-    }),
-  );
+  const rows = selected.map((schedule) => {
+    const own = runs.filter((run) => run.schedule_id === schedule.id);
+    const avg = own.length === 0 ? 0 : own.reduce((sum, run) => sum + run.water_l, 0) / own.length;
+    return { name: scheduleBarName(schedule, selected), color: scheduleColourHex(schedule.colour), avgWater: avg };
+  });
   const note = manualNote(props.report.manual.runs, props.report.manual.water_l, props.report.manual.cycles);
   return (
     <>
@@ -668,15 +701,22 @@ function ScheduleReport(props: {
           {selected.length === 0 ? <p className="empty">Choose a schedule.</p> : (
             <>
               <h2>Average water per run</h2>
-              <svg className="bars" viewBox={`0 0 ${bars.width} ${bars.height}`} role="img" aria-label="Average water per run">
-                {bars.bars.map((bar) => (
-                  <g key={bar.name}>
-                    <text x="0" y={bar.y + 14} fill="#1b1d22" fontSize="13">{bar.name}</text>
-                    <rect x={bar.x} y={bar.y} width={bar.width.toFixed(1)} height="18" rx="4" fill={bar.color} />
-                    <text x={(136 + bar.width).toFixed(1)} y={bar.y + 14} fill="#8b909a" fontSize="12">{bar.label}</text>
-                  </g>
-                ))}
-              </svg>
+              <ChartSlot>
+                {(width) => {
+                  const bars = compareBars(rows, width);
+                  return (
+                    <svg className="bars" style={{ height: bars.height }} viewBox={`0 0 ${bars.width} ${bars.height}`} role="img" aria-label="Average water per run">
+                      {bars.bars.map((bar) => (
+                        <g key={bar.name}>
+                          <text x="0" y={bar.y + 14} fill="#1b1d22" fontSize="13">{bar.name}</text>
+                          <rect x={bar.x} y={bar.y} width={bar.width.toFixed(1)} height="18" rx="4" fill={bar.color} />
+                          <text x={(136 + bar.width).toFixed(1)} y={bar.y + 14} fill="#8b909a" fontSize="12">{bar.label}</text>
+                        </g>
+                      ))}
+                    </svg>
+                  );
+                }}
+              </ChartSlot>
             </>
           )}
         </section>
@@ -773,10 +813,10 @@ function runCards(runs: readonly ReportRun[]): { value: string; label: string }[
 }
 
 /**
- * Draw the forecast cards, the rain chart, and the matching table.
+ * Draw the forecast cards, the rain and temperature chart, and the matching table.
  *
  * The chart opens on today's hours. Coming days are the days after today.
- * The rain totals are the ones the server summed.
+ * The rain totals are the ones the server summed. Temperature uses its own scale.
  *
  * @param props - The forecast, the site zone, and which chart is open.
  * @returns The weather report.
@@ -807,11 +847,19 @@ function WeatherReport(props: {
   ];
   const hourly = props.chart === "today";
   const rows = hourly ? props.report.hours : props.report.days;
-  const figure = rainChart(
-    hourly ? props.report.hours.map((hour) => hourAxisText(hour.time)) : props.report.days.map((day) => forecastDayLabel(day.date)),
-    hourly ? props.report.hours.map((hour) => hour.precipitation_mm) : props.report.days.map((day) => day.precipitation_mm),
-  );
   const blank = rows.length === 0;
+  const labels = hourly
+    ? props.report.hours.map((hour) => hourAxisText(hour.time))
+    : props.report.days.map((day) => forecastDayLabel(day.date));
+  const rain = hourly
+    ? props.report.hours.map((hour) => hour.precipitation_mm)
+    : props.report.days.map((day) => day.precipitation_mm);
+  const temperatures = hourly
+    ? [{ color: TEMPERATURE, values: props.report.hours.map((hour) => hour.temperature_c) }]
+    : [
+        { color: TEMPERATURE_LOW, values: props.report.days.map((day) => day.temperature_min_c) },
+        { color: TEMPERATURE, values: props.report.days.map((day) => day.temperature_max_c) },
+      ];
   return (
     <>
       <div className="stats">
@@ -827,13 +875,37 @@ function WeatherReport(props: {
           <MiniTabs label="Forecast" selected={props.chart} choices={WEATHER_CHARTS} onSelect={props.onChart} />
         </div>
         {blank ? <p className="empty">{hourly ? NO_HOURS : NO_DAYS}</p> : (
-          <>
-            <RainSvg label={hourly ? "Rain through today" : "Rain on coming days"} figure={figure} />
-            <div className="legend">
-              <span><i className="swatch" style={{ background: "#2f5bff" }} />Rain</span>
-            </div>
-            <p className="note">{hourly ? "Each bar is the rain in that hour." : "Each bar is the rain on that day."}</p>
-          </>
+          <ChartSlot>
+            {(width) => {
+              const figure = forecastChart(labels, rain, temperatures, width);
+              const hasTemperature = figure.temperatureLabel !== null;
+              const title = hourly
+                ? hasTemperature ? "Rain and temperature through today" : "Rain through today"
+                : hasTemperature ? "Rain and temperature on coming days" : "Rain on coming days";
+              const rainNote = hourly ? "Each bar is the rain in that hour." : "Each bar is the rain on that day.";
+              const temperatureNote = hasTemperature
+                ? hourly ? " The line is the temperature." : " The lines are the low and the high."
+                : "";
+              return (
+                <>
+                  <ForecastSvg label={title} figure={figure} />
+                  <div className="legend">
+                    <span><i className="swatch" style={{ background: "#2f5bff" }} />Rain</span>
+                    {hourly && hasTemperature ? (
+                      <span><i className="swatch" style={{ background: TEMPERATURE }} />Temperature</span>
+                    ) : null}
+                    {!hourly && hasTemperature ? (
+                      <>
+                        <span><i className="swatch" style={{ background: TEMPERATURE_LOW }} />Low</span>
+                        <span><i className="swatch" style={{ background: TEMPERATURE }} />High</span>
+                      </>
+                    ) : null}
+                  </div>
+                  <p className="note">{rainNote}{temperatureNote}</p>
+                </>
+              );
+            }}
+          </ChartSlot>
         )}
       </section>
       {blank ? null : hourly ? (
@@ -908,25 +980,72 @@ function WeatherReport(props: {
 }
 
 /**
- * Draw the rainfall chart.
+ * Draw the rainfall bars and the temperature lines.
+ *
+ * Rain is labelled on the left. Temperature is labelled on the right.
  *
  * @param props - The accessible name and the geometry.
  * @returns The svg.
  */
-function RainSvg(props: { label: string; figure: RainFigure }) {
+function ForecastSvg(props: { label: string; figure: ForecastFigure }) {
+  const figure = props.figure;
   return (
-    <svg className="chart" viewBox="0 0 640 210" role="img" aria-label={props.label}>
-      <line x1="8" y1="168" x2="632" y2="168" stroke="#e6e8ee" />
-      {props.figure.bars.map((bar, index) => (
+    <svg className="chart" viewBox={`0 0 ${figure.width} ${CHART_HEIGHT}`} role="img" aria-label={props.label}>
+      <line x1="8" y1="168" x2={figure.width - 8} y2="168" stroke="#e6e8ee" />
+      {figure.bars.map((bar, index) => (
         <rect key={index} x={bar.x.toFixed(1)} y={bar.y.toFixed(1)} width={bar.width.toFixed(1)} height={bar.height.toFixed(1)} fill="#2f5bff" />
       ))}
-      {props.figure.axis.map((label) => (
+      {figure.paths.map((path, index) => (
+        <path key={index} d={path.d} fill="none" stroke={path.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+      ))}
+      {figure.dots.map((dot, index) => (
+        <circle key={index} cx={dot.cx.toFixed(1)} cy={dot.cy.toFixed(1)} r="2.5" fill={dot.color} />
+      ))}
+      {figure.axis.map((label) => (
         <text key={label.text + label.x} x={label.x.toFixed(1)} y="192" textAnchor="middle" fill="#8b909a" fontSize="11">
           {label.text}
         </text>
       ))}
-      <text x="8" y="16" fill="#8b909a" fontSize="11">{props.figure.scaleLabel}</text>
+      <text x="8" y="16" fill="#8b909a" fontSize="11">{figure.rainLabel}</text>
+      {figure.temperatureLabel === null ? null : (
+        <text x={figure.width - 8} y="16" textAnchor="end" fill="#8b909a" fontSize="11">{figure.temperatureLabel}</text>
+      )}
     </svg>
+  );
+}
+
+/**
+ * Measure the width offered to a chart and draw into it.
+ *
+ * The first render uses {@link CHART_WIDTH}. After layout, the figure
+ * matches the slot, so the plot fills the column and the type stays the same size.
+ *
+ * @param props - A render of the figure at the measured width.
+ * @returns The full-width slot.
+ */
+function ChartSlot(props: { children: (width: number) => ReactNode }) {
+  const host = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(CHART_WIDTH);
+  useLayoutEffect(() => {
+    const node = host.current;
+    if (node === null) {
+      return;
+    }
+    const apply = () => {
+      const next = Math.round(node.clientWidth);
+      if (next > 0) {
+        setWidth(next);
+      }
+    };
+    apply();
+    const observer = new ResizeObserver(apply);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div className="chart-slot" ref={host}>
+      {props.children(width)}
+    </div>
   );
 }
 
