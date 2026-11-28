@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ComponentProps } from "react";
-import type { ReportedChannel, SlotView } from "../live/types";
+import type { PumpStats, ReportedChannel, SlotView } from "../live/types";
 import { ObjectPage } from "./ObjectPage";
 import type { BindingItem, SceneObject } from "./types";
 
@@ -720,4 +720,117 @@ describe("ObjectPage", () => {
     const html = markup({ type: "tank", object: null, binding: undefined, reported: [] });
     expect(html).toContain("No tanks in the yard.");
   });
+
+  it("shows pump volts, the last cycle, and lifetime totals beside On", () => {
+    const pump: SceneObject = { ...zone, id: "pump-house", type: "pump", name: "House pump", colour: "amber" };
+    const link: BindingItem = { ...binding, object_id: "pump-house", channel: 1, kind: "pump" };
+    const html = markup({
+      type: "pump",
+      object: pump,
+      binding: link,
+      reported: [{ ...reported, kind: "pump", channel: null, payload: "on", stats: pumpSample(false) }],
+    });
+    expect(html).toContain("On");
+    expect(html).toContain("Held");
+    expect(html).toContain("12.0 V");
+    expect(html).toContain("4.0 A");
+    expect(html).toContain("42 s");
+    expect(html).toContain("8.0 A");
+    expect(html).toContain("3.6 A");
+    expect(html).toContain("180 ms");
+    expect(html).toContain("420 ms");
+    expect(html).toContain("12 min");
+    expect(html).toContain("142");
+    expect(html).toContain("38 h");
+    expect(html).toContain("Failed starts");
+    expect(html).toContain(">3<");
+    expect(html).toContain("14.2 A");
+    expect(html).toContain("12.4 V");
+    expect(html).not.toContain("11.0");
+    expect(html).not.toContain("Soft start 180 ms, power good 420 ms.");
+
+    const faulted = markup({
+      type: "pump",
+      object: pump,
+      binding: link,
+      reported: [
+        {
+          ...reported,
+          kind: "pump",
+          channel: null,
+          payload: "fault",
+          fault_reason: "slow-start",
+          stats: pumpSample(true),
+        },
+      ],
+    });
+    expect(faulted).toContain("Soft start 180 ms, power good 420 ms.");
+    expect(faulted).not.toContain("Held");
+    expect(faulted.indexOf("Slow start")).toBeLessThan(faulted.indexOf("Soft start 180 ms"));
+
+    const stale = markup({
+      type: "pump",
+      object: pump,
+      binding: link,
+      reported: [{ ...reported, kind: "pump", channel: null, payload: "on", stats: pumpSample(true) }],
+    });
+    expect(stale).not.toContain("Held");
+    expect(stale).toContain("Stale");
+    expect(stale).toContain("12.0 V");
+
+    const editing = markup({
+      type: "pump",
+      object: pump,
+      binding: link,
+      reported: [{ ...reported, kind: "pump", channel: null, payload: "on", stats: pumpSample(false) }],
+      authenticated: true,
+      startEditing: true,
+      onSave: () => undefined,
+    });
+    expect(editing).toContain("Source tanks");
+    expect(editing).not.toContain("12.0 V");
+    expect(editing).not.toContain("Last cycle");
+  });
 });
+
+/**
+ * A pump sample whose minimum voltage must not appear as 11.0 V.
+ *
+ * @param stale - Whether the newest part is stale.
+ * @returns Now, cycle, and totals.
+ */
+function pumpSample(stale: boolean): PumpStats {
+  return {
+    stale,
+    now: {
+      phase: "held",
+      power_good: false,
+      enabled: true,
+      cycled: false,
+      millivolts: 12000,
+      milliamps: 4000,
+      run_seconds: 42,
+      received_at: 1,
+    },
+    cycle: {
+      peak_millivolts: 12000,
+      minimum_millivolts: 11000,
+      peak_milliamps: 8000,
+      average_millivolts: 11000,
+      average_milliamps: 3600,
+      soft_start_ms: 180,
+      power_good_ms: 420,
+      run_seconds: 720,
+      received_at: 1,
+    },
+    totals: {
+      cycles: 142,
+      seconds: 38 * 3600,
+      peak_millivolts: 12400,
+      peak_milliamps: 14200,
+      failed_starts: 3,
+      last_run_seconds: 90,
+      received_at: 1,
+    },
+  };
+}

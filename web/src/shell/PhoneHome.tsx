@@ -72,7 +72,7 @@ export function PhoneHome(props: {
           className="phone-pump-line"
           onClick={() => props.onOpen({ kind: "pump", id: pump.id })}
         >
-          {pump.name} is on
+          {pump.line}
         </button>
       ))}
       {home.later === null ? null : (
@@ -110,7 +110,7 @@ export function PhoneHome(props: {
               <strong>{pump.name}</strong>
               {pump.sources === "" ? null : <small>{pump.sources}</small>}
             </span>
-            <span className="phone-end">{pump.on ? "On" : "Off"}</span>
+            <span className="phone-end">{pump.end}</span>
           </button>
         ))}
       </section>

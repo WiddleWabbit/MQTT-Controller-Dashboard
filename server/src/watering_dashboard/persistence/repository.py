@@ -12,6 +12,7 @@ on ``site`` and the forecast row. Version 11 adds the yard rain
 minimum. Version 12 stores every sensor, pump, and solenoid report,
 finished runs, and the history and MQTT retention settings.
 Version 13 stores a controller identity line with no slot.
+Version 14 stores the latest pump now, cycle, and totals sample.
 """
 
 from __future__ import annotations
@@ -60,6 +61,7 @@ from watering_dashboard.persistence.migrations import (
     migrate_to_11,
     migrate_to_12,
     migrate_to_13,
+    migrate_to_14,
 )
 
 _SCHEMA = """
@@ -170,6 +172,31 @@ class ChannelRow:
 
 
 @dataclass(frozen=True)
+class PumpSampleRow:
+    """Latest pump now, cycle, and totals for one slot.
+
+    Args:
+        prefix: Controller topic prefix.
+        slot: Motherboard slot.
+        now_payload: Stored now text, or None.
+        now_at: When that text was handled, or None.
+        cycle_payload: Stored cycle text, or None.
+        cycle_at: When that text was handled, or None.
+        totals_payload: Stored totals text, or None.
+        totals_at: When that text was handled, or None.
+    """
+
+    prefix: str
+    slot: int
+    now_payload: str | None
+    now_at: datetime | None
+    cycle_payload: str | None
+    cycle_at: datetime | None
+    totals_payload: str | None
+    totals_at: datetime | None
+
+
+@dataclass(frozen=True)
 class SolenoidDesiredRow:
     """One stored solenoid bit.
 
@@ -251,6 +278,13 @@ class MqttLogRow:
     received_at: datetime
 
 
+_SAMPLE_COLUMNS = {
+    "now": ("now_payload", "now_at"),
+    "cycle": ("cycle_payload", "cycle_at"),
+    "totals": ("totals_payload", "totals_at"),
+}
+
+
 class Repository:
     """Synchronous reads and writes on one connection.
 
@@ -286,7 +320,7 @@ class Repository:
         if version_row is None:
             raise RuntimeError("unsupported schema version: None")
         version = int(version_row["version"])
-        if version > 13:
+        if version > 14:
             raise RuntimeError(f"unsupported schema version: {version}")
         if version < 2:
             migrate_to_2(self._connection)
@@ -312,6 +346,8 @@ class Repository:
             migrate_to_12(self._connection)
         if version < 13:
             migrate_to_13(self._connection)
+        if version < 14:
+            migrate_to_14(self._connection)
         stored = self._connection.execute("SELECT version FROM schema_version").fetchone()
         if stored is None:
             raise RuntimeError("unsupported schema version: None")
@@ -755,6 +791,85 @@ class Repository:
         )
         self._connection.commit()
 
+    def save_pump_sample(
+        self,
+        prefix: str,
+        slot: int,
+        part: str,
+        payload: str,
+        received_at: datetime,
+    ) -> None:
+        """Store one part of the latest pump sample.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            part: ``now``, ``cycle``, or ``totals``.
+            payload: Canonical payload text.
+            received_at: When the message was handled.
+
+        Raises:
+            ValueError: ``part`` is not one of those three words.
+        """
+        columns = _SAMPLE_COLUMNS.get(part)
+        if columns is None:
+            raise ValueError(f"unknown pump sample part: {part}")
+        payload_column, at_column = columns
+        self._connection.execute(
+            f"""
+            INSERT INTO pump_sample (prefix, slot, {payload_column}, {at_column})
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT (prefix, slot) DO UPDATE SET
+                {payload_column} = excluded.{payload_column},
+                {at_column} = excluded.{at_column}
+            """,
+            (prefix, slot, payload, _millis(received_at)),
+        )
+        self._connection.commit()
+
+    def delete_pump_sample(self, prefix: str, slot: int) -> None:
+        """Delete the pump sample for one slot.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+        """
+        self._connection.execute(
+            "DELETE FROM pump_sample WHERE prefix = ? AND slot = ?",
+            (prefix, slot),
+        )
+        self._connection.commit()
+
+    def load_pump_samples(self) -> list[PumpSampleRow]:
+        """Return every stored pump sample.
+
+        Returns:
+            One row per slot that has a sample. Empty parts stay None.
+        """
+        rows = self._connection.execute(
+            """
+            SELECT prefix, slot, now_payload, now_at, cycle_payload, cycle_at,
+                   totals_payload, totals_at
+            FROM pump_sample
+            ORDER BY prefix, slot
+            """
+        ).fetchall()
+        return [
+            PumpSampleRow(
+                prefix=str(row["prefix"]),
+                slot=int(row["slot"]),
+                now_payload=None if row["now_payload"] is None else str(row["now_payload"]),
+                now_at=None if row["now_at"] is None else _from_millis(int(row["now_at"])),
+                cycle_payload=None if row["cycle_payload"] is None else str(row["cycle_payload"]),
+                cycle_at=None if row["cycle_at"] is None else _from_millis(int(row["cycle_at"])),
+                totals_payload=(
+                    None if row["totals_payload"] is None else str(row["totals_payload"])
+                ),
+                totals_at=None if row["totals_at"] is None else _from_millis(int(row["totals_at"])),
+            )
+            for row in rows
+        ]
+
     def forget_slot(self, prefix: str, slot: int) -> None:
         """Delete cache and desired rows for a slot that is empty.
 
@@ -767,6 +882,10 @@ class Repository:
         """
         self._connection.execute(
             "DELETE FROM channel_cache WHERE prefix = ? AND slot = ?",
+            (prefix, slot),
+        )
+        self._connection.execute(
+            "DELETE FROM pump_sample WHERE prefix = ? AND slot = ?",
             (prefix, slot),
         )
         self._connection.execute(
@@ -833,6 +952,10 @@ class Repository:
         if keep != "pump":
             self._connection.execute(
                 "DELETE FROM desired_pump WHERE prefix = ? AND slot = ?",
+                (prefix, slot),
+            )
+            self._connection.execute(
+                "DELETE FROM pump_sample WHERE prefix = ? AND slot = ?",
                 (prefix, slot),
             )
         if keep != "sensor":

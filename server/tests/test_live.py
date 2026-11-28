@@ -156,6 +156,56 @@ def test_pump_fault_reason_attaches_and_clears() -> None:
     assert live.snapshot(_T0, mqtt_connected=True)["reported"][0]["fault_reason"] is None
 
 
+def test_pump_samples_attach_without_counting_as_status() -> None:
+    """Now, cycle, and totals sit on the pump row and do not change its word."""
+    live = LiveState(("watering",))
+    assert live.apply("watering/slot/1/pump/now", "held 0 1 0 12000 4000 42", _T0) is False
+    assert live.take_view_refresh() is True
+    assert live.snapshot(_T0, mqtt_connected=True)["reported"] == []
+    assert live.apply("watering/slot/1/pump", "on", _T0) is True
+    assert live.take_view_refresh() is False
+    row = live.snapshot(_T0, mqtt_connected=True)["reported"][0]
+    assert row["payload"] == "on"
+    assert row["stats"]["now"]["phase"] == "held"
+    assert row["stats"]["now"]["milliamps"] == 4000
+    assert row["stats"]["now"]["power_good"] is False
+    assert row["stats"]["stale"] is False
+    assert live.apply(
+        "watering/slot/1/pump/cycle", "13000 11000 8000 12000 3600 180 420 720", _T0
+    ) is False
+    assert live.apply("watering/slot/1/pump/totals", "142 136800 12400 14200 3 720", _T0) is False
+    assert live.take_view_refresh() is True
+    stats = live.snapshot(_T0, mqtt_connected=True)["reported"][0]["stats"]
+    assert stats["cycle"]["peak_milliamps"] == 8000
+    assert stats["totals"]["cycles"] == 142
+    assert stats["totals"]["failed_starts"] == 3
+    assert stats["now"]["run_seconds"] == 42
+    assert live.apply("watering/slot/1/pump/now", "nope", _T0) is False
+    assert live.take_view_refresh() is False
+    assert live.snapshot(_T0, mqtt_connected=True)["reported"][0]["stats"]["now"]["phase"] == "held"
+    assert live.apply("watering/slot/1/pump/now", "running 0 1 1 12000 4100 43", _T0) is False
+    replaced = live.snapshot(_T0, mqtt_connected=True)["reported"][0]["stats"]
+    assert replaced["now"]["phase"] == "running"
+    assert replaced["now"]["milliamps"] == 4100
+    assert replaced["cycle"]["run_seconds"] == 720
+    assert live.take_view_refresh() is True
+    live.apply("watering/slot/1", "Empty", _T0)
+    assert live.snapshot(_T0, mqtt_connected=True)["reported"] == []
+    assert live.apply("watering/slot/1/pump/now", "held 0 1 0 12000 4000 0", _T0) is False
+    assert live.take_view_refresh() is False
+    live.apply("watering/slot/1", "Online Pump addr=0x10", _T0)
+    live.apply("watering/slot/1/pump", "off", _T0)
+    assert "stats" not in live.snapshot(_T0, mqtt_connected=True)["reported"][0]
+    live.apply("watering/slot/1/pump/now", "off 0 0 0 0 0 0", _T0)
+    assert live.take_view_refresh() is True
+    later = _T0 + timedelta(seconds=180)
+    assert live.snapshot(later, mqtt_connected=True)["reported"][0]["stats"]["stale"] is True
+    live.apply("watering/slot/1", "Online Sensor addr=0x10", _T0)
+    assert live.snapshot(_T0, mqtt_connected=True)["reported"] == []
+    assert live.apply("watering/slot/1/pump/now", "held 0 1 0 1 1 1", later) is False
+    assert live.take_view_refresh() is False
+
+
 def test_sensor_fault_list_names_one_input() -> None:
     """Each input keeps its own word. Unavailable and a shorter list clear the rest."""
     live = LiveState(("watering",))

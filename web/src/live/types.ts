@@ -1,3 +1,53 @@
+/** Phase word from `P/slot/N/pump/now`. */
+export type PumpPhase = "off" | "held" | "running" | "fault";
+
+/** One `pump/now` sample. Flags are stored and not shown on the everyday card. */
+export interface PumpNowSample {
+  phase: PumpPhase;
+  power_good: boolean;
+  enabled: boolean;
+  cycled: boolean;
+  millivolts: number;
+  milliamps: number;
+  run_seconds: number;
+  received_at: number;
+}
+
+/** One `pump/cycle` sample. Voltages other than the peak stay off the everyday card. */
+export interface PumpCycleSample {
+  peak_millivolts: number;
+  minimum_millivolts: number;
+  peak_milliamps: number;
+  average_millivolts: number;
+  average_milliamps: number;
+  soft_start_ms: number;
+  power_good_ms: number;
+  run_seconds: number;
+  received_at: number;
+}
+
+/** One `pump/totals` sample. Seconds are lifetime conducting time. */
+export interface PumpTotalsSample {
+  cycles: number;
+  seconds: number;
+  peak_millivolts: number;
+  peak_milliamps: number;
+  failed_starts: number;
+  last_run_seconds: number;
+  received_at: number;
+}
+
+/**
+ * Latest pump sample on one channel.
+ * A missing part has not been seen. `stale` follows the newest present part.
+ */
+export interface PumpStats {
+  stale: boolean;
+  now?: PumpNowSample;
+  cycle?: PumpCycleSample;
+  totals?: PumpTotalsSample;
+}
+
 /** One reported sensor, solenoid, or pump channel. */
 export interface ReportedChannel {
   prefix: string;
@@ -9,6 +59,8 @@ export interface ReportedChannel {
   stale: boolean;
   /** Firmware fault word, such as `slow-start`. Null when none is known. Absent on an older snapshot. */
   fault_reason?: string | null;
+  /** Latest now, cycle, and totals. Absent when this pump has no sample, and on an older snapshot. */
+  stats?: PumpStats;
 }
 
 /** One motherboard slot. Slot lines are not stale-badged. */

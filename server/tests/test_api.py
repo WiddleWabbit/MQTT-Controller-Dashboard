@@ -237,6 +237,90 @@ def test_fault_reason_is_live_logged_and_not_a_history_sample(tmp_path: Path) ->
     connection.close()
 
 
+def test_pump_stats_are_logged_shown_and_do_not_command(tmp_path: Path) -> None:
+    """Now, cycle, and totals reach the page and the log, and leave the schedule idle."""
+    from watering_dashboard.persistence.database import connect
+    from watering_dashboard.persistence.repository import Repository
+
+    sunday = datetime(2026, 11, 1, 23, 50, tzinfo=timezone.utc)
+    monday = datetime(2026, 11, 2, 0, 10, tzinfo=timezone.utc)
+    path = tmp_path / "dashboard.sqlite"
+    clock = _Clock()
+    clock.instant = sunday
+    app = create_app(
+        _config(str(path)),
+        clock_now=clock.now,
+        start_mqtt=False,
+        hasher=_FastHasher(),
+        login_delay=_no_delay,
+    )
+    with TestClient(app) as client:
+        _setup(client)
+        _feed(app, client, "watering/slot/1", "Online Solenoid addr=0x10", sunday)
+        _feed(app, client, "watering/slot/1/solenoid/1", "off", sunday)
+        _feed(app, client, "watering/slot/2", "Online Pump addr=0x11", sunday)
+        _feed(app, client, "watering/slot/2/pump", "off", sunday)
+        assert client.put(
+            "/api/bindings",
+            json={
+                "revision": 1,
+                "items": [
+                    _zone_binding(),
+                    {
+                        "object_id": "pump-house",
+                        "prefix": "watering",
+                        "slot": 2,
+                        "channel": 1,
+                        "kind": "pump",
+                    },
+                ],
+            },
+        ).status_code == 204
+        assert client.post(
+            "/api/schedules",
+            json=_monday_schedule(start_minute=0, duration_seconds=3600),
+        ).status_code == 204
+        assert client.get("/api/schedules").json()["schedules"][0]["phase"] == "idle"
+        app.state.publisher.outbounds.clear()
+        clock.instant = monday
+        _feed(app, client, "watering/slot/2/pump/now", "running 0 1 0 12000 4000 42", monday)
+        _feed(app, client, "watering/slot/2/pump/now", "running 0 1 0 12000 4000 42", monday)
+        _feed(app, client, "watering/slot/2/pump/cycle", "12000 0 4000 0 0 0 0 0", monday)
+        _feed(app, client, "watering/slot/2/pump/totals", "0 0 12000 4000 0 0", monday)
+        _feed(app, client, "watering/slot/2/pump/now", "nope", monday)
+        assert app.state.publisher.outbounds == []
+        assert client.get("/api/schedules").json()["schedules"][0]["phase"] == "idle"
+        pump = next(row for row in client.get("/api/live").json()["reported"] if row["kind"] == "pump")
+        assert pump["payload"] == "off"
+        assert pump["stats"]["now"]["phase"] == "running"
+        assert pump["stats"]["now"]["milliamps"] == 4000
+        assert pump["stats"]["cycle"]["peak_millivolts"] == 12000
+        assert pump["stats"]["totals"]["peak_milliamps"] == 4000
+        logged = client.get("/api/controllers/watering/slots/2/log").json()["messages"]
+        now_lines = [row for row in logged if row["topic"] == "watering/slot/2/pump/now"]
+        assert [row["payload"] for row in now_lines] == ["nope", "running 0 1 0 12000 4000 42", "running 0 1 0 12000 4000 42"]
+        assert all(row["object_id"] == "pump-house" for row in now_lines)
+        object_log = client.get("/api/objects/pump-house/log").json()["messages"]
+        assert any(row["topic"] == "watering/slot/2/pump/cycle" for row in object_log)
+    app = create_app(_config(str(path)), clock_now=lambda: monday, start_mqtt=False)
+    with TestClient(app) as client:
+        pump = next(row for row in client.get("/api/live").json()["reported"] if row["kind"] == "pump")
+        assert pump["payload"] == "off"
+        assert pump["stats"]["now"]["phase"] == "running"
+        assert pump["stats"]["totals"]["peak_millivolts"] == 12000
+        _feed(app, client, "watering/slot/2", "Empty", monday)
+        assert [row["kind"] for row in client.get("/api/live").json()["reported"]] == ["solenoid"]
+        _feed(app, client, "watering/slot/2", "Online Pump addr=0x11", monday)
+        _feed(app, client, "watering/slot/2/pump", "off", monday)
+        restored = next(row for row in client.get("/api/live").json()["reported"] if row["kind"] == "pump")
+        assert "stats" not in restored
+    connection = connect(str(path))
+    repository = Repository(connection)
+    points = repository.samples_between("watering", 2, "pump", None, sunday, monday + timedelta(hours=1))
+    assert [point.payload for point in points] == ["off", "off"]
+    connection.close()
+
+
 def test_swapping_in_a_pump_drops_the_previous_module() -> None:
     """An online pump removes the old channels and a solenoid hold."""
     app = create_app(_config(), clock_now=lambda: _T0, start_mqtt=False)

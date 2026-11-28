@@ -344,13 +344,16 @@ class Discovery:
             received_at: When this process handled the message.
             retained: True when the broker marked this delivery retained.
                 The first retained delivery of a channel does not count as
-                a live confirmation.
+                a live confirmation. Pump now, cycle, and totals do not
+                change this memory and do not restart the absence window.
         """
         prefix = matching_prefix(self._prefixes, topic)
         if prefix is None:
             return
         device = parse_device_topic(prefix, topic)
         if device is None or device.kind == "controller":
+            return
+        if device.kind in ("pump_now", "pump_cycle", "pump_totals"):
             return
         slot = self._slot(prefix, device.slot)
         if device.kind == "slot":

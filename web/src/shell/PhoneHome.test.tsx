@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ScheduleRow } from "../schedules/form";
-import type { SceneObject } from "../yard/types";
+import type { BindingItem, SceneObject } from "../yard/types";
 import { PhoneHome } from "./PhoneHome";
 
 const tank: SceneObject = {
@@ -71,5 +71,62 @@ describe("PhoneHome", () => {
     expect(html).toContain("149");
     expect(html).not.toContain("148.798");
     expect(html).toContain("25,500");
+  });
+
+  it("says a fresh pump is running and a faulted pump is Fault", () => {
+    const pump: SceneObject = { ...tank, id: "pump-bore", type: "pump", name: "Bore pump" };
+    const other: SceneObject = { ...tank, id: "pump-house", type: "pump", name: "House pump" };
+    const bindings: BindingItem[] = [
+      { object_id: "pump-bore", prefix: "shed", slot: 2, channel: null, kind: "pump" },
+      { object_id: "pump-house", prefix: "shed", slot: 3, channel: null, kind: "pump" },
+    ];
+    const html = renderToStaticMarkup(
+      <PhoneHome
+        objects={[pump, other]}
+        bindings={bindings}
+        reported={[
+          {
+            prefix: "shed",
+            slot: 2,
+            kind: "pump",
+            channel: null,
+            payload: "on",
+            received_at: 0,
+            stale: false,
+            stats: {
+              stale: false,
+              now: {
+                phase: "running",
+                power_good: true,
+                enabled: true,
+                cycled: false,
+                millivolts: 12000,
+                milliamps: 4000,
+                run_seconds: 42,
+                received_at: 1,
+              },
+            },
+          },
+          {
+            prefix: "shed",
+            slot: 3,
+            kind: "pump",
+            channel: null,
+            payload: "fault",
+            received_at: 0,
+            stale: false,
+          },
+        ]}
+        levels={[]}
+        schedules={[]}
+        now={new Date("2026-10-18T06:12:00+08:00")}
+        timeZone="Australia/Perth"
+        onOpen={() => undefined}
+      />,
+    );
+    expect(html).toContain("Bore pump is running · 4.0 A");
+    expect(html).toContain("Running · 4.0 A");
+    expect(html).toContain("Fault");
+    expect(html).not.toContain("House pump is on");
   });
 });

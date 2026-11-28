@@ -61,7 +61,7 @@ def test_remove_database_clears_a_migrated_file(tmp_path: Path) -> None:
     path = tmp_path / "dashboard.sqlite"
     connection = connect(str(path))
     repository = Repository(connection)
-    assert repository.migrate() == 13
+    assert repository.migrate() == 14
     repository.seed_controllers_if_empty(("watering",), _now())
     connection.close()
     wal = Path(str(path) + "-wal")
@@ -77,7 +77,7 @@ def test_remove_database_clears_a_migrated_file(tmp_path: Path) -> None:
     assert keeper.read_text(encoding="utf-8") == "keep"
     reopened = connect(str(path))
     again = Repository(reopened)
-    assert again.migrate() == 13
+    assert again.migrate() == 14
     assert again.controllers() == []
     reopened.close()
 

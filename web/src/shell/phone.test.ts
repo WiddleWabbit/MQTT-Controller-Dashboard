@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ScheduleRow } from "../schedules/form";
-import type { ReportedChannel } from "../live/types";
+import type { PumpStats, ReportedChannel } from "../live/types";
 import type { BindingItem, SceneObject } from "../yard/types";
 import { phoneHome } from "./phone";
 
@@ -54,6 +54,29 @@ function reported(kind: ReportedChannel["kind"], payload: string, channel: numbe
   return { prefix: "shed", slot: 1, kind, channel, payload, received_at: 0, stale: false };
 }
 
+/**
+ * A now sample for the phone pump row.
+ *
+ * @param stale - Whether the sample is stale.
+ * @param phase - Held or running.
+ * @returns The stats object.
+ */
+function nowStats(stale: boolean, phase: "held" | "running"): PumpStats {
+  return {
+    stale,
+    now: {
+      phase,
+      power_good: true,
+      enabled: true,
+      cycled: false,
+      millivolts: 12000,
+      milliamps: 4000,
+      run_seconds: 42,
+      received_at: 1,
+    },
+  };
+}
+
 const bindings: BindingItem[] = [
   { object_id: "tank-rain", prefix: "shed", slot: 1, channel: 0, kind: "sensor" },
   { object_id: "pump-bore", prefix: "shed", slot: 2, channel: null, kind: "pump" },
@@ -81,7 +104,8 @@ describe("phoneHome", () => {
     expect(home.tanks).toEqual([
       { id: "tank-rain", name: "Rain tank", litres: 18400, capacity: 25500, percent: 72 },
     ]);
-    expect(home.pumps).toEqual([{ id: "pump-bore", name: "Bore pump", on: true, sources: "Rain tank" }]);
+    expect(home.pumps).toEqual([{ id: "pump-bore", name: "Bore pump", on: true, sources: "Rain tank", end: "On" }]);
+    expect(home.pumpsOn[0]).toMatchObject({ line: "Bore pump is on" });
     expect(home.zones.map((item) => item.name)).toEqual(["Front lawn", "Veg beds"]);
     expect(home.zones[0]).toMatchObject({ on: true, label: "on" });
     expect(home.zones[1]).toMatchObject({ on: false, label: "—" });
@@ -100,5 +124,55 @@ describe("phoneHome", () => {
     expect(home.tanks[0]).toMatchObject({ litres: null, percent: null });
     expect(home.onNow).toEqual([]);
     expect(home.pumpsOn).toEqual([]);
+  });
+
+  it("says a fresh pump is running or held, and a fault stays Fault", () => {
+    const running = phoneHome({
+      objects: [pump],
+      bindings,
+      reported: [{ ...reported("pump", "on", null), slot: 2, stats: nowStats(false, "running") }],
+      levels: [],
+      schedules: [],
+      now: sundayEarly,
+      timeZone: perth,
+    });
+    expect(running.pumpsOn).toEqual([{ id: "pump-bore", name: "Bore pump", line: "Bore pump is running · 4.0 A" }]);
+    expect(running.pumps[0]).toMatchObject({ on: true, end: "Running · 4.0 A" });
+
+    const held = phoneHome({
+      objects: [pump],
+      bindings,
+      reported: [{ ...reported("pump", "on", null), slot: 2, stats: nowStats(false, "held") }],
+      levels: [],
+      schedules: [],
+      now: sundayEarly,
+      timeZone: perth,
+    });
+    expect(held.pumpsOn[0]?.line).toBe("Bore pump is held");
+    expect(held.pumps[0]?.end).toBe("Held");
+
+    const stale = phoneHome({
+      objects: [pump],
+      bindings,
+      reported: [{ ...reported("pump", "on", null), slot: 2, stats: nowStats(true, "running") }],
+      levels: [],
+      schedules: [],
+      now: sundayEarly,
+      timeZone: perth,
+    });
+    expect(stale.pumpsOn[0]?.line).toBe("Bore pump is on");
+    expect(stale.pumps[0]?.end).toBe("On");
+
+    const faulted = phoneHome({
+      objects: [pump],
+      bindings,
+      reported: [{ ...reported("pump", "fault", null), slot: 2, stats: nowStats(false, "running") }],
+      levels: [],
+      schedules: [],
+      now: sundayEarly,
+      timeZone: perth,
+    });
+    expect(faulted.pumpsOn).toEqual([]);
+    expect(faulted.pumps[0]).toMatchObject({ on: false, end: "Fault" });
   });
 });

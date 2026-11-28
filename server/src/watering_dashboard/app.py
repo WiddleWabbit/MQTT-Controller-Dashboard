@@ -20,7 +20,10 @@ from watering_dashboard.config import AppConfig, config_path, load_config
 from watering_dashboard.domain.codec import (
     DeviceTopic,
     parse_device_topic,
+    parse_pump_cycle,
+    parse_pump_now,
     parse_pump_payload,
+    parse_pump_totals,
     parse_sensor_payload,
     parse_slot_line,
     parse_solenoid_payload,
@@ -803,6 +806,7 @@ def create_app(
 
         def _apply() -> None:
             changed = cache.apply(topic, payload, when)
+            view_refresh = cache.take_view_refresh()
             discovery.observe(topic, payload, when, retained=retained)
             repository = repo_box.get("repo")
             released = False
@@ -817,6 +821,8 @@ def create_app(
             _follow_sensor(topic)
             if changed:
                 advance(when)
+                hub.notify()
+            elif view_refresh:
                 hub.notify()
 
         loop = loop_box.get("loop")
@@ -1057,6 +1063,17 @@ def _load_store(
             channel.kind,
             channel.channel,
             channel.payload,
+        )
+    for sample in repository.load_pump_samples():
+        live.restore_pump_sample(
+            sample.prefix,
+            sample.slot,
+            sample.now_payload,
+            sample.now_at,
+            sample.cycle_payload,
+            sample.cycle_at,
+            sample.totals_payload,
+            sample.totals_at,
         )
     for row in repository.load_solenoids():
         desired.restore_solenoid(
@@ -1398,6 +1415,9 @@ def _persist_status(
             prefix, None, "in", topic, payload.strip(), None, received_at
         )
         return False
+    if device.kind in ("pump_now", "pump_cycle", "pump_totals"):
+        _persist_pump_sample(repository, live, prefix, device, topic, payload, received_at, bindings)
+        return False
     log_kind = "pump" if device.kind == "pump_fault" else device.kind
     channel_kind = log_kind if log_kind in ("sensor", "solenoid", "pump") else None
     object_id = object_for_message(bindings, prefix, device.slot, channel_kind, device.channel)
@@ -1451,6 +1471,48 @@ def _persist_status(
         prefix, device.slot, device.kind, device.channel, text, received_at, object_id
     )
     return False
+
+
+def _persist_pump_sample(
+    repository: Repository,
+    live: LiveState,
+    prefix: str,
+    device: DeviceTopic,
+    topic: str,
+    payload: str,
+    received_at: datetime,
+    bindings: list,
+) -> None:
+    """Log one pump sample and keep the latest accepted text.
+
+    The line is stored even when the text is repeated or rejected.
+    A rejected sample does not replace the last good one. An empty
+    slot, or a slot online as another module, drops the stored sample.
+    History is not touched, and this does not publish a command.
+
+    Args:
+        repository: Open repository.
+        live: Reported cache, already updated with this message.
+        prefix: Controller topic prefix.
+        device: Parsed now, cycle, or totals topic.
+        topic: Full MQTT topic.
+        payload: Raw payload text.
+        received_at: When the message was handled.
+        bindings: Yard links at this moment.
+    """
+    object_id = object_for_message(bindings, prefix, device.slot, "pump", None)
+    repository.append_mqtt_log(
+        prefix, device.slot, "in", topic, payload.strip(), object_id, received_at
+    )
+    part = {"pump_now": "now", "pump_cycle": "cycle", "pump_totals": "totals"}[device.kind]
+    parser = {"now": parse_pump_now, "cycle": parse_pump_cycle, "totals": parse_pump_totals}[part]
+    text = payload.strip()
+    keeps = live.keeps_channel(prefix, device.slot, "pump")
+    if parser(text) is None or not keeps:
+        if not keeps:
+            repository.delete_pump_sample(prefix, device.slot)
+        return
+    repository.save_pump_sample(prefix, device.slot, part, text, received_at)
 
 
 def _store_fault_reasons(

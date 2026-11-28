@@ -15,7 +15,8 @@ import {
 } from "../live/commands";
 import { DirectionMarks, SlotStrip } from "../live/LogMarks";
 import { controllerLogPath, logPlaceholder, objectLogPath, useMqttLog, type LogDirection } from "../live/mqttLog";
-import type { DesiredBit, MqttLogLine, ReportedChannel, SlotView } from "../live/types";
+import { faultSentence, phaseLabel, pumpStatGroups } from "../live/pumpStats";
+import type { DesiredBit, MqttLogLine, PumpStats, ReportedChannel, SlotView } from "../live/types";
 import { controllerBoard } from "./controllerBoard";
 import type { BindingItem, SceneObject } from "./types";
 import { HistoryChart } from "../reports/HistoryChart";
@@ -318,23 +319,26 @@ function ObjectBody(props: {
       ) : object.type === "tank" ? (
         <TankFacts object={object} binding={props.binding} levels={props.levels} staleChip={staleChip} />
       ) : (
-        <dl className="facts">
-          <div>
-            <dt>Reported</dt>
-            <dd>
-              {channel === undefined ? "—" : channel.payload}
-              {staleChip}
-            </dd>
-          </div>
-          <div>
-            <dt>Wanted</dt>
-            <dd>{wanted ?? "—"}</dd>
-          </div>
-          <div>
-            <dt>Link</dt>
-            <dd>{linked ? linkLabel(object, props.binding) : "Not linked."}</dd>
-          </div>
-        </dl>
+        <>
+          <dl className="facts">
+            <div>
+              <dt>Reported</dt>
+              <dd>
+                {channel === undefined ? "—" : channel.payload}
+                {staleChip}
+              </dd>
+            </div>
+            <div>
+              <dt>Wanted</dt>
+              <dd>{wanted ?? "—"}</dd>
+            </div>
+            <div>
+              <dt>Link</dt>
+              <dd>{linked ? linkLabel(object, props.binding) : "Not linked."}</dd>
+            </div>
+          </dl>
+          {object.type === "pump" ? <PumpReadout stats={channel?.stats} /> : null}
+        </>
       )}
       {props.pane === "history" && object.type === "controller" ? (
         <ControllerHistory
@@ -641,6 +645,45 @@ function TankFacts(props: {
 }
 
 /**
+ * Supply, the last cycle, and lifetime totals for one pump.
+ *
+ * A group appears once that topic has been seen. The stale chip sits on
+ * the first group. The edit form returns before this is drawn.
+ *
+ * @param props - The pump sample from the live channel.
+ * @returns The groups, or null when no sample is stored.
+ */
+function PumpReadout(props: { stats: PumpStats | undefined }) {
+  if (props.stats === undefined) {
+    return null;
+  }
+  const groups = pumpStatGroups(props.stats);
+  if (groups.length === 0) {
+    return null;
+  }
+  return (
+    <>
+      {groups.map((group, index) => (
+        <div key={group.title}>
+          <p className="stats-label">
+            {group.title}
+            {index === 0 && props.stats?.stale === true ? <span className="stale">Stale</span> : null}
+          </p>
+          <dl className="facts stats">
+            {group.rows.map((row) => (
+              <div key={row.label}>
+                <dt>{row.label}</dt>
+                <dd>{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      ))}
+    </>
+  );
+}
+
+/**
  * Status chip, slot eyebrow, and the overridden mark.
  *
  * @param props - Live state for a zone or pump.
@@ -661,6 +704,11 @@ function StatusHero(props: {
   const on = props.channel?.payload === "on";
   const word = !linked ? "Unlinked" : fault ? "Fault" : on ? "On" : "Off";
   const wordClass = `status-word${fault ? " is-fault" : on ? " is-on" : ""}`;
+  const phase = props.object.type === "pump" ? phaseLabel(props.channel?.payload, props.channel?.stats) : null;
+  const sentence =
+    props.object.type === "pump"
+      ? faultSentence(props.channel?.payload, props.channel?.fault_reason, props.channel?.stats)
+      : null;
   const holdChip = props.held ? (
     props.authenticated && props.onReturn !== undefined ? (
       <button type="button" className="overridden" title="Return to schedule" onClick={props.onReturn}>
@@ -678,9 +726,11 @@ function StatusHero(props: {
           {word}
           {props.staleChip}
         </p>
+        {phase === null ? null : <p className="status-word is-on">{phase}</p>}
         <FaultReasonChip payload={props.channel?.payload} reason={props.channel?.fault_reason} />
         {holdChip}
       </div>
+      {sentence === null ? null : <p className="note">{sentence}</p>}
       {props.cutoff && props.object.type === "zone" ? (
         <div className="notices">
           <p className="warn">

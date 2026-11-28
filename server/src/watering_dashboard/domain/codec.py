@@ -56,9 +56,15 @@ DeviceKind = Literal[
     "inventory",
     "sensor_inventory",
     "pump_fault",
+    "pump_now",
+    "pump_cycle",
+    "pump_totals",
     "sensor_fault",
     "controller",
 ]
+PumpPhase = Literal["off", "held", "running", "fault"]
+_U16 = 65535
+_U32 = 4294967295
 _PUMP_FAULT_WORDS = frozenset({"none", "slow-start", "overcurrent", "undercurrent", "stuck-on"})
 _SENSOR_FAULT_WORDS = frozenset({"none", "overcurrent"})
 
@@ -106,10 +112,11 @@ class DeviceTopic:
 
     Args:
         kind: ``slot``, ``sensor``, ``solenoid``, ``pump``, ``inventory``,
-            ``sensor_inventory``, ``pump_fault``, or ``sensor_fault``.
+            ``sensor_inventory``, ``pump_fault``, ``pump_now``,
+            ``pump_cycle``, ``pump_totals``, or ``sensor_fault``.
         slot: Motherboard slot, 1..4.
         channel: Sensor or solenoid index, 1..16. None for a slot, pump,
-            either inventory topic, or a fault topic.
+            either inventory topic, a fault topic, or a pump sample.
     """
 
     kind: DeviceKind
@@ -321,6 +328,163 @@ def parse_pump_fault(payload: str) -> str | None:
     return _fault_token(parts[0], _PUMP_FAULT_WORDS)
 
 
+@dataclass(frozen=True)
+class PumpNow:
+    """One parsed ``P/slot/N/pump/now`` payload.
+
+    Args:
+        phase: ``off``, ``held``, ``running``, or ``fault``.
+        power_good: True when nPGD is low.
+        enabled: True when enable is high.
+        cycled: True when a cycle has completed since the last entry to off.
+        millivolts: Supply millivolts, 0..65535.
+        milliamps: Load milliamps, 0..65535.
+        run_seconds: Open-cycle seconds, 0..65535. Zero while no cycle is open.
+    """
+
+    phase: PumpPhase
+    power_good: bool
+    enabled: bool
+    cycled: bool
+    millivolts: int
+    milliamps: int
+    run_seconds: int
+
+
+@dataclass(frozen=True)
+class PumpCycle:
+    """One parsed ``P/slot/N/pump/cycle`` payload.
+
+    Args:
+        peak_millivolts: Peak supply during the cycle, 0..65535.
+        minimum_millivolts: Minimum supply during the cycle, 0..65535.
+        peak_milliamps: Peak load during the cycle, 0..65535.
+        average_millivolts: Average supply, 0..65535.
+        average_milliamps: Average load, 0..65535.
+        soft_start_ms: Soft-start time in milliseconds, 0..65535.
+        power_good_ms: Time until power-good, in milliseconds, 0..65535.
+        run_seconds: Cycle length in seconds, 0..65535.
+    """
+
+    peak_millivolts: int
+    minimum_millivolts: int
+    peak_milliamps: int
+    average_millivolts: int
+    average_milliamps: int
+    soft_start_ms: int
+    power_good_ms: int
+    run_seconds: int
+
+
+@dataclass(frozen=True)
+class PumpTotals:
+    """One parsed ``P/slot/N/pump/totals`` payload.
+
+    Args:
+        cycles: Completed cycles, 0..4294967295.
+        seconds: Conducting seconds, 0..4294967295.
+        peak_millivolts: Lifetime peak supply, 0..65535.
+        peak_milliamps: Lifetime peak load, 0..65535.
+        failed_starts: Starts that closed before power-good, 0..65535.
+        last_run_seconds: Last completed run, 0..65535.
+    """
+
+    cycles: int
+    seconds: int
+    peak_millivolts: int
+    peak_milliamps: int
+    failed_starts: int
+    last_run_seconds: int
+
+
+def parse_pump_now(payload: str) -> PumpNow | None:
+    """Parse ``P/slot/N/pump/now``.
+
+    Args:
+        payload: Raw MQTT text. Phase, three ``0`` or ``1`` flags,
+            millivolts, milliamps, and open-cycle seconds, for example
+            ``held 0 1 0 12000 4000 0``.
+
+    Returns:
+        The sample, or None when a token is missing, extra, or out of
+        range. ``power_good`` is the nPGD-low flag.
+    """
+    parts = _strip_ends(payload).split()
+    if len(parts) != 7 or parts[0] not in ("off", "held", "running", "fault"):
+        return None
+    flags = [_flag(part) for part in parts[1:4]]
+    if any(flag is None for flag in flags):
+        return None
+    numbers = [_unsigned(part, _U16) for part in parts[4:]]
+    if any(number is None for number in numbers):
+        return None
+    return PumpNow(
+        phase=parts[0],  # type: ignore[arg-type]
+        power_good=bool(flags[0]),
+        enabled=bool(flags[1]),
+        cycled=bool(flags[2]),
+        millivolts=int(numbers[0] or 0),
+        milliamps=int(numbers[1] or 0),
+        run_seconds=int(numbers[2] or 0),
+    )
+
+
+def parse_pump_cycle(payload: str) -> PumpCycle | None:
+    """Parse ``P/slot/N/pump/cycle``.
+
+    Args:
+        payload: Raw MQTT text. Eight unsigned 16-bit numbers: peak
+            millivolts, minimum millivolts, peak milliamps, average
+            millivolts, average milliamps, soft-start milliseconds,
+            power-good milliseconds, and run seconds.
+
+    Returns:
+        The cycle, or None when the text is not those eight numbers.
+    """
+    numbers = _number_row(payload, 8, _U16)
+    if numbers is None:
+        return None
+    return PumpCycle(
+        peak_millivolts=numbers[0],
+        minimum_millivolts=numbers[1],
+        peak_milliamps=numbers[2],
+        average_millivolts=numbers[3],
+        average_milliamps=numbers[4],
+        soft_start_ms=numbers[5],
+        power_good_ms=numbers[6],
+        run_seconds=numbers[7],
+    )
+
+
+def parse_pump_totals(payload: str) -> PumpTotals | None:
+    """Parse ``P/slot/N/pump/totals``.
+
+    Args:
+        payload: Raw MQTT text. Completed cycles and conducting seconds
+            are 32-bit. Peak millivolts, peak milliamps, failed starts,
+            and last run seconds are 16-bit.
+
+    Returns:
+        The totals, or None when the text is not those six numbers.
+    """
+    parts = _strip_ends(payload).split()
+    if len(parts) != 6:
+        return None
+    widths = (_U32, _U32, _U16, _U16, _U16, _U16)
+    numbers = [_unsigned(part, limit) for part, limit in zip(parts, widths)]
+    if any(number is None for number in numbers):
+        return None
+    values = [int(number or 0) for number in numbers]
+    return PumpTotals(
+        cycles=values[0],
+        seconds=values[1],
+        peak_millivolts=values[2],
+        peak_milliamps=values[3],
+        failed_starts=values[4],
+        last_run_seconds=values[5],
+    )
+
+
 def parse_sensor_fault_list(payload: str) -> SensorFaultReport | None:
     """Parse ``P/slot/N/sensors/fault``.
 
@@ -376,12 +540,11 @@ def parse_device_topic(prefix: str, topic: str) -> DeviceTopic | None:
         topic: Full topic.
 
     Returns:
-        A slot, sensor, solenoid, pump, inventory, fault, or controller
-        reference. Slot indexes are 1-based. A controller topic uses
-        slot 0 because it is not a bay. None if the topic is outside
-        the contract or the prefix. ``P/sensor/read`` is a command and
-        returns None. Pump ``now``, ``cycle``, and ``totals`` return
-        None.
+        A slot, sensor, solenoid, pump, inventory, fault, pump-sample,
+        or controller reference. Slot indexes are 1-based. A controller
+        topic uses slot 0 because it is not a bay. None if the topic is
+        outside the contract or the prefix. ``P/sensor/read`` is a
+        command and returns None.
     """
     if prefix == "" or any(mark in topic for mark in ("+", "#")):
         return None
@@ -400,6 +563,15 @@ def parse_device_topic(prefix: str, topic: str) -> DeviceTopic | None:
     pump_fault = re.fullmatch(rf"slot/({_SLOT_NUMBER})/pump/fault", rest)
     if pump_fault is not None:
         return DeviceTopic(kind="pump_fault", slot=int(pump_fault.group(1)))
+    pump_now = re.fullmatch(rf"slot/({_SLOT_NUMBER})/pump/now", rest)
+    if pump_now is not None:
+        return DeviceTopic(kind="pump_now", slot=int(pump_now.group(1)))
+    pump_cycle = re.fullmatch(rf"slot/({_SLOT_NUMBER})/pump/cycle", rest)
+    if pump_cycle is not None:
+        return DeviceTopic(kind="pump_cycle", slot=int(pump_cycle.group(1)))
+    pump_totals = re.fullmatch(rf"slot/({_SLOT_NUMBER})/pump/totals", rest)
+    if pump_totals is not None:
+        return DeviceTopic(kind="pump_totals", slot=int(pump_totals.group(1)))
     sensor_fault = re.fullmatch(rf"slot/({_SLOT_NUMBER})/sensors/fault", rest)
     if sensor_fault is not None:
         return DeviceTopic(kind="sensor_fault", slot=int(sensor_fault.group(1)))
@@ -531,6 +703,61 @@ def _parse_index_list(payload: str) -> SolenoidInventory | None:
     if any(channel < 1 or channel > count for channel in connected):
         return None
     return SolenoidInventory(count=count, connected=frozenset(connected))
+
+
+def _flag(token: str) -> bool | None:
+    """Return a pump flag bit.
+
+    Args:
+        token: One payload word.
+
+    Returns:
+        False for ``0``, True for ``1``, and None for any other token.
+    """
+    if token == "0":
+        return False
+    if token == "1":
+        return True
+    return None
+
+
+def _unsigned(token: str, limit: int) -> int | None:
+    """Return a decimal integer inside ``0..limit``.
+
+    Args:
+        token: One payload word.
+        limit: Highest accepted value.
+
+    Returns:
+        The integer, or None when the token is not a decimal in range.
+        A leading zero is accepted.
+    """
+    if not token.isdigit():
+        return None
+    value = int(token)
+    if value > limit:
+        return None
+    return value
+
+
+def _number_row(payload: str, count: int, limit: int) -> list[int] | None:
+    """Parse a payload of unsigned decimals.
+
+    Args:
+        payload: Raw MQTT text.
+        count: How many numbers the payload must contain.
+        limit: Highest accepted value for each number.
+
+    Returns:
+        The numbers, or None when the count or a value does not match.
+    """
+    parts = _strip_ends(payload).split()
+    if len(parts) != count:
+        return None
+    numbers = [_unsigned(part, limit) for part in parts]
+    if any(number is None for number in numbers):
+        return None
+    return [int(number or 0) for number in numbers]
 
 
 def _fault_token(token: str, words: frozenset[str]) -> str | None:

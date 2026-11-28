@@ -77,7 +77,7 @@ Schema version 12 copies `sample` and `series` into the new tables, skips slot l
 - `test_history_cutoff_steps_back_a_calendar_year` lands 29 February on 28 February and steps MQTT retention back two weeks.
 - `test_bucket_samples_keeps_edges_until_cap_then_bucket_ends_only` keeps a change while it fits, returns bucket ends once it does not, returns a 24-hour read unchanged, and buckets a range one second longer.
 - `test_on_seconds_counts_time_the_channel_reported_on` counts an in-window `on` and an earlier `on` with no in-window points.
-- `test_retention_deletes_rows_older_than_the_chosen_year` checks schema version 13, one old row removed, and a batch of two then one.
+- `test_retention_deletes_rows_older_than_the_chosen_year` checks schema version 14, one old row removed, and a batch of two then one.
 - `test_history_read_returns_tank_litres_and_zone_on_time` ingests a zone, the starter tank (`connected 12000` is 500 L and fill 0.5), and a pump, and reads them back.
 
 `server/tests/test_schedule.py` `test_forks_when_water_per_run_changes` forks on duration, zones, and pump, and keeps the id for name, colour, weekdays, start time, and enabled. `server/tests/test_api.py` `test_schedule_edit_forks_water_changes_and_delete_keeps_the_row` does that through the routes and leaves both rows after delete. `test_fork_inside_the_window_does_not_start_the_new_schedule` keeps the old id in `starting` and the new id idle.

@@ -11,6 +11,7 @@ Version 11 adds ``site.weather_rain_mm``.
 Version 12 replaces ``series``, ``sample``, and ``mqtt_log`` with
 readings, pump and solenoid reports, runs, and ``mqtt_message``.
 Version 13 lets ``mqtt_message.slot`` be null for the controller line.
+Version 14 stores the latest pump now, cycle, and totals sample.
 """
 
 from __future__ import annotations
@@ -495,14 +496,15 @@ def migrate_to_13(connection: sqlite3.Connection) -> None:
 
     Args:
         connection: Open dashboard database on version 12. Existing bay
-            rows keep their slot. A file with no ``mqtt_message`` table
-            still advances.
+            rows keep their slot. A file with no ``mqtt_message`` table,
+            or no ``controller`` table, still advances. The rebuild
+            references ``controller``, so it waits until that table exists.
     """
     tables = {
         str(row[0])
         for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
     }
-    if "mqtt_message" in tables:
+    if "mqtt_message" in tables and "controller" in tables:
         connection.executescript(
             """
             CREATE TABLE mqtt_message_v13 (
@@ -530,6 +532,38 @@ def migrate_to_13(connection: sqlite3.Connection) -> None:
             """
         )
     connection.execute("UPDATE schema_version SET version = 13")
+    connection.commit()
+
+
+def migrate_to_14(connection: sqlite3.Connection) -> None:
+    """Store the latest pump now, cycle, and totals sample.
+
+    Args:
+        connection: Open dashboard database on version 13. A file with
+            no ``controller`` table still advances. Deleting a controller
+            deletes its sample rows.
+    """
+    tables = {
+        str(row[0])
+        for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
+    if "controller" in tables and "pump_sample" not in tables:
+        connection.executescript(
+            """
+            CREATE TABLE pump_sample (
+                prefix TEXT NOT NULL REFERENCES controller(prefix) ON DELETE CASCADE,
+                slot INTEGER NOT NULL,
+                now_payload TEXT,
+                now_at INTEGER,
+                cycle_payload TEXT,
+                cycle_at INTEGER,
+                totals_payload TEXT,
+                totals_at INTEGER,
+                PRIMARY KEY (prefix, slot)
+            );
+            """
+        )
+    connection.execute("UPDATE schema_version SET version = 14")
     connection.commit()
 
 

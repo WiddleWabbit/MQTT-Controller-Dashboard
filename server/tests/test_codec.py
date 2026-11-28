@@ -9,8 +9,11 @@ from watering_dashboard.domain.codec import (
     format_sensor_read,
     format_solenoid_mask,
     parse_device_topic,
+    parse_pump_cycle,
     parse_pump_fault,
+    parse_pump_now,
     parse_pump_payload,
+    parse_pump_totals,
     parse_sensor_fault_list,
     parse_sensor_inventory,
     parse_sensor_payload,
@@ -187,9 +190,12 @@ def test_parse_device_topic_ignores_other_prefix_and_wildcards() -> None:
     sensor_fault = parse_device_topic("watering", "watering/slot/2/sensors/fault")
     assert pump_fault is not None and pump_fault.kind == "pump_fault" and pump_fault.channel is None
     assert sensor_fault is not None and sensor_fault.kind == "sensor_fault" and sensor_fault.slot == 2
-    assert parse_device_topic("watering", "watering/slot/1/pump/now") is None
-    assert parse_device_topic("watering", "watering/slot/1/pump/cycle") is None
-    assert parse_device_topic("watering", "watering/slot/1/pump/totals") is None
+    pump_now = parse_device_topic("watering", "watering/slot/1/pump/now")
+    pump_cycle = parse_device_topic("watering", "watering/slot/1/pump/cycle")
+    pump_totals = parse_device_topic("watering", "watering/slot/1/pump/totals")
+    assert pump_now is not None and pump_now.kind == "pump_now" and pump_now.channel is None
+    assert pump_cycle is not None and pump_cycle.kind == "pump_cycle"
+    assert pump_totals is not None and pump_totals.kind == "pump_totals" and pump_totals.slot == 1
     assert parse_device_topic("watering", "watering/slot/1/sensors/fault/1") is None
     controller = parse_device_topic("watering", "watering/controller")
     assert controller is not None and controller.kind == "controller" and controller.slot == 0
@@ -212,6 +218,30 @@ def test_parse_pump_fault_reason_and_index() -> None:
     assert parse_pump_fault("256 0") is None
     assert parse_pump_fault("unavailable") is None
     assert parse_pump_fault("") is None
+
+
+def test_parse_pump_now_cycle_and_totals() -> None:
+    """The three pump sample lines keep their fields and reject a bad token."""
+    now = parse_pump_now("held 0 1 0 12000 4000 0")
+    assert now is not None
+    assert (now.phase, now.power_good, now.enabled, now.cycled) == ("held", False, True, False)
+    assert (now.millivolts, now.milliamps, now.run_seconds) == (12000, 4000, 0)
+    assert parse_pump_now("  running 1 1 1 1 2 3\n") is not None
+    assert parse_pump_now("held 0 1 0 12000 4000") is None
+    assert parse_pump_now("phase 0 1 0 1 1 1") is None
+    assert parse_pump_now("held 2 1 0 1 1 1") is None
+    assert parse_pump_now("held 0 1 0 65536 1 1") is None
+    assert parse_pump_now("held 0 1 0 1 1 1 extra") is None
+    cycle = parse_pump_cycle("12000 0 4000 0 0 0 0 0")
+    assert cycle is not None
+    assert (cycle.peak_millivolts, cycle.peak_milliamps, cycle.run_seconds) == (12000, 4000, 0)
+    assert parse_pump_cycle("1 2 3 4 5 6 7") is None
+    totals = parse_pump_totals("0 0 12000 4000 0 0")
+    assert totals is not None
+    assert (totals.cycles, totals.seconds, totals.failed_starts, totals.last_run_seconds) == (0, 0, 0, 0)
+    assert parse_pump_totals("4294967295 1 2 3 4 5") is not None
+    assert parse_pump_totals("4294967296 0 0 0 0 0") is None
+    assert parse_pump_totals("1 2 3 4 5") is None
 
 
 def test_parse_sensor_fault_list() -> None:

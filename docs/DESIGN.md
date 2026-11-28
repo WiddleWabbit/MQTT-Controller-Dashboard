@@ -175,8 +175,11 @@ Inbound topics the adapter accepts for prefix `P`:
 | `P/slot/N/sensor/M` | `connected <int32>`, `disconnected`, or `unavailable`. |
 | `P/slot/N/solenoid/M` | `on`, `off`, `disconnected`, or `unavailable`. |
 | `P/slot/N/pump` | `on`, `off`, `fault`, or `unavailable`. |
+| `P/slot/N/pump/now` | Phase, three flags, millivolts, milliamps, and open-cycle seconds. Not retained. |
+| `P/slot/N/pump/cycle` | Eight cycle numbers. Not retained. |
+| `P/slot/N/pump/totals` | Six lifetime numbers. Not retained. |
 
-`N` is 1..4. Sensor and solenoid `M` are 1..16. Any other topic under the filter is ignored. QoS on the subscribe is 0, matching the firmware publish path (the slot publisher's contract has no QoS argument; PubSubClient's default is 0). Retained delivery does not depend on subscribe QoS. Command publishes are QoS 1, retain false.
+`N` is 1..4. Sensor and solenoid `M` are 1..16. `P/slot/N/pump/now`, `P/slot/N/pump/cycle`, and `P/slot/N/pump/totals` update the latest pump sample and are written to the MQTT log, including repeats and rejected text. They do not publish a command, do not change desired state, and are not history samples. Any other topic under the filter is ignored. QoS on the subscribe is 0, matching the firmware publish path (the slot publisher's contract has no QoS argument; PubSubClient's default is 0). Retained delivery does not depend on subscribe QoS. Command publishes are QoS 1, retain false.
 
 Outbound, only for a registered prefix:
 

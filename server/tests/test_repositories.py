@@ -239,7 +239,7 @@ def test_version_12_log_gains_a_null_slot_for_the_controller(tmp_path) -> None:
     repository.migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 13
+    assert int(version["version"]) == 14
     columns = connection.execute("PRAGMA table_info(mqtt_message)").fetchall()
     nullable = next(row for row in columns if row["name"] == "slot")
     assert nullable["notnull"] == 0
@@ -276,8 +276,30 @@ def test_version_5_controller_gains_a_name(tmp_path) -> None:
     repository.migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 13
+    assert int(version["version"]) == 14
     assert repository.controller_records() == [("watering", "watering")]
+    connection.close()
+
+
+def test_pump_sample_round_trips_and_an_empty_slot_clears_it(tmp_path) -> None:
+    """The latest now, cycle, and totals survive a reload until the slot is empty."""
+    connection = connect(str(tmp_path / "sample.sqlite"))
+    repository = Repository(connection)
+    assert repository.migrate() == 14
+    assert repository.add_controller("watering", _T0)
+    repository.save_pump_sample("watering", 1, "now", "held 0 1 0 12000 4000 0", _T0)
+    repository.save_pump_sample("watering", 1, "totals", "1 2 3 4 5 6", _T0)
+    stored = repository.load_pump_samples()
+    assert len(stored) == 1
+    assert stored[0].now_payload == "held 0 1 0 12000 4000 0"
+    assert stored[0].cycle_payload is None
+    assert stored[0].totals_payload == "1 2 3 4 5 6"
+    repository.save_pump_sample("watering", 1, "now", "running 0 1 1 12000 4000 9", _T0)
+    replaced = repository.load_pump_samples()[0]
+    assert replaced.now_payload == "running 0 1 1 12000 4000 9"
+    assert replaced.totals_payload == "1 2 3 4 5 6"
+    repository.forget_slot("watering", 1)
+    assert repository.load_pump_samples() == []
     connection.close()
 
 
@@ -324,7 +346,7 @@ def test_version_7_channel_gains_a_null_fault_reason(tmp_path) -> None:
     Repository(connection).migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 13
+    assert int(version["version"]) == 14
     row = connection.execute("SELECT fault_reason FROM channel_cache").fetchone()
     assert row is not None
     assert row["fault_reason"] is None
