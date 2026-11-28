@@ -11,6 +11,7 @@ the override limit on ``site``. Version 10 adds the weather switches
 on ``site`` and the forecast row. Version 11 adds the yard rain
 minimum. Version 12 stores every sensor, pump, and solenoid report,
 finished runs, and the history and MQTT retention settings.
+Version 13 stores a controller identity line with no slot.
 """
 
 from __future__ import annotations
@@ -58,6 +59,7 @@ from watering_dashboard.persistence.migrations import (
     migrate_to_10,
     migrate_to_11,
     migrate_to_12,
+    migrate_to_13,
 )
 
 _SCHEMA = """
@@ -232,7 +234,7 @@ class MqttLogRow:
 
     Args:
         prefix: Controller topic prefix.
-        slot: Motherboard slot.
+        slot: Motherboard slot, or None for the controller identity line.
         direction: ``in`` or ``out``.
         topic: Full topic.
         payload: Payload text.
@@ -241,7 +243,7 @@ class MqttLogRow:
     """
 
     prefix: str
-    slot: int
+    slot: int | None
     direction: str
     topic: str
     payload: str
@@ -284,7 +286,7 @@ class Repository:
         if version_row is None:
             raise RuntimeError("unsupported schema version: None")
         version = int(version_row["version"])
-        if version > 12:
+        if version > 13:
             raise RuntimeError(f"unsupported schema version: {version}")
         if version < 2:
             migrate_to_2(self._connection)
@@ -308,6 +310,8 @@ class Repository:
             migrate_to_11(self._connection)
         if version < 12:
             migrate_to_12(self._connection)
+        if version < 13:
+            migrate_to_13(self._connection)
         stored = self._connection.execute("SELECT version FROM schema_version").fetchone()
         if stored is None:
             raise RuntimeError("unsupported schema version: None")
@@ -411,7 +415,7 @@ class Repository:
     def append_mqtt_log(
         self,
         prefix: str,
-        slot: int,
+        slot: int | None,
         direction: str,
         topic: str,
         payload: str,
@@ -422,7 +426,7 @@ class Repository:
 
         Args:
             prefix: Controller topic prefix.
-            slot: Motherboard slot.
+            slot: Motherboard slot, or None for the controller identity line.
             direction: ``in`` or ``out``.
             topic: Full topic.
             payload: Payload text.
@@ -478,12 +482,14 @@ class Repository:
 
         Args:
             prefix: Controller topic prefix.
-            slot: Motherboard slot, or None for every bay on the prefix.
+            slot: Motherboard slot, or None for every bay plus the
+                controller identity line.
             limit: Maximum rows. The newest stay.
 
         Returns:
             Rows newest first. A slot narrows the same store the bay log
-            uses. It is not a filter of a shorter mixed list.
+            uses and leaves out the controller line. It is not a filter
+            of a shorter mixed list.
         """
         where = "prefix = ?"
         parameters: list[object] = [prefix]
@@ -2236,9 +2242,10 @@ def _log_row(row: sqlite3.Row) -> MqttLogRow:
         The stored line. Direction is ``in`` or ``out``.
     """
     object_id = row["object_id"]
+    stored_slot = row["slot"]
     return MqttLogRow(
         prefix=str(row["prefix"]),
-        slot=int(row["slot"]),
+        slot=None if stored_slot is None else int(stored_slot),
         direction=_direction_name(row["direction"]),
         topic=str(row["topic"]),
         payload=str(row["payload"]),

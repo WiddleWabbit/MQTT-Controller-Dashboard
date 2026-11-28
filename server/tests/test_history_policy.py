@@ -235,7 +235,7 @@ def test_retention_deletes_rows_older_than_the_chosen_year(tmp_path) -> None:
     repository.migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 12
+    assert int(version["version"]) == 13
 
     now = datetime(2026, 10, 5, tzinfo=timezone.utc)
     cutoff = history_cutoff(now, 5)

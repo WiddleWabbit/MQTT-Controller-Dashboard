@@ -66,7 +66,7 @@ A year outside 1 through 20, or a week count outside 1 through 52, is rejected b
 
 `received_at` and the run instants are unix milliseconds, UTC. The app converts with the site time zone. Changing the time zone does not rewrite rows. Schedule start minute and weekdays stay civil times in that zone. Readings are indexed by `(sensor_id, received_at)` and, where an object is set, by `(object_id, received_at)`. Pump reports and solenoid reports use the same pair. Runs are indexed by `(schedule_id, occurrence_start)` and by `occurrence_start`. MQTT messages are indexed by `(prefix, slot, received_at)`, `(object_id, received_at)`, and `received_at`. Each new MQTT line deletes messages older than the week setting.
 
-Schema version 12 copies `sample` and `series` into the new tables, skips slot lines and text that is not a report, leaves `object_id` null on those copied rows, copies `mqtt_log` into `mqtt_message` (`in` is 0 and `out` is 1), and drops the old tables. Restart the Python process so an existing database migrates. Runs from before that restart are not invented.
+Schema version 12 copies `sample` and `series` into the new tables, skips slot lines and text that is not a report, leaves `object_id` null on those copied rows, copies `mqtt_log` into `mqtt_message` (`in` is 0 and `out` is 1), and drops the old tables. Schema version 13 lets `mqtt_message.slot` be null so a `{prefix}/controller` receipt can be stored. Restart the Python process so an existing database migrates. Runs from before that restart are not invented.
 
 ## Tests
 
@@ -77,7 +77,7 @@ Schema version 12 copies `sample` and `series` into the new tables, skips slot l
 - `test_history_cutoff_steps_back_a_calendar_year` lands 29 February on 28 February and steps MQTT retention back two weeks.
 - `test_bucket_samples_keeps_edges_until_cap_then_bucket_ends_only` keeps a change while it fits, returns bucket ends once it does not, returns a 24-hour read unchanged, and buckets a range one second longer.
 - `test_on_seconds_counts_time_the_channel_reported_on` counts an in-window `on` and an earlier `on` with no in-window points.
-- `test_retention_deletes_rows_older_than_the_chosen_year` checks schema version 12, one old row removed, and a batch of two then one.
+- `test_retention_deletes_rows_older_than_the_chosen_year` checks schema version 13, one old row removed, and a batch of two then one.
 - `test_history_read_returns_tank_litres_and_zone_on_time` ingests a zone, the starter tank (`connected 12000` is 500 L and fill 0.5), and a pump, and reads them back.
 
 `server/tests/test_schedule.py` `test_forks_when_water_per_run_changes` forks on duration, zones, and pump, and keeps the id for name, colour, weekdays, start time, and enabled. `server/tests/test_api.py` `test_schedule_edit_forks_water_changes_and_delete_keeps_the_row` does that through the routes and leaves both rows after delete. `test_fork_inside_the_window_does_not_start_the_new_schedule` keeps the old id in `starting` and the new id idle.
@@ -98,7 +98,7 @@ Schema version 12 copies `sample` and `series` into the new tables, skips slot l
 
 `server/src/watering_dashboard/history_routes.py`
 
-`server/src/watering_dashboard/persistence/migrations.py` (`migrate_to_12`)
+`server/src/watering_dashboard/persistence/migrations.py` (`migrate_to_12`, `migrate_to_13`)
 
 `server/src/watering_dashboard/persistence/repository.py` (`remember_sample`, `samples_between`, `samples_for_object`, `append_mqtt_log`, `insert_run`, `delete_samples_before`, `delete_runs_before`)
 

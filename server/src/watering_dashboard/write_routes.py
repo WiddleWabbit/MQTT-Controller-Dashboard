@@ -324,9 +324,10 @@ def install_write_routes(
 
         Returns:
             200 with at most 200 messages. Without ``slot``, the lines
-            come from every bay. With ``slot``, only that bay. 400
-            ``bad_slot`` when ``slot`` is present and not 1..4. 404 when
-            the prefix is not registered. No login.
+            come from every bay and from the controller topic. With
+            ``slot``, only that bay. 400 ``bad_slot`` when ``slot`` is
+            present and not 1..4. 404 when the prefix is not registered.
+            No login.
         """
         raw = request.query_params.get("slot")
         slot: int | None = None

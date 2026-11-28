@@ -1370,7 +1370,9 @@ def _persist_status(
     message for a kind the slot is not, or any channel while the slot is
     empty, is deleted instead of stored, so a retained replay cannot put
     it back. History samples are left in place. The MQTT log keeps the
-    line, including a rejected channel payload and the empty report.
+    line, including a rejected channel payload and the empty report. A
+    controller identity line is kept too, with no slot and no yard
+    object, and it does not change the hardware cache.
 
     Args:
         repository: Open repository.
@@ -1389,7 +1391,12 @@ def _persist_status(
     if prefix is None:
         return False
     device = parse_device_topic(prefix, topic)
-    if device is None or device.kind == "controller":
+    if device is None:
+        return False
+    if device.kind == "controller":
+        repository.append_mqtt_log(
+            prefix, None, "in", topic, payload.strip(), None, received_at
+        )
         return False
     log_kind = "pump" if device.kind == "pump_fault" else device.kind
     channel_kind = log_kind if log_kind in ("sensor", "solenoid", "pump") else None

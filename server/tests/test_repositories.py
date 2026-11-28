@@ -196,6 +196,67 @@ def test_mqtt_log_returns_the_newest_two_hundred(tmp_path) -> None:
     connection.close()
 
 
+def test_version_12_log_gains_a_null_slot_for_the_controller(tmp_path) -> None:
+    """A bay line keeps its slot, and a controller line is stored with none."""
+    connection = connect(str(tmp_path / "v12.sqlite"))
+    connection.execute("CREATE TABLE schema_version (version INTEGER NOT NULL)")
+    connection.execute("INSERT INTO schema_version (version) VALUES (12)")
+    connection.execute(
+        """
+        CREATE TABLE controller (
+            prefix TEXT PRIMARY KEY,
+            created_at INTEGER NOT NULL,
+            name TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        "INSERT INTO controller (prefix, created_at, name) VALUES ('watering', 1, 'watering')"
+    )
+    connection.execute(
+        """
+        CREATE TABLE mqtt_message (
+            id INTEGER PRIMARY KEY,
+            received_at INTEGER NOT NULL,
+            prefix TEXT NOT NULL REFERENCES controller(prefix) ON DELETE CASCADE,
+            slot INTEGER NOT NULL,
+            direction INTEGER NOT NULL CHECK (direction IN (0, 1)),
+            topic TEXT NOT NULL,
+            payload TEXT NOT NULL,
+            object_id TEXT
+        )
+        """
+    )
+    connection.execute(
+        """
+        INSERT INTO mqtt_message (
+            received_at, prefix, slot, direction, topic, payload, object_id
+        ) VALUES (1, 'watering', 2, 0, 'watering/slot/2/pump', 'off', NULL)
+        """
+    )
+    connection.commit()
+    repository = Repository(connection)
+    repository.migrate()
+    version = connection.execute("SELECT version FROM schema_version").fetchone()
+    assert version is not None
+    assert int(version["version"]) == 13
+    columns = connection.execute("PRAGMA table_info(mqtt_message)").fetchall()
+    nullable = next(row for row in columns if row["name"] == "slot")
+    assert nullable["notnull"] == 0
+    connection.execute(
+        """
+        INSERT INTO mqtt_message (
+            received_at, prefix, slot, direction, topic, payload, object_id
+        ) VALUES (2, 'watering', NULL, 0, 'watering/controller', 'board 1 firmware 8', NULL)
+        """
+    )
+    mixed = [(row.slot, row.payload) for row in repository.mqtt_log_for_prefix("watering")]
+    assert mixed == [(None, "board 1 firmware 8"), (2, "off")]
+    assert [(row.slot, row.payload) for row in repository.mqtt_log("watering", 2)] == [(2, "off")]
+    assert repository.mqtt_log_for_object("pump-house") == []
+    connection.close()
+
+
 def test_version_5_controller_gains_a_name(tmp_path) -> None:
     """An existing controller row is named with its prefix."""
     connection = connect(str(tmp_path / "v5.sqlite"))
@@ -215,7 +276,7 @@ def test_version_5_controller_gains_a_name(tmp_path) -> None:
     repository.migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 12
+    assert int(version["version"]) == 13
     assert repository.controller_records() == [("watering", "watering")]
     connection.close()
 
@@ -263,7 +324,7 @@ def test_version_7_channel_gains_a_null_fault_reason(tmp_path) -> None:
     Repository(connection).migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 12
+    assert int(version["version"]) == 13
     row = connection.execute("SELECT fault_reason FROM channel_cache").fetchone()
     assert row is not None
     assert row["fault_reason"] is None

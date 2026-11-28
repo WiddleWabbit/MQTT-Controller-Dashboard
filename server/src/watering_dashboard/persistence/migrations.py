@@ -10,6 +10,7 @@ Version 10 adds the weather switches on ``site`` and the forecast row.
 Version 11 adds ``site.weather_rain_mm``.
 Version 12 replaces ``series``, ``sample``, and ``mqtt_log`` with
 readings, pump and solenoid reports, runs, and ``mqtt_message``.
+Version 13 lets ``mqtt_message.slot`` be null for the controller line.
 """
 
 from __future__ import annotations
@@ -486,6 +487,49 @@ def migrate_to_12(connection: sqlite3.Connection) -> None:
         )
         connection.execute("DROP TABLE mqtt_log")
     connection.execute("UPDATE schema_version SET version = 12")
+    connection.commit()
+
+
+def migrate_to_13(connection: sqlite3.Connection) -> None:
+    """Let a controller identity line be stored with no bay.
+
+    Args:
+        connection: Open dashboard database on version 12. Existing bay
+            rows keep their slot. A file with no ``mqtt_message`` table
+            still advances.
+    """
+    tables = {
+        str(row[0])
+        for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
+    if "mqtt_message" in tables:
+        connection.executescript(
+            """
+            CREATE TABLE mqtt_message_v13 (
+                id INTEGER PRIMARY KEY,
+                received_at INTEGER NOT NULL,
+                prefix TEXT NOT NULL REFERENCES controller(prefix) ON DELETE CASCADE,
+                slot INTEGER,
+                direction INTEGER NOT NULL CHECK (direction IN (0, 1)),
+                topic TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                object_id TEXT
+            );
+            INSERT INTO mqtt_message_v13 (
+                id, received_at, prefix, slot, direction, topic, payload, object_id
+            )
+            SELECT id, received_at, prefix, slot, direction, topic, payload, object_id
+            FROM mqtt_message;
+            DROP TABLE mqtt_message;
+            ALTER TABLE mqtt_message_v13 RENAME TO mqtt_message;
+            CREATE INDEX mqtt_message_slot_time
+                ON mqtt_message (prefix, slot, received_at);
+            CREATE INDEX mqtt_message_object_time
+                ON mqtt_message (object_id, received_at);
+            CREATE INDEX mqtt_message_time ON mqtt_message (received_at);
+            """
+        )
+    connection.execute("UPDATE schema_version SET version = 13")
     connection.commit()
 
 

@@ -197,7 +197,7 @@ Slot lines, from `NETWORKING.md` and `MODULES.md`:
 - `Empty`, `Debouncing`, `Enumerating`
 - `Online <Kind> addr=0xHH` where Kind is one word of letters then optional digits. Known kinds are `Sensor`, `Solenoid`, `Pump`, and `IdentityEcho`. Any other word is still `online` with that kind stored. The adapter does not crash and does not offer the channel as a bindable sensor, solenoid, or pump. An optional ` board N firmware N` stores those two bytes. A missing suffix leaves them empty, so an older retained line stays online.
 - `Unsupported type=0xTTTT addr=0xHH`, with the same optional revision suffix. A suffix that is not exactly `board` then a decimal `0` or `1`..`255` then `firmware` then the same kind of decimal makes the whole line `unknown`.
-- `P/controller` is `board N firmware N` for the controller. It is not a slot. A bad payload leaves the previous pair.
+- `P/controller` is `board N firmware N` for the controller. It is not a slot. A bad payload leaves the previous pair. Each receipt, including a bad payload, is one inbound MQTT log row with no slot.
 - `Fault <reason>` with the remainder of the line as the reason (`Nack`, `BadCrc`, `BadFrame`, `Timeout`, `Busy`, or whatever comes next). A bare `Fault` is a fault with an empty reason.
 
 `HH` is 1–2 hex digits. `TTTT` is 1–4 hex digits. Address `0x10 + (slot - 1)` is what `MODULES.md` assigns. A mismatch is a warning on the controller page, not a dropped message.

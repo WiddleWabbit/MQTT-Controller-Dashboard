@@ -1074,6 +1074,76 @@ def test_object_log_follows_the_yard_object() -> None:
         assert all(row["object_id"] == "pump-house" for row in followed)
 
 
+def test_controller_identity_is_on_the_controller_log(tmp_path: Path) -> None:
+    """A controller receipt is on the unfiltered log and is not a bay.
+
+    A bad payload is logged and leaves the stored pair. A second good
+    line is another row. A slot filter, a bay log, and an object log
+    leave the controller line out. The receipt writes no slot and no
+    reading.
+    """
+    from watering_dashboard.persistence.database import connect
+
+    path = tmp_path / "dashboard.sqlite"
+    app = create_app(_config(str(path)), clock_now=lambda: _T0, start_mqtt=False)
+    with TestClient(app) as client:
+        _feed(app, client, "watering/controller", "board 1 firmware 8", _T0)
+        live = client.get("/api/live").json()
+        assert live["controllers"][0]["board"] == 1
+        assert live["controllers"][0]["firmware"] == 8
+        assert [row["state"] for row in live["slots"]] == ["unseen"] * 4
+        assert live["reported"] == []
+        messages = client.get("/api/controllers/watering/log").json()["messages"]
+        assert messages == [
+            {
+                "received_at": int(_T0.timestamp() * 1000),
+                "direction": "in",
+                "topic": "watering/controller",
+                "payload": "board 1 firmware 8",
+                "object_id": None,
+                "slot": None,
+            }
+        ]
+        assert client.get("/api/controllers/watering/log", params={"slot": 1}).json()["messages"] == []
+        assert client.get("/api/controllers/watering/slots/1/log").json()["messages"] == []
+        followed = client.get("/api/objects/pump-house/log").json()["messages"]
+        assert all(row["topic"] != "watering/controller" for row in followed)
+
+        _feed(app, client, "watering/controller", "nope", _T0 + timedelta(seconds=1))
+        live = client.get("/api/live").json()
+        assert live["controllers"][0]["board"] == 1
+        assert live["controllers"][0]["firmware"] == 8
+        payloads = [
+            row["payload"] for row in client.get("/api/controllers/watering/log").json()["messages"]
+        ]
+        assert payloads == ["nope", "board 1 firmware 8"]
+
+        _feed(app, client, "watering/controller", "board 1 firmware 8", _T0 + timedelta(seconds=2))
+        payloads = [
+            row["payload"] for row in client.get("/api/controllers/watering/log").json()["messages"]
+        ]
+        assert payloads == ["board 1 firmware 8", "nope", "board 1 firmware 8"]
+        assert client.get("/api/live").json()["controllers"][0]["firmware"] == 8
+
+        counts = connect(str(path))
+        assert counts.execute("SELECT COUNT(*) FROM slot_cache").fetchone()[0] == 0
+        assert counts.execute("SELECT COUNT(*) FROM reading").fetchone()[0] == 0
+        assert counts.execute("SELECT COUNT(*) FROM pump_report").fetchone()[0] == 0
+        assert counts.execute("SELECT COUNT(*) FROM solenoid_report").fetchone()[0] == 0
+        counts.close()
+
+        _feed(app, client, "watering/slot/2/pump", "on", _T0 + timedelta(seconds=3))
+        mixed = client.get("/api/controllers/watering/log").json()["messages"]
+        assert [(row["slot"], row["payload"]) for row in mixed] == [
+            (2, "on"),
+            (None, "board 1 firmware 8"),
+            (None, "nope"),
+            (None, "board 1 firmware 8"),
+        ]
+        slot2 = client.get("/api/controllers/watering/log", params={"slot": 2}).json()["messages"]
+        assert [(row["slot"], row["payload"]) for row in slot2] == [(2, "on")]
+
+
 def test_controller_log_is_every_slot_newest_first() -> None:
     """A controller log is unauthenticated and spans every bay on that prefix."""
     app = _client_app()
