@@ -33,7 +33,8 @@ export interface WeekRun extends BoardRun {
  *
  * The board scrolls. Empty time is not a control. A signed-in drag moves the
  * start, moves the grabbed weekday, or changes the length from the bottom edge.
- * A piece that continues past midnight cannot be dragged.
+ * Releasing the pointer opens the schedule. A piece that continues past
+ * midnight cannot be dragged, and a click still opens it.
  *
  * @param props - Runs, the site clock, and edit callbacks.
  * @returns The scrolling week.
@@ -45,6 +46,8 @@ export function WeekBoard(props: {
   selectedId: string | null;
   interactive: boolean;
   onSelect: (id: string) => void;
+  /** Called when a press on a run ends, including a drag. */
+  onOpen: (id: string) => void;
   onMove: (id: string, startMinute: number, days: number[]) => void;
   onResize: (id: string, durationMinutes: number) => void;
 }) {
@@ -134,7 +137,11 @@ export function WeekBoard(props: {
         props.onMove(active.id, moveStart(active.originStart, delta), moveWeekday(active.originDays, active.fromDay, day));
       }}
       onPointerUp={() => {
+        const active = drag.current;
         drag.current = null;
+        if (active !== null) {
+          props.onOpen(active.id);
+        }
       }}
     >
       <div className="week-cal">
@@ -193,7 +200,7 @@ export function WeekBoard(props: {
                         data-run={bar.id}
                         data-continues={bar.continues ? "true" : "false"}
                         aria-pressed={props.selectedId === bar.id}
-                        onClick={() => props.onSelect(bar.id)}
+                        onClick={() => props.onOpen(bar.id)}
                         style={{
                           top: `${box.top}%`,
                           height: `${box.height}%`,

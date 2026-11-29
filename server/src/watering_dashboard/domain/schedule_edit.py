@@ -2,7 +2,7 @@
 
 Duration, zones, and pump change how much water a run uses. Those edits
 keep the old definition so its runs stay on their own average. A name,
-colour, weekday, or start-time edit keeps the id.
+colour, weekday, start-time, or rain-window edit keeps the id.
 """
 
 from __future__ import annotations

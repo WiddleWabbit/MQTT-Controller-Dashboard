@@ -11,6 +11,20 @@ export const WEEKDAY_LABELS = [
   "Sunday",
 ] as const;
 
+/** How far a schedule looks at stored daily rain. `off` waters anyway. */
+export const RAIN_WINDOWS = ["off", "day", "three_days", "week"] as const;
+
+/** One rain window the schedule wire accepts. */
+export type RainWindow = (typeof RAIN_WINDOWS)[number];
+
+/** Labels for the rain select, in wire order. */
+export const RAIN_WINDOW_LABELS: Record<RainWindow, string> = {
+  off: "Water anyway",
+  day: "That day",
+  three_days: "Three days",
+  week: "Week ahead",
+};
+
 /** One schedule as `GET /api/schedules` returns it. */
 export interface ScheduleRow {
   id: string;
@@ -23,6 +37,8 @@ export interface ScheduleRow {
   pump_id: string;
   /** Palette token. An unknown value paints as royal. */
   colour: string;
+  /** Omitted by an older fixture. The page treats that as water anyway. */
+  rain_window?: string;
   phase: string;
   next_edge: string | null;
 }
@@ -93,6 +109,7 @@ export interface ScheduleRequest {
   zone_ids: string[];
   pump_id: string;
   colour: ScheduleColour;
+  rain_window: RainWindow;
 }
 
 /**
@@ -110,6 +127,7 @@ export interface ScheduleRequest {
  * @param input.zoneIds - Zone object ids.
  * @param input.pumpId - Pump object id.
  * @param input.colour - Palette token chosen in the form.
+ * @param input.rainWindow - How far the schedule looks at stored rain. Omitted waters anyway.
  * @returns The JSON body. `days` uses Monday = 0.
  */
 export function scheduleRequest(input: {
@@ -121,6 +139,7 @@ export function scheduleRequest(input: {
   zoneIds: readonly string[];
   pumpId: string;
   colour: ScheduleColour;
+  rainWindow?: RainWindow;
 }): ScheduleRequest {
   const days: number[] = [];
   const count = Math.min(input.days.length, WEEKDAY_LABELS.length);
@@ -138,7 +157,81 @@ export function scheduleRequest(input: {
     zone_ids: [...input.zoneIds],
     pump_id: input.pumpId,
     colour: input.colour,
+    rain_window: input.rainWindow ?? "off",
   };
+}
+
+/**
+ * Read a rain window from the wire.
+ *
+ * @param value - Stored token, or missing.
+ * @returns One of the four windows. Anything else waters anyway.
+ */
+export function rainWindowOf(value: string | undefined): RainWindow {
+  if (value === "day" || value === "three_days" || value === "week") {
+    return value;
+  }
+  return "off";
+}
+
+/**
+ * Sentence for the selected rain window and the site rainfall minimum.
+ *
+ * @param window - Stored choice.
+ * @param minimumMm - Millimetres a day must reach before it counts as wet.
+ * @returns The sentence shown beside the schedule.
+ */
+export function rainWindowLabel(window: string | undefined, minimumMm: number): string {
+  const amount = `${minimumMm} mm`;
+  if (window === "day") {
+    return `Skips when that day has ${amount} or more.`;
+  }
+  if (window === "three_days") {
+    return `Skips when the day before, that day, or the day after has ${amount} or more.`;
+  }
+  if (window === "week") {
+    return `Skips when any of the next 7 days has ${amount} or more.`;
+  }
+  return "Waters even when rain is forecast.";
+}
+
+/**
+ * Say why a schedule form cannot be saved.
+ *
+ * @param input - The fields the operator can see.
+ * @param input.name - Schedule name.
+ * @param input.days - Seven booleans, Monday at index 0.
+ * @param input.start - Clock text.
+ * @param input.duration - Duration text, in minutes.
+ * @param input.zoneIds - Chosen zone ids.
+ * @param input.pumpId - Chosen pump id.
+ * @returns An empty string when the form can be saved.
+ */
+export function scheduleFormError(input: {
+  name: string;
+  days: readonly boolean[];
+  start: string;
+  duration: string;
+  zoneIds: readonly string[];
+  pumpId: string;
+}): string {
+  const durationMinutes = Number(input.duration);
+  if (input.name.trim() === "") {
+    return "Give the schedule a name.";
+  }
+  if (!input.days.some(Boolean)) {
+    return "Choose at least one day.";
+  }
+  if (minuteFromClock(input.start) === null) {
+    return "Choose a start time.";
+  }
+  if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 240) {
+    return "Duration is 1 to 240 minutes.";
+  }
+  if (input.zoneIds.length === 0 || input.pumpId === "") {
+    return "Choose at least one zone and a pump.";
+  }
+  return "";
 }
 
 /**

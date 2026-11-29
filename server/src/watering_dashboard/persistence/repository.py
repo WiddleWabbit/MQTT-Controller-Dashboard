@@ -13,6 +13,8 @@ minimum. Version 12 stores every sensor, pump, and solenoid report,
 finished runs, and the history and MQTT retention settings.
 Version 13 stores a controller identity line with no slot.
 Version 14 stores the latest pump now, cycle, and totals sample.
+Version 15 stores each accepted forecast. Version 16 stores
+``schedule.rain_window``.
 """
 
 from __future__ import annotations
@@ -43,9 +45,10 @@ from watering_dashboard.domain.schedule import (
     mask_to_days,
 )
 from watering_dashboard.domain.weather import (
+    DayPoint,
+    Forecast,
+    HourPoint,
     StoredWeather,
-    forecast_document,
-    forecast_from_document,
 )
 from watering_dashboard.domain.yard import YardLayout, layout_blob, layout_from_blob
 from watering_dashboard.persistence.migrations import (
@@ -62,6 +65,8 @@ from watering_dashboard.persistence.migrations import (
     migrate_to_12,
     migrate_to_13,
     migrate_to_14,
+    migrate_to_15,
+    migrate_to_16,
 )
 
 _SCHEMA = """
@@ -320,7 +325,7 @@ class Repository:
         if version_row is None:
             raise RuntimeError("unsupported schema version: None")
         version = int(version_row["version"])
-        if version > 14:
+        if version > 16:
             raise RuntimeError(f"unsupported schema version: {version}")
         if version < 2:
             migrate_to_2(self._connection)
@@ -348,6 +353,10 @@ class Repository:
             migrate_to_13(self._connection)
         if version < 14:
             migrate_to_14(self._connection)
+        if version < 15:
+            migrate_to_15(self._connection)
+        if version < 16:
+            migrate_to_16(self._connection)
         stored = self._connection.execute("SELECT version FROM schema_version").fetchone()
         if stored is None:
             raise RuntimeError("unsupported schema version: None")
@@ -1449,60 +1458,104 @@ class Repository:
         self._connection.commit()
 
     def load_weather(self) -> StoredWeather | None:
-        """Return the stored forecast.
+        """Return the newest accepted forecast.
 
         Returns:
-            The last accepted forecast, or None when no reading has been
-            stored. A document this process cannot read is None.
+            The latest forecast by fetch time, or None when none has
+            been stored. An older forecast stays in the tables.
         """
         row = self._connection.execute(
             """
-            SELECT fetched_at, latitude, longitude, timezone, document
-            FROM weather WHERE id = 1
+            SELECT id, fetched_at, latitude, longitude, timezone
+            FROM forecast
+            ORDER BY fetched_at DESC, id DESC
+            LIMIT 1
             """
         ).fetchone()
         if row is None:
             return None
-        try:
-            forecast = forecast_from_document(json.loads(str(row["document"])))
-        except (ValueError, json.JSONDecodeError):
-            return None
-        return StoredWeather(
-            _from_millis(int(row["fetched_at"])),
-            float(row["latitude"]),
-            float(row["longitude"]),
-            str(row["timezone"]),
-            forecast,
-        )
+        return _stored_weather(self._connection, row)
 
     def save_weather(self, stored: StoredWeather) -> None:
-        """Replace the stored forecast.
+        """Append one accepted forecast.
 
         Args:
             stored: The forecast to keep. Its time is the moment the
-                readings were accepted.
+                readings were accepted. An older row is left as it was.
         """
-        self._connection.execute(
+        cursor = self._connection.execute(
             """
-            INSERT INTO weather (
-                id, fetched_at, latitude, longitude, timezone, document
-            ) VALUES (1, ?, ?, ?, ?, ?)
-            ON CONFLICT (id) DO UPDATE SET
-                fetched_at = excluded.fetched_at,
-                latitude = excluded.latitude,
-                longitude = excluded.longitude,
-                timezone = excluded.timezone,
-                document = excluded.document
+            INSERT INTO forecast (fetched_at, latitude, longitude, timezone)
+            VALUES (?, ?, ?, ?)
             """,
             (
                 _millis(stored.fetched_at),
                 stored.latitude,
                 stored.longitude,
                 stored.timezone,
-                json.dumps(forecast_document(stored.forecast)),
             ),
         )
+        forecast_id = int(cursor.lastrowid)
+        _insert_forecast_parts(self._connection, forecast_id, stored.forecast)
         self._connection.commit()
+
+    def precipitation_on(
+        self,
+        latitude: float,
+        longitude: float,
+        timezone_name: str,
+        day: str,
+    ) -> float | None:
+        """Return the newest stored rainfall for one local date.
+
+        Args:
+            latitude: Site latitude. Matched to four decimal places.
+            longitude: Site longitude. Matched to four decimal places.
+            timezone_name: Site time zone. The name must be equal.
+            day: Local date, ``YYYY-MM-DD``.
+
+        Returns:
+            Millimetres from the newest forecast for this place that
+            still contains the date. None when no such row stored a
+            total, or when the place does not match.
+        """
+        rows = self._connection.execute(
+            """
+            SELECT f.latitude, f.longitude, f.timezone, d.precipitation_mm
+            FROM forecast_day d
+            JOIN forecast f ON f.id = d.forecast_id
+            WHERE d.date = ?
+            ORDER BY f.fetched_at DESC, f.id DESC
+            """,
+            (day,),
+        ).fetchall()
+        for row in rows:
+            if str(row["timezone"]) != timezone_name:
+                continue
+            if round(float(row["latitude"]), 4) != round(latitude, 4):
+                continue
+            if round(float(row["longitude"]), 4) != round(longitude, 4):
+                continue
+            value = row["precipitation_mm"]
+            return None if value is None else float(value)
+        return None
+
+    def delete_forecasts_before(self, cutoff: datetime) -> int:
+        """Delete forecasts accepted before ``cutoff``.
+
+        Args:
+            cutoff: Exclusive upper bound. A forecast accepted at this
+                instant stays. Its day and hour rows go with it.
+
+        Returns:
+            How many forecast rows were deleted.
+        """
+        cursor = self._connection.execute(
+            "DELETE FROM forecast WHERE fetched_at < ?",
+            (_millis(cutoff),),
+        )
+        self._connection.commit()
+        return int(cursor.rowcount)
 
     def list_schedules(self) -> list[Schedule]:
         """Return the schedules the editor and the tick still use.
@@ -1515,7 +1568,8 @@ class Repository:
             """
             SELECT schedule.id, schedule.name, schedule.enabled, schedule.days_mask,
                    schedule.start_minute, schedule.duration_seconds,
-                   schedule.zone_ids, schedule.pump_object_id, schedule.colour
+                   schedule.zone_ids, schedule.pump_object_id, schedule.colour,
+                   schedule.rain_window
             FROM schedule
             LEFT JOIN schedule_runtime
                 ON schedule_runtime.schedule_id = schedule.id
@@ -1524,20 +1578,7 @@ class Repository:
             ORDER BY schedule.name, schedule.id
             """
         ).fetchall()
-        return [
-            Schedule(
-                id=str(row["id"]),
-                name=str(row["name"]),
-                enabled=bool(row["enabled"]),
-                days=mask_to_days(int(row["days_mask"])),
-                start_minute=int(row["start_minute"]),
-                duration_seconds=int(row["duration_seconds"]),
-                zone_ids=tuple(json.loads(str(row["zone_ids"]))),
-                pump_id=str(row["pump_object_id"]),
-                colour=str(row["colour"]),
-            )
-            for row in rows
-        ]
+        return [_schedule_from_row(row) for row in rows]
 
     def insert_schedule(self, schedule: Schedule, supersedes: str | None = None) -> None:
         """Insert one schedule.
@@ -1552,8 +1593,8 @@ class Repository:
             """
             INSERT INTO schedule (
                 id, name, enabled, days_mask, start_minute, duration_seconds,
-                zone_ids, pump_object_id, colour, supersedes
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                zone_ids, pump_object_id, colour, rain_window, supersedes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (*values, supersedes),
         )
@@ -1572,7 +1613,8 @@ class Repository:
             """
             UPDATE schedule SET
                 name = ?, enabled = ?, days_mask = ?, start_minute = ?,
-                duration_seconds = ?, zone_ids = ?, pump_object_id = ?, colour = ?
+                duration_seconds = ?, zone_ids = ?, pump_object_id = ?,
+                colour = ?, rain_window = ?
             WHERE id = ?
             """,
             (
@@ -1584,6 +1626,7 @@ class Repository:
                 json.dumps(list(schedule.zone_ids)),
                 schedule.pump_id,
                 schedule.colour,
+                schedule.rain_window,
                 schedule.id,
             ),
         )
@@ -1650,7 +1693,7 @@ class Repository:
         row = self._connection.execute(
             """
             SELECT id, name, enabled, days_mask, start_minute, duration_seconds,
-                   zone_ids, pump_object_id, colour
+                   zone_ids, pump_object_id, colour, rain_window
             FROM schedule WHERE id = ?
             """,
             (schedule_id,),
@@ -2324,7 +2367,178 @@ def _schedule_values(schedule: Schedule) -> tuple:
         json.dumps(list(schedule.zone_ids)),
         schedule.pump_id,
         schedule.colour,
+        schedule.rain_window,
     )
+
+
+def _schedule_from_row(row: sqlite3.Row) -> Schedule:
+    """Build a schedule from one stored row.
+
+    Args:
+        row: A ``schedule`` row that includes ``rain_window``.
+
+    Returns:
+        The domain schedule.
+    """
+    return Schedule(
+        id=str(row["id"]),
+        name=str(row["name"]),
+        enabled=bool(row["enabled"]),
+        days=mask_to_days(int(row["days_mask"])),
+        start_minute=int(row["start_minute"]),
+        duration_seconds=int(row["duration_seconds"]),
+        zone_ids=tuple(json.loads(str(row["zone_ids"]))),
+        pump_id=str(row["pump_object_id"]),
+        colour=str(row["colour"]),
+        rain_window=str(row["rain_window"]),
+    )
+
+
+def _stored_weather(connection: sqlite3.Connection, row: sqlite3.Row) -> StoredWeather:
+    """Load the hours and days of one forecast row.
+
+    Args:
+        connection: Open database.
+        row: A ``forecast`` header.
+
+    Returns:
+        The forecast as the yard and the reports page already read it.
+    """
+    forecast_id = int(row["id"])
+    days = connection.execute(
+        """
+        SELECT date, temperature_max_c, temperature_min_c, weather_code, precipitation_mm
+        FROM forecast_day WHERE forecast_id = ?
+        ORDER BY date
+        """,
+        (forecast_id,),
+    ).fetchall()
+    hours = connection.execute(
+        """
+        SELECT time, temperature_c, precipitation_mm, weather_code, cloud_cover
+        FROM forecast_hour WHERE forecast_id = ?
+        ORDER BY time
+        """,
+        (forecast_id,),
+    ).fetchall()
+    return StoredWeather(
+        _from_millis(int(row["fetched_at"])),
+        float(row["latitude"]),
+        float(row["longitude"]),
+        str(row["timezone"]),
+        Forecast(
+            tuple(_hour_point(item) for item in hours),
+            tuple(_day_point(item) for item in days),
+        ),
+    )
+
+
+def _insert_forecast_parts(connection: sqlite3.Connection, forecast_id: int, forecast: Forecast) -> None:
+    """Insert the days and hours of one forecast.
+
+    Args:
+        connection: Open database. The caller commits.
+        forecast_id: Header row.
+        forecast: Accepted hours and days.
+    """
+    for day in forecast.daily:
+        connection.execute(
+            """
+            INSERT INTO forecast_day (
+                forecast_id, date, temperature_max_c, temperature_min_c,
+                weather_code, precipitation_mm
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                forecast_id,
+                day.date,
+                day.temperature_max_c,
+                day.temperature_min_c,
+                day.weather_code,
+                day.precipitation_mm,
+            ),
+        )
+    for hour in forecast.hourly:
+        connection.execute(
+            """
+            INSERT INTO forecast_hour (
+                forecast_id, time, temperature_c, precipitation_mm,
+                weather_code, cloud_cover
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                forecast_id,
+                hour.time,
+                hour.temperature_c,
+                hour.precipitation_mm,
+                hour.weather_code,
+                hour.cloud_cover,
+            ),
+        )
+
+
+def _day_point(row: sqlite3.Row) -> DayPoint:
+    """Build one daily point.
+
+    Args:
+        row: A ``forecast_day`` row.
+
+    Returns:
+        The domain point. A null reading stays missing.
+    """
+    return DayPoint(
+        str(row["date"]),
+        _optional_float(row["temperature_max_c"]),
+        _optional_float(row["temperature_min_c"]),
+        _optional_int(row["weather_code"]),
+        _optional_float(row["precipitation_mm"]),
+    )
+
+
+def _hour_point(row: sqlite3.Row) -> HourPoint:
+    """Build one hourly point.
+
+    Args:
+        row: A ``forecast_hour`` row.
+
+    Returns:
+        The domain point. A null reading stays missing.
+    """
+    return HourPoint(
+        str(row["time"]),
+        _optional_float(row["temperature_c"]),
+        _optional_float(row["precipitation_mm"]),
+        _optional_int(row["weather_code"]),
+        _optional_float(row["cloud_cover"]),
+    )
+
+
+def _optional_float(value: object) -> float | None:
+    """Return a stored number, or None when the cell is null.
+
+    Args:
+        value: A SQLite real, or None.
+
+    Returns:
+        The float, or None.
+    """
+    if value is None:
+        return None
+    return float(value)  # type: ignore[arg-type]
+
+
+def _optional_int(value: object) -> int | None:
+    """Return a stored integer, or None when the cell is null.
+
+    Args:
+        value: A SQLite integer, or None.
+
+    Returns:
+        The int, or None.
+    """
+    if value is None:
+        return None
+    return int(value)  # type: ignore[arg-type]
 
 
 def _optional_millis(instant: datetime | None) -> int | None:

@@ -12,6 +12,9 @@ Version 12 replaces ``series``, ``sample``, and ``mqtt_log`` with
 readings, pump and solenoid reports, runs, and ``mqtt_message``.
 Version 13 lets ``mqtt_message.slot`` be null for the controller line.
 Version 14 stores the latest pump now, cycle, and totals sample.
+Version 15 replaces the single weather row with one forecast per
+accepted fetch, plus its days and hours. Version 16 adds
+``schedule.rain_window``.
 """
 
 from __future__ import annotations
@@ -565,6 +568,149 @@ def migrate_to_14(connection: sqlite3.Connection) -> None:
         )
     connection.execute("UPDATE schema_version SET version = 14")
     connection.commit()
+
+
+_FORECAST = """
+CREATE TABLE IF NOT EXISTS forecast (
+    id INTEGER PRIMARY KEY,
+    fetched_at INTEGER NOT NULL,
+    latitude REAL NOT NULL,
+    longitude REAL NOT NULL,
+    timezone TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS forecast_fetched ON forecast (fetched_at);
+CREATE TABLE IF NOT EXISTS forecast_day (
+    forecast_id INTEGER NOT NULL REFERENCES forecast(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    temperature_max_c REAL,
+    temperature_min_c REAL,
+    weather_code INTEGER,
+    precipitation_mm REAL,
+    PRIMARY KEY (forecast_id, date)
+);
+CREATE INDEX IF NOT EXISTS forecast_day_date ON forecast_day (date);
+CREATE TABLE IF NOT EXISTS forecast_hour (
+    forecast_id INTEGER NOT NULL REFERENCES forecast(id) ON DELETE CASCADE,
+    time TEXT NOT NULL,
+    temperature_c REAL,
+    precipitation_mm REAL,
+    weather_code INTEGER,
+    cloud_cover REAL,
+    PRIMARY KEY (forecast_id, time)
+);
+"""
+
+
+def migrate_to_15(connection: sqlite3.Connection) -> None:
+    """Keep each accepted forecast instead of one weather row.
+
+    Args:
+        connection: Open dashboard database on version 14. The single
+            weather document, when it can be read, becomes the first
+            forecast. The weather table is then dropped. A file with no
+            weather table still advances.
+    """
+    from watering_dashboard.domain.weather import forecast_from_document
+
+    tables = {
+        str(row[0])
+        for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
+    connection.executescript(_FORECAST)
+    if "weather" in tables:
+        count = connection.execute("SELECT COUNT(*) AS n FROM forecast").fetchone()
+        if count is not None and int(count["n"]) == 0:
+            row = connection.execute(
+                """
+                SELECT fetched_at, latitude, longitude, timezone, document
+                FROM weather WHERE id = 1
+                """
+            ).fetchone()
+            if row is not None:
+                _copy_weather_row(connection, row, forecast_from_document)
+        connection.execute("DROP TABLE weather")
+    connection.execute("UPDATE schema_version SET version = 15")
+    connection.commit()
+
+
+def migrate_to_16(connection: sqlite3.Connection) -> None:
+    """Remember how far each schedule looks at forecast rain.
+
+    Args:
+        connection: Open dashboard database on version 15. Existing
+            schedules water anyway. A file with no schedule table still
+            advances.
+    """
+    tables = {
+        str(row[0])
+        for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
+    if "schedule" in tables:
+        columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(schedule)")}
+        if "rain_window" not in columns:
+            connection.execute(
+                "ALTER TABLE schedule ADD COLUMN rain_window TEXT NOT NULL DEFAULT 'off'"
+            )
+    connection.execute("UPDATE schema_version SET version = 16")
+    connection.commit()
+
+
+def _copy_weather_row(connection: sqlite3.Connection, row: sqlite3.Row, read_document: object) -> None:
+    """Insert one legacy weather document as a forecast.
+
+    Args:
+        connection: Open database that already has the forecast tables.
+        row: The ``weather`` row. A document this process cannot read
+            is left out.
+        read_document: ``forecast_from_document``. Passed in so this
+            module can load after the domain module.
+    """
+    try:
+        forecast = read_document(json.loads(str(row["document"])))  # type: ignore[operator]
+    except (ValueError, json.JSONDecodeError, TypeError):
+        return
+    cursor = connection.execute(
+        """
+        INSERT INTO forecast (fetched_at, latitude, longitude, timezone)
+        VALUES (?, ?, ?, ?)
+        """,
+        (int(row["fetched_at"]), float(row["latitude"]), float(row["longitude"]), str(row["timezone"])),
+    )
+    forecast_id = int(cursor.lastrowid)
+    for day in forecast.daily:
+        connection.execute(
+            """
+            INSERT INTO forecast_day (
+                forecast_id, date, temperature_max_c, temperature_min_c,
+                weather_code, precipitation_mm
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                forecast_id,
+                day.date,
+                day.temperature_max_c,
+                day.temperature_min_c,
+                day.weather_code,
+                day.precipitation_mm,
+            ),
+        )
+    for hour in forecast.hourly:
+        connection.execute(
+            """
+            INSERT INTO forecast_hour (
+                forecast_id, time, temperature_c, precipitation_mm,
+                weather_code, cloud_cover
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                forecast_id,
+                hour.time,
+                hour.temperature_c,
+                hour.precipitation_mm,
+                hour.weather_code,
+                hour.cloud_cover,
+            ),
+        )
 
 
 def _copy_samples(connection: sqlite3.Connection, sensor_state, solenoid_state, pump_state) -> None:

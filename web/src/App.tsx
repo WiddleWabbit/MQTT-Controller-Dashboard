@@ -489,27 +489,6 @@ export function App() {
     });
   };
 
-  const saveTimezone = (timezone: string) => {
-    void fetch("/api/site", {
-      method: "PUT",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ timezone, latitude: site.latitude, longitude: site.longitude }),
-    }).then((response) => {
-      if (response.status === 204) {
-        setSite((current) => ({ ...current, timezone }));
-        setNotice("");
-        return;
-      }
-      if (response.status === 401) {
-        setAuthenticated(false);
-        setNotice("Log in to set the time zone.");
-        return;
-      }
-      setNotice("That time zone was not accepted.");
-    });
-  };
-
   const saveSite = (body: SiteRequest) => {
     void fetch("/api/site", {
       method: "PUT",
@@ -851,7 +830,6 @@ export function App() {
             now={clock}
             onSave={saveSchedule}
             onDelete={deleteSchedule}
-            onSite={saveTimezone}
             onFocus={setScheduleFocusId}
           />
         ) : null}
@@ -1082,7 +1060,6 @@ export function App() {
             notice={notice}
             onSave={saveSchedule}
             onDelete={deleteSchedule}
-            onSite={saveTimezone}
             onFocus={setScheduleFocusId}
           />
         </div>

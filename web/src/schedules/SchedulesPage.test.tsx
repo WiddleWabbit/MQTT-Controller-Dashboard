@@ -1,7 +1,13 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { SceneObject } from "../yard/types";
-import { SchedulesPage, shouldApplyAgendaFocus } from "./SchedulesPage";
+import {
+  AddScheduleDialog,
+  EditScheduleDialog,
+  ReadScheduleDialog,
+  SchedulesPage,
+  shouldApplyAgendaFocus,
+} from "./SchedulesPage";
 import { DEFAULT_SITE, type ScheduleRow, type SiteSettings } from "./form";
 
 const zone: SceneObject = {
@@ -50,29 +56,24 @@ describe("SchedulesPage", () => {
         authenticated={false}
         onSave={() => undefined}
         onDelete={() => undefined}
-        onSite={() => undefined}
       />,
     );
     expect(html).toContain("Watering times are UTC until a time zone is set.");
     expect(html).toContain("Morning");
-    expect(html).toContain("Monday, Wednesday");
     expect(html).toContain("06:00");
-    expect(html).toContain("15 min");
-    expect(html).toContain("Garden");
-    expect(html).toContain("House pump");
-    expect(html).toContain("idle");
-    expect(html).toContain("Next 2026-10-06T06:00:00+00:00");
     expect(html).toContain('data-day="0"');
     expect(html).toContain('data-day="6"');
     expect(html).not.toContain(">Save<");
     expect(html).not.toContain(">Delete<");
+    expect(html).not.toContain(">Close<");
     expect(html).not.toContain('aria-label="New run"');
     expect(html).not.toContain("Australia/Sydney");
     expect(html).not.toContain('aria-label="Colour"');
+    expect(html).not.toContain("Waters even when rain is forecast.");
     expect(html).toContain("#c47a24");
   });
 
-  it("offers the form and a time zone field once signed in", () => {
+  it("keeps the editor closed until a run is opened", () => {
     const html = renderToStaticMarkup(
       <SchedulesPage
         schedules={[morning]}
@@ -81,29 +82,18 @@ describe("SchedulesPage", () => {
         authenticated={true}
         onSave={() => undefined}
         onDelete={() => undefined}
-        onSite={() => undefined}
       />,
     );
-    expect(html).toContain('aria-label="Time zone"');
-    expect(html).toContain("Australia/Sydney");
-    expect(html).toContain('aria-label="Monday"');
-    expect(html).toContain('aria-label="Zones"');
-    expect(html).toContain('aria-label="Pump"');
-    expect(html).toContain('aria-label="Duration"');
-    expect(html).toContain(">Save<");
-    expect(html).toContain(">Delete<");
     expect(html).toContain('class="add-btn" aria-label="New run"');
     expect(html).toContain('viewBox="0 0 16 16"');
     expect(html).toContain('d="M8 3.2v9.6M3.2 8h9.6"');
     expect(html).not.toContain('class="plus"');
     expect(html).not.toContain(">New run<");
-    expect(html).toContain('aria-label="Colour"');
-    expect(html).toContain('aria-label="royal"');
-    expect(html).toContain('aria-label="green"');
-    expect(html).toContain('aria-label="amber"');
-    expect(html).toContain('aria-label="violet"');
-    expect(html).toContain('aria-label="teal"');
-    expect(html).toContain('aria-label="amber" aria-pressed="true"');
+    expect(html).not.toContain("Edit schedule");
+    expect(html).not.toContain("Add schedule");
+    expect(html).not.toContain(">Save<");
+    expect(html).not.toContain('aria-label="Time zone"');
+    expect(html).not.toContain("schedule-inspector");
   });
 
   it("hides the banner once a time zone is set", () => {
@@ -115,14 +105,13 @@ describe("SchedulesPage", () => {
         authenticated={false}
         onSave={() => undefined}
         onDelete={() => undefined}
-        onSite={() => undefined}
       />,
     );
     expect(html).not.toContain("Watering times are UTC until a time zone is set.");
     expect(html).toContain("No schedules yet.");
   });
 
-  it("lists one day and keeps Save on the phone", () => {
+  it("lists one day on the phone without the editor", () => {
     const html = renderToStaticMarkup(
       <SchedulesPage
         presentation="day"
@@ -133,30 +122,135 @@ describe("SchedulesPage", () => {
         now={new Date("2026-10-19T10:00:00Z")}
         onSave={() => undefined}
         onDelete={() => undefined}
-        onSite={() => undefined}
       />,
     );
     expect(html).toContain("Morning");
-    expect(html).toContain("Garden");
-    expect(html).toContain("House pump");
-    expect(html).toContain(">Save<");
     expect(html).toContain('data-agenda-day="0"');
     expect(html).not.toContain("week-track");
+    expect(html).not.toContain("Edit schedule");
+    expect(html).not.toContain(">Save<");
   });
 
-  it("starts a new schedule on royal", () => {
+  it("keeps the add dialog closed until the plus is used", () => {
     const html = renderToStaticMarkup(
       <SchedulesPage
         schedules={[]}
-        site={utc}
+        site={{ ...DEFAULT_SITE, timezone: "Australia/Sydney" }}
         objects={[zone, pump]}
         authenticated={true}
         onSave={() => undefined}
         onDelete={() => undefined}
-        onSite={() => undefined}
       />,
     );
+    expect(html).toContain('aria-label="New run"');
+    expect(html).not.toContain('aria-label="Time zone"');
+    expect(html).not.toContain("Add schedule");
+    expect(html).not.toContain("Edit schedule");
+    expect(html).not.toContain('aria-label="royal"');
+  });
+});
+
+describe("AddScheduleDialog", () => {
+  it("starts a new schedule on royal", () => {
+    const html = renderToStaticMarkup(
+      <AddScheduleDialog
+        zones={[zone]}
+        pumps={[pump]}
+        minimumMm={0.5}
+        onCancel={() => undefined}
+        onAdd={() => undefined}
+      />,
+    );
+    expect(html).toContain("Add schedule");
+    expect(html).toContain(">Add<");
+    expect(html).toContain(">Cancel<");
+    expect(html).toContain('aria-label="Rain"');
+    expect(html).toContain("Water anyway");
+    expect(html).toContain("That day");
+    expect(html).toContain("Three days");
+    expect(html).toContain("Week ahead");
+    expect(html).toContain("Waters even when rain is forecast.");
     expect(html).toContain('aria-label="royal" aria-pressed="true"');
+    expect(html).toContain('role="dialog"');
+  });
+});
+
+describe("EditScheduleDialog", () => {
+  it("edits the selected run", () => {
+    const html = renderToStaticMarkup(
+      <EditScheduleDialog
+        row={morning}
+        draft={null}
+        zones={[zone]}
+        pumps={[pump]}
+        minimumMm={0.5}
+        onCancel={() => undefined}
+        onSave={() => undefined}
+        onDelete={() => undefined}
+      />,
+    );
+    expect(html).toContain("Edit schedule");
+    expect(html).toContain("Morning");
+    expect(html).toContain(">Save<");
+    expect(html).toContain(">Delete<");
+    expect(html).toContain(">Cancel<");
+    expect(html).toContain('aria-label="Rain"');
+    expect(html).toContain("Water anyway");
+    expect(html).toContain("Waters even when rain is forecast.");
+    expect(html).toContain('aria-label="amber" aria-pressed="true"');
+    expect(html).toContain('role="dialog"');
+  });
+
+  it("fills a dragged start, day, and length", () => {
+    const html = renderToStaticMarkup(
+      <EditScheduleDialog
+        row={morning}
+        draft={{ id: "morning", startMinute: 450, days: [1], durationMinutes: 20 }}
+        zones={[zone]}
+        pumps={[pump]}
+        minimumMm={0.5}
+        onCancel={() => undefined}
+        onSave={() => undefined}
+        onDelete={() => undefined}
+      />,
+    );
+    expect(html).toContain('value="07:30"');
+    expect(html).toContain('value="20"');
+    expect(html).toContain('aria-label="Tuesday" type="checkbox" checked=""');
+    expect(html).not.toContain('aria-label="Monday" type="checkbox" checked=""');
+  });
+});
+
+describe("ReadScheduleDialog", () => {
+  it("reads the run and does not offer save", () => {
+    const html = renderToStaticMarkup(
+      <ReadScheduleDialog row={morning} objects={[zone, pump]} minimumMm={0.5} onClose={() => undefined} />,
+    );
+    expect(html).toContain("Morning");
+    expect(html).toContain("Monday, Wednesday");
+    expect(html).toContain("06:00");
+    expect(html).toContain("15 min");
+    expect(html).toContain("Garden");
+    expect(html).toContain("House pump");
+    expect(html).toContain("Waters even when rain is forecast.");
+    expect(html).toContain("idle");
+    expect(html).toContain("Next 2026-10-06T06:00:00+00:00");
+    expect(html).toContain(">Close<");
+    expect(html).not.toContain(">Save<");
+    expect(html).not.toContain(">Delete<");
+    expect(html).toContain('role="dialog"');
+  });
+
+  it("reads a wet-day skip in words", () => {
+    const html = renderToStaticMarkup(
+      <ReadScheduleDialog
+        row={{ ...morning, rain_window: "three_days" }}
+        objects={[zone, pump]}
+        minimumMm={0.5}
+        onClose={() => undefined}
+      />,
+    );
+    expect(html).toContain("Skips when the day before, that day, or the day after has 0.5 mm or more.");
   });
 });
 

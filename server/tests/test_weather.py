@@ -705,6 +705,7 @@ def test_open_meteo_client_requests_the_sample_variables() -> None:
     assert "precipitation_sum" in url
     assert "cloud_cover" in url
     assert "timezone=Asia%2FSingapore" in url
+    assert "past_days" not in url
     assert seen["agent"] == "watering-dashboard/0.1 (household forecast cache)"
     assert seen["timeout"] == 10
 
@@ -770,7 +771,7 @@ def test_zero_millimetres_round_trip_and_version_9_gains_the_switches(tmp_path) 
     migrated.migrate()
     version = older.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 14
+    assert int(version["version"]) == 16
     site = migrated.load_site()
     assert site.weather_shown is True
     assert site.weather_fetch is True

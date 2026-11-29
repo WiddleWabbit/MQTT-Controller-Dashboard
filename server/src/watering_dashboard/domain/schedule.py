@@ -25,6 +25,9 @@ _PUMP_WAIT = timedelta(seconds=5)
 # Saturated tokens for a schedule bar. Yard layout colours are a separate palette.
 SCHEDULE_COLOURS = ("royal", "green", "amber", "violet", "teal")
 
+# How far a schedule looks at stored daily rain before a start.
+RAIN_WINDOWS = frozenset({"off", "day", "three_days", "week"})
+
 
 @dataclass(frozen=True)
 class Schedule:
@@ -40,6 +43,8 @@ class Schedule:
         zone_ids: Yard zone ids. Empty is treated as no bound zone.
         pump_id: Yard pump object id.
         colour: One of ``SCHEDULE_COLOURS``. New schedules use ``royal``.
+        rain_window: ``off``, ``day``, ``three_days``, or ``week``.
+            ``off`` waters even when rain is forecast.
     """
 
     id: str
@@ -51,6 +56,7 @@ class Schedule:
     zone_ids: tuple[str, ...]
     pump_id: str
     colour: str = "royal"
+    rain_window: str = "off"
 
 
 @dataclass(frozen=True)
@@ -536,6 +542,9 @@ def parse_schedule(
     colour = body.get("colour")
     if colour not in SCHEDULE_COLOURS:
         raise ValueError("colour")
+    rain_window = body.get("rain_window", "off")
+    if not isinstance(rain_window, str) or rain_window not in RAIN_WINDOWS:
+        raise ValueError("rain_window")
     if kinds is not None:
         for zone_id in zone_ids:
             if kinds.get(zone_id) != "zone":
@@ -552,6 +561,7 @@ def parse_schedule(
         zone_ids=zone_ids,
         pump_id=pump_id,
         colour=str(colour),
+        rain_window=rain_window,
     )
 
 
@@ -676,8 +686,8 @@ def schedule_document(
         tz: Site timezone.
 
     Returns:
-        The wire object, including ``days``, ``colour``, and ``next_edge``.
-        A disabled schedule has ``next_edge`` null.
+        The wire object, including ``days``, ``colour``, ``rain_window``,
+        and ``next_edge``. A disabled schedule has ``next_edge`` null.
     """
     phase = "idle" if runtime is None else runtime.phase
     edge = next_edge(schedule, at, tz)
@@ -691,6 +701,7 @@ def schedule_document(
         "zone_ids": list(schedule.zone_ids),
         "pump_id": schedule.pump_id,
         "colour": schedule.colour,
+        "rain_window": schedule.rain_window,
         "phase": phase,
         "next_edge": None if edge is None else edge.isoformat(),
     }

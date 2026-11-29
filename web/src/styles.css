@@ -1014,6 +1014,82 @@ li > .warn {
   color: #fff;
 }
 
+.schedule-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(18, 20, 24, 0.38);
+}
+
+.schedule-lightbox .dialog {
+  width: min(480px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  display: grid;
+  gap: 12px;
+  padding: 22px;
+  background: #fff;
+  border-radius: 18px;
+  box-shadow: 0 16px 40px rgba(22, 24, 40, 0.16);
+}
+
+.schedule-lightbox .dialog h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.schedule-lightbox .dialog p {
+  margin: 0;
+}
+
+.schedule-lightbox .dialog label {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.schedule-lightbox .dialog input:not([type="checkbox"]),
+.schedule-lightbox .dialog select {
+  width: 100%;
+  color: var(--ink);
+}
+
+.schedule-lightbox .dialog input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border-radius: 4px;
+}
+
+.schedule-lightbox .dialog .days label,
+.schedule-lightbox .dialog .check {
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+}
+
+.schedule-lightbox .dialog .actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.schedule-lightbox .primary {
+  border: 0;
+  background: var(--blue);
+  color: #fff;
+}
+
 .schedule-page {
   display: flex;
   flex-direction: column;
@@ -1032,16 +1108,6 @@ li > .warn {
   min-height: 0;
   display: flex;
   gap: 8px;
-}
-
-.schedule-inspector {
-  width: 300px;
-  flex: none;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-bottom: 8px;
 }
 
 .week-scroll {
@@ -2524,10 +2590,6 @@ li > .warn {
     grid-template-columns: 1fr;
   }
 
-  .schedule-inspector {
-    width: auto;
-  }
-
   .week-scroll {
     flex: none;
     min-height: 480px;
@@ -2654,7 +2716,6 @@ li > .warn {
 .phone-hero,
 .phone-row,
 .phone-run,
-.phone .schedule-inspector,
 .phone .account {
   background: #fff;
   box-shadow: 0 10px 28px rgba(22, 24, 40, 0.05);
@@ -2796,12 +2857,6 @@ li > .warn {
 .phone .schedule-split {
   flex-direction: column;
   overflow: visible;
-}
-
-.phone .schedule-inspector {
-  width: auto;
-  padding: 14px;
-  border-radius: 18px;
 }
 
 .phone .page.hardware {

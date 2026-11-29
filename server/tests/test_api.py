@@ -1612,6 +1612,9 @@ def test_schedule_round_trip_and_layout_conflict() -> None:
         assert listed[0]["phase"] == "idle"
         assert listed[0]["duration_seconds"] == 900
         assert listed[0]["colour"] == "royal"
+        assert listed[0]["rain_window"] == "off"
+        month = client.post("/api/schedules", json={**_later_schedule(), "rain_window": "month"})
+        assert month.status_code == 400
         rejected = client.post("/api/schedules", json={**_later_schedule(), "duration_seconds": 59})
         assert rejected.status_code == 400
         pink = client.post("/api/schedules", json={**_later_schedule(), "colour": "pink"})
@@ -1849,6 +1852,103 @@ def test_schedule_edit_forks_water_changes_and_delete_keeps_the_row(tmp_path: Pa
     assert rows[duration_id]["supersedes"] == original
     assert int(rows[duration_id]["duration_seconds"]) == 1800
     assert rows[duration_id]["superseded_at"] is not None
+
+
+def test_rain_on_the_day_skips_and_a_dry_rule_still_starts(tmp_path: Path) -> None:
+    """A wet forecast day stays idle and is stored as skipped. Water anyway still starts."""
+    from watering_dashboard.weather_client import ForecastReply
+
+    class _Wet:
+        """Returns one wet day for 18 November 2026."""
+
+        def fetch(self, latitude: float, longitude: float, timezone_name: str) -> ForecastReply:
+            """Return the fixture forecast.
+
+            Args:
+                latitude: Ignored.
+                longitude: Ignored.
+                timezone_name: Ignored.
+
+            Returns:
+                A body whose daily total is 4.5 mm.
+            """
+            del latitude, longitude, timezone_name
+            return ForecastReply(
+                {
+                    "hourly": {
+                        "time": ["2026-11-18T06:00"],
+                        "temperature_2m": [18.0],
+                        "precipitation": [1.0],
+                        "weather_code": [61],
+                        "cloud_cover": [90],
+                    },
+                    "daily": {
+                        "time": ["2026-11-18"],
+                        "temperature_2m_max": [22.0],
+                        "temperature_2m_min": [14.0],
+                        "weather_code": [61],
+                        "precipitation_sum": [4.5],
+                    },
+                },
+                None,
+            )
+
+    when = datetime(2026, 11, 18, 6, 30, tzinfo=timezone.utc)
+    clock = _Clock()
+    clock.instant = when
+    app = create_app(
+        _config(str(tmp_path / "dashboard.sqlite")),
+        clock_now=clock.now,
+        start_mqtt=False,
+        hasher=_FastHasher(),
+        login_delay=_no_delay,
+        weather_client=_Wet(),
+    )
+    with TestClient(app) as client:
+        _setup(client)
+        saved = client.put(
+            "/api/site",
+            json=_site(latitude=-31.8893, longitude=116.0461),
+        )
+        assert saved.status_code == 204, saved.text
+        import asyncio
+
+        async def _refresh() -> None:
+            app.state.refresh_weather()
+
+        asyncio.run_coroutine_threadsafe(_refresh(), app.state.loop).result()
+        _feed(app, client, "watering/slot/1", "Online Solenoid addr=0x10", when)
+        _feed(app, client, "watering/slot/1/solenoid/1", "off", when)
+        bound = client.put("/api/bindings", json={"revision": 1, "items": [_zone_binding()]})
+        assert bound.status_code == 204, bound.text
+        wet = client.post(
+            "/api/schedules",
+            json=_monday_schedule(
+                name="Morning",
+                days=[2],
+                start_minute=360,
+                duration_seconds=3600,
+                rain_window="day",
+            ),
+        )
+        assert wet.status_code == 204, wet.text
+        rows = client.get("/api/schedules").json()["schedules"]
+        assert rows[0]["phase"] == "idle"
+        assert rows[0]["rain_window"] == "day"
+        report = client.get(
+            "/api/reports",
+            params={"from": "2026-11-18T05:00:00+00:00", "to": "2026-11-18T08:00:00+00:00"},
+        )
+        assert report.status_code == 200, report.text
+        assert [item["outcome"] for item in report.json()["runs"]] == ["skipped"]
+        dry = client.post(
+            "/api/schedules",
+            json=_monday_schedule(name="Anyway", days=[2], start_minute=360, duration_seconds=3600),
+        )
+        assert dry.status_code == 204, dry.text
+        phases = {row["name"]: row["phase"] for row in client.get("/api/schedules").json()["schedules"]}
+        assert phases["Morning"] == "idle"
+        assert phases["Anyway"] == "starting"
 
 
 def test_fork_inside_the_window_does_not_start_the_new_schedule(tmp_path: Path) -> None:

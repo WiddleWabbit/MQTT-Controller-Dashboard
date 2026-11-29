@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { minuteFromClock, scheduleRequest } from "./form";
+import { minuteFromClock, rainWindowLabel, scheduleFormError, scheduleRequest } from "./form";
 
 const sources = import.meta.glob("./form.ts", {
   query: "?raw",
@@ -28,7 +28,51 @@ describe("scheduleRequest", () => {
     expect(body.zone_ids).toEqual(["z1"]);
     expect(body.pump_id).toBe("p1");
     expect(body.enabled).toBe(true);
+    expect(body.rain_window).toBe("off");
     expect(JSON.stringify(body)).not.toContain("getDay");
+  });
+
+  it("sends the chosen rain window", () => {
+    const body = scheduleRequest({
+      name: "Morning",
+      enabled: true,
+      days: mondayAndWednesday,
+      startMinute: 360,
+      durationMinutes: 15,
+      zoneIds: ["z1"],
+      pumpId: "p1",
+      colour: "green",
+      rainWindow: "week",
+    });
+    expect(body.rain_window).toBe("week");
+  });
+
+  it("describes each rain window with the site millimetres", () => {
+    expect(rainWindowLabel(undefined, 0.5)).toBe("Waters even when rain is forecast.");
+    expect(rainWindowLabel("day", 0.5)).toBe("Skips when that day has 0.5 mm or more.");
+    expect(rainWindowLabel("three_days", 1)).toBe(
+      "Skips when the day before, that day, or the day after has 1 mm or more.",
+    );
+    expect(rainWindowLabel("week", 2)).toBe("Skips when any of the next 7 days has 2 mm or more.");
+  });
+
+  it("rejects an incomplete schedule with the form messages", () => {
+    const ready = {
+      name: "Morning",
+      days: mondayAndWednesday,
+      start: "06:00",
+      duration: "15",
+      zoneIds: ["z1"],
+      pumpId: "p1",
+    };
+    expect(scheduleFormError({ ...ready, name: " " })).toBe("Give the schedule a name.");
+    expect(scheduleFormError({ ...ready, days: [false, false, false, false, false, false, false] })).toBe(
+      "Choose at least one day.",
+    );
+    expect(scheduleFormError({ ...ready, start: "24:00" })).toBe("Choose a start time.");
+    expect(scheduleFormError({ ...ready, duration: "241" })).toBe("Duration is 1 to 240 minutes.");
+    expect(scheduleFormError({ ...ready, zoneIds: [] })).toBe("Choose at least one zone and a pump.");
+    expect(scheduleFormError(ready)).toBe("");
   });
 
   it("maps one minute and four hours onto the wire limits", () => {

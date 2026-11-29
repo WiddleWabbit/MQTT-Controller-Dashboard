@@ -6,6 +6,7 @@ import pytest
 from watering_dashboard.app import create_app
 from watering_dashboard.config import AppConfig
 from watering_dashboard.domain.advisors import AlwaysAllow, NoSun
+from watering_dashboard.domain.rain import RainWindowAdvisor
 from watering_dashboard.domain.schedule import Schedule, parse_site
 
 
@@ -79,7 +80,7 @@ class _FastHasher:
 
 
 def test_app_wires_always_allow_and_no_sun(tmp_path) -> None:
-    """The process ticks with AlwaysAllow and keeps NoSun for a later caller."""
+    """The process ticks with the rain advisor and keeps NoSun for a later caller."""
     app = create_app(
         AppConfig(
             bind="127.0.0.1",
@@ -96,5 +97,5 @@ def test_app_wires_always_allow_and_no_sun(tmp_path) -> None:
         hasher=_FastHasher(),
     )
     at = datetime(2026, 10, 10, tzinfo=timezone.utc)
-    assert isinstance(app.state.advisor, AlwaysAllow)
+    assert isinstance(app.state.advisor, RainWindowAdvisor)
     assert app.state.sun.elevation(at) is None

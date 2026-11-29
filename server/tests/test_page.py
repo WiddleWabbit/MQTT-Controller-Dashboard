@@ -109,7 +109,7 @@ def test_startup_names_the_database(tmp_path: Path, caplog: pytest.LogCaptureFix
     with caplog.at_level(logging.INFO, logger="watering_dashboard.app"):
         with TestClient(app):
             pass
-    assert f"database {path} schema 14" in caplog.text
+    assert f"database {path} schema 16" in caplog.text
 
 
 def test_default_page_dist_is_the_repository_build() -> None:

@@ -35,7 +35,8 @@ from watering_dashboard.command_service import CommandOutcome
 from watering_dashboard.domain.desired import ChannelId, DesiredState
 from watering_dashboard.domain.live import LiveState, online_channel_kind
 from watering_dashboard.domain.mqtt_log import object_for_message, outbound_command
-from watering_dashboard.domain.advisors import AlwaysAllow, NoSun
+from watering_dashboard.domain.advisors import NoSun
+from watering_dashboard.domain.rain import RainWindowAdvisor
 from watering_dashboard.domain.history import DELETE_BATCH, SamplePoint
 from watering_dashboard.domain.report import LevelReading, measured_run, measured_tank_ids
 from watering_dashboard.domain.retention import history_cutoff
@@ -297,7 +298,7 @@ def create_app(
     now = clock_now if clock_now is not None else SystemClock().now
     cache = live if live is not None else LiveState(config.prefixes)
     desired = DesiredState()
-    advisor = AlwaysAllow()
+    advisor = RainWindowAdvisor(Site(), lambda _day: None)
     sun = NoSun()
     discovery = Discovery(config.prefixes)
     hub = SnapshotHub()
@@ -638,6 +639,8 @@ def create_app(
         before = due_outbounds(discovery, desired, items, at)
         previous = dict(plan_box["runtime"])  # type: ignore[arg-type]
         schedules = plan_box["schedules"]
+        site = plan_box["site"] if isinstance(plan_box["site"], Site) else Site()
+        advisor = _rain_advisor(repo_box.get("repo"), site)
         advanced = advance_plan(
             schedules if isinstance(schedules, list) else [],
             previous,
@@ -645,7 +648,7 @@ def create_app(
             cache,
             discovery,
             items,
-            plan_box["site"] if isinstance(plan_box["site"], Site) else Site(),
+            site,
             at,
             synthesize=synthesize,
             advisor=advisor,
@@ -936,6 +939,7 @@ def create_app(
                     while repository.delete_samples_before(cutoff, DELETE_BATCH) >= DELETE_BATCH:
                         await asyncio.sleep(0)
                     repository.delete_runs_before(cutoff)
+                    repository.delete_forecasts_before(cutoff)
                     repository.delete_superseded_without_runs()
                 except Exception:
                     _LOG.exception("history retention failed")
@@ -1115,6 +1119,34 @@ def _reconcile_online_modules(
         live.drop_other_channels(prefix, slot, keep)
         desired.forget_other_kinds(prefix, slot, keep)
         repository.forget_other_module(prefix, slot, keep)
+
+
+def _rain_advisor(repository: Repository | None, site: Site) -> RainWindowAdvisor:
+    """Build the advisor for one tick from the stored forecasts.
+
+    Args:
+        repository: Open repository. None allows every rain window.
+        site: Time zone, place, and rainfall minimum.
+
+    Returns:
+        An advisor that reads the newest stored total for each date.
+    """
+
+    def precipitation(day: str) -> float | None:
+        """Return the stored millimetres for one local date.
+
+        Args:
+            day: ``YYYY-MM-DD`` in the site time zone.
+
+        Returns:
+            The newest total for this place, or None when the place
+            is unset or that date was never stored.
+        """
+        if repository is None or site.latitude is None or site.longitude is None:
+            return None
+        return repository.precipitation_on(site.latitude, site.longitude, site.timezone, day)
+
+    return RainWindowAdvisor(site, precipitation)
 
 
 def _reconcile_empty_slots(

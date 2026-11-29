@@ -613,6 +613,7 @@ def test_forks_when_water_per_run_changes() -> None:
     assert forks_schedule(base, _schedule(days=frozenset({0, 2}))) is False
     assert forks_schedule(base, _schedule(start_minute=400)) is False
     assert forks_schedule(base, _schedule(enabled=False)) is False
+    assert forks_schedule(base, _schedule(rain_window="week")) is False
     assert forks_schedule(base, _schedule(duration_seconds=1200)) is True
     assert forks_schedule(base, _schedule(pump_id="p2")) is True
     assert forks_schedule(base, _schedule(zone_ids=("z2",))) is True
@@ -674,7 +675,7 @@ def test_version_4_schedules_gain_cycled_colours(tmp_path) -> None:
     Repository(connection).migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 14
+    assert int(version["version"]) == 16
     stored = {item.id: item.colour for item in Repository(connection).list_schedules()}
     assert stored == {
         "one": "royal",
@@ -693,7 +694,7 @@ def test_schedule_colour_round_trip(tmp_path) -> None:
     repository.migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 14
+    assert int(version["version"]) == 16
     repository.insert_schedule(_schedule(colour="teal"))
     assert repository.list_schedules()[0].colour == "teal"
     assert repository.update_schedule(_schedule(colour="green"))
