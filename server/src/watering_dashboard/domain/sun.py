@@ -8,10 +8,11 @@ daytime rig.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from astral import Observer
-from astral.sun import azimuth, elevation
+from astral.sun import azimuth, elevation, sunrise, sunset
 
 
 @dataclass(frozen=True)
@@ -55,3 +56,39 @@ def solar_position(
     observer = Observer(latitude, longitude)
     bearing = float(azimuth(observer, at)) % 360.0
     return SolarPosition(elevation=float(elevation(observer, at)), azimuth=bearing)
+
+
+def sun_event(
+    kind: str,
+    day: date,
+    latitude: float,
+    longitude: float,
+    tz: ZoneInfo,
+) -> datetime | None:
+    """Return sunrise or sunset for one civil date.
+
+    The instant is the standard sunrise or sunset at sea level, in the
+    site time zone. A day when the sun does not cross the horizon has
+    no event.
+
+    Args:
+        kind: ``sunrise`` or ``sunset``.
+        day: Civil date in ``tz``.
+        latitude: Degrees north.
+        longitude: Degrees east.
+        tz: Site timezone.
+
+    Returns:
+        The event, or None when ``kind`` is unknown or the sun stays
+        above or below the horizon.
+    """
+    if kind == "sunrise":
+        finder = sunrise
+    elif kind == "sunset":
+        finder = sunset
+    else:
+        return None
+    try:
+        return finder(Observer(latitude, longitude), date=day, tzinfo=tz)
+    except ValueError:
+        return None

@@ -16,6 +16,8 @@ export interface FilmSchedule {
   durationMinutes: number;
   colour: string;
   phase: string;
+  /** Resolved start minute for each weekday. Null keeps the single clock minute. */
+  dayStarts?: readonly (number | null)[] | null;
 }
 
 /** One enabled run whose clock time overlaps the window. */
@@ -99,11 +101,11 @@ export function scheduleFilm(
   const windowStart = nowMinute - WINDOW_MINUTES;
   const windowEnd = nowMinute + WINDOW_MINUTES;
   const drafts = schedules
-    .filter((run) => run.enabled && overlaps(run, nowMinute))
+    .filter((run) => run.enabled && overlaps(run, weekday, nowMinute))
     .map((run) => ({
       run,
-      startDelta: deltaFromNow(run.startMinute, nowMinute),
-      endDelta: deltaFromNow(run.startMinute, nowMinute) + run.durationMinutes,
+      startDelta: deltaFromNow(filmMinute(run, weekday), nowMinute),
+      endDelta: deltaFromNow(filmMinute(run, weekday), nowMinute) + run.durationMinutes,
     }))
     .sort((left, right) => left.startDelta - right.startDelta || right.endDelta - left.endDelta);
   const laneEnds: number[] = [];
@@ -135,8 +137,11 @@ export function scheduleFilm(
   const wateringRuns = schedules.filter((run) => covers(run, weekday, nowMinute));
   const shownRuns = chosen === undefined ? wateringRuns : [chosen];
   const laterRuns = schedules
-    .filter((run) => isLater(run.startMinute, nowMinute))
-    .sort((left, right) => forward(left.startMinute, nowMinute) - forward(right.startMinute, nowMinute));
+    .filter((run) => {
+      const minute = run.dayStarts == null ? run.startMinute : minuteOn(run, weekday);
+      return minute !== null && isLater(minute, nowMinute);
+    })
+    .sort((left, right) => forward(filmMinute(left, weekday), nowMinute) - forward(filmMinute(right, weekday), nowMinute));
   return {
     nowLabel: clockOf(nowMinute),
     fromLabel: clockOf(windowStart),
@@ -195,7 +200,7 @@ function chip(run: FilmSchedule, weekday: number, nowMinute: number, picked: str
  * @returns One muted clause.
  */
 function runMeta(run: FilmSchedule, weekday: number, nowMinute: number): string {
-  const bits = [clockOf(run.startMinute), `${run.durationMinutes} min`];
+  const bits = [clockOf(filmMinute(run, weekday)), `${run.durationMinutes} min`];
   if (!run.enabled) {
     bits.push("off");
   } else if (finishedToday(run, weekday, nowMinute)) {
@@ -234,15 +239,54 @@ function clockRemaining(run: FilmSchedule, weekday: number, nowMinute: number): 
   if (!run.enabled) {
     return null;
   }
-  if (run.days.includes(weekday) && run.startMinute <= nowMinute && nowMinute < run.startMinute + run.durationMinutes) {
-    return run.startMinute + run.durationMinutes - nowMinute;
+  const start = minuteOn(run, weekday);
+  if (start !== null && start <= nowMinute && nowMinute < start + run.durationMinutes) {
+    return start + run.durationMinutes - nowMinute;
   }
   const yesterday = (weekday + 6) % 7;
-  const end = run.startMinute + run.durationMinutes;
-  if (run.days.includes(yesterday) && end > DAY_MINUTES && nowMinute < end - DAY_MINUTES) {
+  const previous = minuteOn(run, yesterday);
+  if (previous === null) {
+    return null;
+  }
+  const end = previous + run.durationMinutes;
+  if (end > DAY_MINUTES && nowMinute < end - DAY_MINUTES) {
     return end - DAY_MINUTES - nowMinute;
   }
   return null;
+}
+
+/**
+ * Local start minute used by the film for one weekday.
+ *
+ * A sun schedule uses that column's resolved minute. A clock schedule uses
+ * its saved minute on a selected day, and that same minute when the film
+ * is only asking where to draw the bar.
+ *
+ * @param run - Schedule to read.
+ * @param weekday - Site weekday, Monday = 0.
+ * @returns The minute, or null when that column has no start.
+ */
+function minuteOn(run: FilmSchedule, weekday: number): number | null {
+  if (run.dayStarts == null) {
+    return run.days.includes(weekday) ? run.startMinute : null;
+  }
+  const minute = run.dayStarts[weekday];
+  return minute == null ? null : minute;
+}
+
+/**
+ * Minute the film draws for this weekday.
+ *
+ * A clock schedule keeps its one start, including on a day it did not
+ * select. A sun schedule uses the resolved column, or the clock minute
+ * when that column is empty.
+ *
+ * @param run - Schedule to draw.
+ * @param weekday - Site weekday, Monday = 0.
+ * @returns A minute after midnight.
+ */
+function filmMinute(run: FilmSchedule, weekday: number): number {
+  return minuteOn(run, weekday) ?? run.startMinute;
 }
 
 /**
@@ -254,7 +298,8 @@ function clockRemaining(run: FilmSchedule, weekday: number, nowMinute: number): 
  * @returns True when the run is enabled, selected today, and already finished.
  */
 function finishedToday(run: FilmSchedule, weekday: number, nowMinute: number): boolean {
-  return run.enabled && run.days.includes(weekday) && run.startMinute + run.durationMinutes <= nowMinute;
+  const start = minuteOn(run, weekday);
+  return run.enabled && start !== null && start + run.durationMinutes <= nowMinute;
 }
 
 /**
@@ -264,8 +309,12 @@ function finishedToday(run: FilmSchedule, weekday: number, nowMinute: number): b
  * @param nowMinute - Site minute after midnight.
  * @returns True when the run overlaps the three hours either side of now.
  */
-function overlaps(run: FilmSchedule, nowMinute: number): boolean {
-  const startDelta = deltaFromNow(run.startMinute, nowMinute);
+function overlaps(run: FilmSchedule, weekday: number, nowMinute: number): boolean {
+  const minute = run.dayStarts == null ? run.startMinute : minuteOn(run, weekday);
+  if (minute === null) {
+    return false;
+  }
+  const startDelta = deltaFromNow(minute, nowMinute);
   const endDelta = startDelta + run.durationMinutes;
   return startDelta < WINDOW_MINUTES && endDelta > -WINDOW_MINUTES;
 }

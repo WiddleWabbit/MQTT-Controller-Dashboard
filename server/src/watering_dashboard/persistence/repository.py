@@ -14,7 +14,8 @@ finished runs, and the history and MQTT retention settings.
 Version 13 stores a controller identity line with no slot.
 Version 14 stores the latest pump now, cycle, and totals sample.
 Version 15 stores each accepted forecast. Version 16 stores
-``schedule.rain_window``.
+``schedule.rain_window``. Version 17 stores ``schedule.anchor`` and
+``schedule.sun_offset_minutes``.
 """
 
 from __future__ import annotations
@@ -67,6 +68,7 @@ from watering_dashboard.persistence.migrations import (
     migrate_to_14,
     migrate_to_15,
     migrate_to_16,
+    migrate_to_17,
 )
 
 _SCHEMA = """
@@ -325,7 +327,7 @@ class Repository:
         if version_row is None:
             raise RuntimeError("unsupported schema version: None")
         version = int(version_row["version"])
-        if version > 16:
+        if version > 17:
             raise RuntimeError(f"unsupported schema version: {version}")
         if version < 2:
             migrate_to_2(self._connection)
@@ -357,6 +359,8 @@ class Repository:
             migrate_to_15(self._connection)
         if version < 16:
             migrate_to_16(self._connection)
+        if version < 17:
+            migrate_to_17(self._connection)
         stored = self._connection.execute("SELECT version FROM schema_version").fetchone()
         if stored is None:
             raise RuntimeError("unsupported schema version: None")
@@ -1569,7 +1573,7 @@ class Repository:
             SELECT schedule.id, schedule.name, schedule.enabled, schedule.days_mask,
                    schedule.start_minute, schedule.duration_seconds,
                    schedule.zone_ids, schedule.pump_object_id, schedule.colour,
-                   schedule.rain_window
+                   schedule.rain_window, schedule.anchor, schedule.sun_offset_minutes
             FROM schedule
             LEFT JOIN schedule_runtime
                 ON schedule_runtime.schedule_id = schedule.id
@@ -1593,8 +1597,9 @@ class Repository:
             """
             INSERT INTO schedule (
                 id, name, enabled, days_mask, start_minute, duration_seconds,
-                zone_ids, pump_object_id, colour, rain_window, supersedes
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                zone_ids, pump_object_id, colour, rain_window, anchor,
+                sun_offset_minutes, supersedes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (*values, supersedes),
         )
@@ -1614,7 +1619,7 @@ class Repository:
             UPDATE schedule SET
                 name = ?, enabled = ?, days_mask = ?, start_minute = ?,
                 duration_seconds = ?, zone_ids = ?, pump_object_id = ?,
-                colour = ?, rain_window = ?
+                colour = ?, rain_window = ?, anchor = ?, sun_offset_minutes = ?
             WHERE id = ?
             """,
             (
@@ -1627,6 +1632,8 @@ class Repository:
                 schedule.pump_id,
                 schedule.colour,
                 schedule.rain_window,
+                schedule.anchor,
+                schedule.sun_offset_minutes,
                 schedule.id,
             ),
         )
@@ -1693,7 +1700,8 @@ class Repository:
         row = self._connection.execute(
             """
             SELECT id, name, enabled, days_mask, start_minute, duration_seconds,
-                   zone_ids, pump_object_id, colour, rain_window
+                   zone_ids, pump_object_id, colour, rain_window, anchor,
+                   sun_offset_minutes
             FROM schedule WHERE id = ?
             """,
             (schedule_id,),
@@ -2368,6 +2376,8 @@ def _schedule_values(schedule: Schedule) -> tuple:
         schedule.pump_id,
         schedule.colour,
         schedule.rain_window,
+        schedule.anchor,
+        schedule.sun_offset_minutes,
     )
 
 
@@ -2375,7 +2385,8 @@ def _schedule_from_row(row: sqlite3.Row) -> Schedule:
     """Build a schedule from one stored row.
 
     Args:
-        row: A ``schedule`` row that includes ``rain_window``.
+        row: A ``schedule`` row that includes ``rain_window``, ``anchor``,
+            and ``sun_offset_minutes``.
 
     Returns:
         The domain schedule.
@@ -2391,6 +2402,8 @@ def _schedule_from_row(row: sqlite3.Row) -> Schedule:
         pump_id=str(row["pump_object_id"]),
         colour=str(row["colour"]),
         rain_window=str(row["rain_window"]),
+        anchor=str(row["anchor"]),
+        sun_offset_minutes=int(row["sun_offset_minutes"]),
     )
 
 

@@ -1,5 +1,5 @@
 import type { SceneObject } from "../yard/types";
-import { WEEKDAY_LABELS, clockFromMinute } from "./form";
+import { WEEKDAY_LABELS, anchorOf, clockFromMinute, sunOffsetLabel } from "./form";
 
 /**
  * Join weekday numbers as names. Unknown numbers are skipped.
@@ -43,10 +43,23 @@ export function durationLabel(durationSeconds: number): string {
  * The days, clock, and duration sentence shared by the page and the bar.
  *
  * @param days - Weekday numbers, Monday = 0.
- * @param startMinute - Minutes from midnight.
+ * @param startMinute - Minutes from midnight. Used for a clock schedule.
  * @param durationSeconds - Stored duration.
+ * @param anchor - `clock`, `sunrise`, or `sunset`. Omitted is a clock time.
+ * @param sunOffsetMinutes - Signed minutes added to the sun event.
  * @returns For example `Monday, Wednesday at 06:00 for 15 min`.
  */
-export function scheduleWhen(days: readonly number[], startMinute: number, durationSeconds: number): string {
-  return `${dayNames(days)} at ${clockFromMinute(startMinute)} for ${durationLabel(durationSeconds)}`;
+export function scheduleWhen(
+  days: readonly number[],
+  startMinute: number,
+  durationSeconds: number,
+  anchor?: string,
+  sunOffsetMinutes?: number,
+): string {
+  const length = durationLabel(durationSeconds);
+  const chosen = anchorOf(anchor);
+  if (chosen === "sunrise" || chosen === "sunset") {
+    return `${dayNames(days)} ${sunOffsetLabel(chosen, sunOffsetMinutes ?? 0)} for ${length}`;
+  }
+  return `${dayNames(days)} at ${clockFromMinute(startMinute)} for ${length}`;
 }

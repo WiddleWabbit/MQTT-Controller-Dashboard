@@ -198,7 +198,31 @@ describe("EditScheduleDialog", () => {
     expect(html).toContain("Water anyway");
     expect(html).toContain("Waters even when rain is forecast.");
     expect(html).toContain('aria-label="amber" aria-pressed="true"');
+    expect(html).toContain('aria-label="When"');
+    expect(html).toContain("Clock");
     expect(html).toContain('role="dialog"');
+  });
+
+  it("edits a sunrise offset and warns when the site has no coordinates", () => {
+    const html = renderToStaticMarkup(
+      <EditScheduleDialog
+        row={{ ...morning, anchor: "sunrise", sun_offset_minutes: -30 }}
+        draft={null}
+        zones={[zone]}
+        pumps={[pump]}
+        minimumMm={0.5}
+        coordinatesSet={false}
+        onCancel={() => undefined}
+        onSave={() => undefined}
+        onDelete={() => undefined}
+      />,
+    );
+    expect(html).toContain("30 minutes before sunrise");
+    expect(html).toContain('aria-label="Minutes from the sun"');
+    expect(html).toContain('value="30"');
+    expect(html).toContain("Before");
+    expect(html).toContain("Set latitude and longitude on Settings before this run can start.");
+    expect(html).not.toContain('aria-label="Start"');
   });
 
   it("fills a dragged start, day, and length", () => {
@@ -251,6 +275,18 @@ describe("ReadScheduleDialog", () => {
       />,
     );
     expect(html).toContain("Skips when the day before, that day, or the day after has 0.5 mm or more.");
+  });
+
+  it("reads a sunrise offset in words", () => {
+    const html = renderToStaticMarkup(
+      <ReadScheduleDialog
+        row={{ ...morning, anchor: "sunrise", sun_offset_minutes: -30 }}
+        objects={[zone, pump]}
+        minimumMm={0.5}
+        onClose={() => undefined}
+      />,
+    );
+    expect(html).toContain("Monday, Wednesday 30 minutes before sunrise for 15 min");
   });
 });
 

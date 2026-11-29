@@ -209,6 +209,8 @@ def advance_plan(
         AlwaysAllow() if advisor is None else advisor,
         at,
         synthesize=synthesize,
+        latitude=site.latitude,
+        longitude=site.longitude,
     )
     channels = channels_for(schedules, result.runtime, result.holds, result.suppress_auto_on)
     for channel in expired:

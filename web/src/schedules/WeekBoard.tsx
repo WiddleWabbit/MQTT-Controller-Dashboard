@@ -3,6 +3,7 @@ import {
   DAY_MINUTES,
   HOUR_PX,
   barBox,
+  draggedMinute,
   minuteInTimeZone,
   moveStart,
   moveWeekday,
@@ -48,7 +49,14 @@ export function WeekBoard(props: {
   onSelect: (id: string) => void;
   /** Called when a press on a run ends, including a drag. */
   onOpen: (id: string) => void;
-  onMove: (id: string, startMinute: number, days: number[]) => void;
+  onMove: (
+    id: string,
+    startMinute: number,
+    days: number[],
+    originMinute: number,
+    fromDay: number,
+    toDay: number,
+  ) => void;
   onResize: (id: string, durationMinutes: number) => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -104,12 +112,13 @@ export function WeekBoard(props: {
           return;
         }
         const fromDay = Number(bar.closest<HTMLElement>("[data-day]")?.dataset.day);
+        const placed = bars.find((item) => item.id === id && item.day === fromDay && !item.continues);
         drag.current = {
           id,
           mode: target.closest("[data-grip]") ? "resize" : "move",
           fromDay,
           originY: event.clientY,
-          originStart: run.startMinute,
+          originStart: placed?.startMinute ?? run.startMinute,
           originDuration: run.durationMinutes,
           originDays: [...run.days],
         };
@@ -134,7 +143,16 @@ export function WeekBoard(props: {
         if (delta === 0 && day === active.fromDay) {
           return;
         }
-        props.onMove(active.id, moveStart(active.originStart, delta), moveWeekday(active.originDays, active.fromDay, day));
+        const run = byId.get(active.id);
+        const sun = run?.dayStarts != null && run.dayStarts.length === 7;
+        props.onMove(
+          active.id,
+          sun ? draggedMinute(active.originStart, delta) : moveStart(active.originStart, delta),
+          moveWeekday(active.originDays, active.fromDay, day),
+          active.originStart,
+          active.fromDay,
+          day,
+        );
       }}
       onPointerUp={() => {
         const active = drag.current;

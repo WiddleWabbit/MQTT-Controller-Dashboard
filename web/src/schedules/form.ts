@@ -17,6 +17,22 @@ export const RAIN_WINDOWS = ["off", "day", "three_days", "week"] as const;
 /** One rain window the schedule wire accepts. */
 export type RainWindow = (typeof RAIN_WINDOWS)[number];
 
+/** Where a schedule takes its start. `clock` uses the saved minute. */
+export const ANCHORS = ["clock", "sunrise", "sunset"] as const;
+
+/** One start anchor the schedule wire accepts. */
+export type SunAnchor = (typeof ANCHORS)[number];
+
+/** Labels for the start select, in wire order. */
+export const ANCHOR_LABELS: Record<SunAnchor, string> = {
+  clock: "Clock",
+  sunrise: "Sunrise",
+  sunset: "Sunset",
+};
+
+/** Which side of the sun event an offset sits on. */
+export type SunSide = "before" | "after";
+
 /** Labels for the rain select, in wire order. */
 export const RAIN_WINDOW_LABELS: Record<RainWindow, string> = {
   off: "Water anyway",
@@ -39,6 +55,15 @@ export interface ScheduleRow {
   colour: string;
   /** Omitted by an older fixture. The page treats that as water anyway. */
   rain_window?: string;
+  /** Omitted by an older fixture. The page treats that as a clock time. */
+  anchor?: string;
+  /** Minutes added to sunrise or sunset. Negative is before the event. */
+  sun_offset_minutes?: number;
+  /**
+   * Local start minute for each weekday of the current site week, Monday first.
+   * Null when that column has no start.
+   */
+  day_starts?: (number | null)[] | null;
   phase: string;
   next_edge: string | null;
 }
@@ -110,6 +135,8 @@ export interface ScheduleRequest {
   pump_id: string;
   colour: ScheduleColour;
   rain_window: RainWindow;
+  anchor: SunAnchor;
+  sun_offset_minutes: number;
 }
 
 /**
@@ -128,6 +155,8 @@ export interface ScheduleRequest {
  * @param input.pumpId - Pump object id.
  * @param input.colour - Palette token chosen in the form.
  * @param input.rainWindow - How far the schedule looks at stored rain. Omitted waters anyway.
+ * @param input.anchor - `clock`, `sunrise`, or `sunset`. Omitted is a clock time.
+ * @param input.sunOffsetMinutes - Minutes added to the sun event. Negative is before it.
  * @returns The JSON body. `days` uses Monday = 0.
  */
 export function scheduleRequest(input: {
@@ -140,6 +169,8 @@ export function scheduleRequest(input: {
   pumpId: string;
   colour: ScheduleColour;
   rainWindow?: RainWindow;
+  anchor?: SunAnchor;
+  sunOffsetMinutes?: number;
 }): ScheduleRequest {
   const days: number[] = [];
   const count = Math.min(input.days.length, WEEKDAY_LABELS.length);
@@ -158,7 +189,66 @@ export function scheduleRequest(input: {
     pump_id: input.pumpId,
     colour: input.colour,
     rain_window: input.rainWindow ?? "off",
+    anchor: input.anchor ?? "clock",
+    sun_offset_minutes: input.sunOffsetMinutes ?? 0,
   };
+}
+
+/**
+ * Read a start anchor from the wire.
+ *
+ * @param value - Stored token, or missing.
+ * @returns `clock` when the token is missing or unknown.
+ */
+export function anchorOf(value: string | undefined): SunAnchor {
+  if (value === "sunrise" || value === "sunset") {
+    return value;
+  }
+  return "clock";
+}
+
+/**
+ * Split a signed sun offset into a minute count and a side.
+ *
+ * @param offset - Minutes added to the event. Negative is before it.
+ * @returns A count from 0 through 360 and `before` or `after`. Zero is `before`.
+ */
+export function sunParts(offset: number): { minutes: number; side: SunSide } {
+  if (offset < 0) {
+    return { minutes: Math.min(360, -offset), side: "before" };
+  }
+  return { minutes: Math.min(360, offset), side: "after" };
+}
+
+/**
+ * Combine a minute count and a side into the signed wire offset.
+ *
+ * @param minutes - Whole minutes from 0 through 360.
+ * @param side - `before` stores a negative offset. `after` stores a positive one.
+ * @returns The signed offset. Zero stays zero.
+ */
+export function signedSunOffset(minutes: number, side: SunSide): number {
+  if (minutes === 0 || side === "after") {
+    return minutes;
+  }
+  return -minutes;
+}
+
+/**
+ * Say when a sun schedule starts.
+ *
+ * @param anchor - `sunrise` or `sunset`.
+ * @param offset - Signed minutes. Zero is at the event.
+ * @returns For example `30 minutes before sunrise`.
+ */
+export function sunOffsetLabel(anchor: "sunrise" | "sunset", offset: number): string {
+  if (offset === 0) {
+    return `at ${anchor}`;
+  }
+  const minutes = Math.abs(offset);
+  const unit = minutes === 1 ? "minute" : "minutes";
+  const side = offset < 0 ? "before" : "after";
+  return `${minutes} ${unit} ${side} ${anchor}`;
 }
 
 /**
@@ -205,6 +295,8 @@ export function rainWindowLabel(window: string | undefined, minimumMm: number): 
  * @param input.duration - Duration text, in minutes.
  * @param input.zoneIds - Chosen zone ids.
  * @param input.pumpId - Chosen pump id.
+ * @param input.anchor - Start anchor. Omitted is a clock time.
+ * @param input.sunMinutes - Minute count for a sun anchor.
  * @returns An empty string when the form can be saved.
  */
 export function scheduleFormError(input: {
@@ -214,6 +306,8 @@ export function scheduleFormError(input: {
   duration: string;
   zoneIds: readonly string[];
   pumpId: string;
+  anchor?: SunAnchor;
+  sunMinutes?: string;
 }): string {
   const durationMinutes = Number(input.duration);
   if (input.name.trim() === "") {
@@ -222,7 +316,12 @@ export function scheduleFormError(input: {
   if (!input.days.some(Boolean)) {
     return "Choose at least one day.";
   }
-  if (minuteFromClock(input.start) === null) {
+  if (input.anchor === "sunrise" || input.anchor === "sunset") {
+    const sunMinutes = Number(input.sunMinutes);
+    if (!Number.isInteger(sunMinutes) || sunMinutes < 0 || sunMinutes > 360) {
+      return "Offset is 0 to 360 minutes.";
+    }
+  } else if (minuteFromClock(input.start) === null) {
     return "Choose a start time.";
   }
   if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 240) {

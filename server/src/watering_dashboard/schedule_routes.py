@@ -71,10 +71,18 @@ def install_schedule_routes(
             ``schedules``. A disabled schedule has a null next edge.
         """
         plan = app.state.plan
-        zone = ZoneInfo(plan["site"].timezone)
+        site = plan["site"]
+        zone = ZoneInfo(site.timezone)
         at = clock_now()
         documents = [
-            schedule_document(schedule, plan["runtime"].get(schedule.id), at, zone)
+            schedule_document(
+                schedule,
+                plan["runtime"].get(schedule.id),
+                at,
+                zone,
+                latitude=site.latitude,
+                longitude=site.longitude,
+            )
             for schedule in plan["schedules"]
         ]
         return {"schedules": documents}
@@ -132,8 +140,15 @@ def install_schedule_routes(
             repository.insert_schedule(forked, supersedes=schedule_id)
             repository.supersede_schedule(schedule_id, clock_now())
             _reload(app, repository)
-            zone = ZoneInfo(app.state.plan["site"].timezone)
-            start = covering_start(forked, clock_now(), zone)
+            site = app.state.plan["site"]
+            zone = ZoneInfo(site.timezone)
+            start = covering_start(
+                forked,
+                clock_now(),
+                zone,
+                latitude=site.latitude,
+                longitude=site.longitude,
+            )
             if start is not None:
                 seeded = replace(
                     idle_runtime(),
@@ -186,6 +201,8 @@ def install_schedule_routes(
                 pump_id=current.pump_id,
                 colour=current.colour,
                 rain_window=current.rain_window,
+                anchor=current.anchor,
+                sun_offset_minutes=current.sun_offset_minutes,
             )
         )
         app.state.plan["retiring"].add(schedule_id)

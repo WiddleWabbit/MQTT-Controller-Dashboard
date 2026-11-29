@@ -1613,6 +1613,8 @@ def test_schedule_round_trip_and_layout_conflict() -> None:
         assert listed[0]["duration_seconds"] == 900
         assert listed[0]["colour"] == "royal"
         assert listed[0]["rain_window"] == "off"
+        assert listed[0]["anchor"] == "clock"
+        assert listed[0]["sun_offset_minutes"] == 0
         month = client.post("/api/schedules", json={**_later_schedule(), "rain_window": "month"})
         assert month.status_code == 400
         rejected = client.post("/api/schedules", json={**_later_schedule(), "duration_seconds": 59})
@@ -1995,6 +1997,31 @@ def test_fork_inside_the_window_does_not_start_the_new_schedule(tmp_path: Path) 
         assert fresh[0]["phase"] == "idle"
         assert fresh[0]["duration_seconds"] == 1800
         assert app.state.publisher.outbounds == []
+
+
+def test_sunrise_schedule_round_trip() -> None:
+    """A sunrise offset is stored, and an offset past six hours is rejected."""
+    app = _client_app()
+    with TestClient(app) as client:
+        _setup(client)
+        site = client.get("/api/site").json()
+        saved = client.put(
+            "/api/site",
+            json={**site, "timezone": "Australia/Perth", "latitude": -31.95, "longitude": 115.86},
+        )
+        assert saved.status_code == 204
+        body = {**_later_schedule(), "anchor": "sunrise", "sun_offset_minutes": -30}
+        assert client.post("/api/schedules", json=body).status_code == 204
+        listed = client.get("/api/schedules").json()["schedules"]
+        assert len(listed) == 1
+        assert listed[0]["anchor"] == "sunrise"
+        assert listed[0]["sun_offset_minutes"] == -30
+        assert listed[0]["start_minute"] == 360
+        assert len(listed[0]["day_starts"]) == 7
+        too_far = client.post("/api/schedules", json={**body, "sun_offset_minutes": 361})
+        assert too_far.status_code == 400
+        unknown = client.post("/api/schedules", json={**body, "anchor": "dawn"})
+        assert unknown.status_code == 400
 
 
 def _later_schedule() -> dict:

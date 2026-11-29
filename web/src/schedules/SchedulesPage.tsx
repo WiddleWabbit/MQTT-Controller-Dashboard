@@ -1,23 +1,31 @@
 import { useEffect, useRef, useState } from "react";
 import type { SceneObject } from "../yard/types";
 import { dayAgenda, weekdayForRun } from "./agenda";
-import { weekdayInTimeZone } from "./board";
+import { sunDragPreview, weekdayInTimeZone } from "./board";
 import { WeekBoard, type WeekRun } from "./WeekBoard";
 import { SCHEDULE_COLOUR_TOKENS, SCHEDULE_COLOURS, scheduleColour, type ScheduleColour } from "./colours";
 import {
+  ANCHORS,
+  ANCHOR_LABELS,
   RAIN_WINDOWS,
   RAIN_WINDOW_LABELS,
   WEEKDAY_LABELS,
+  anchorOf,
   clockFromMinute,
   minuteFromClock,
   rainWindowLabel,
   rainWindowOf,
   scheduleFormError,
   scheduleRequest,
+  signedSunOffset,
+  sunOffsetLabel,
+  sunParts,
   type RainWindow,
   type ScheduleRequest,
   type ScheduleRow,
   type SiteSettings,
+  type SunAnchor,
+  type SunSide,
 } from "./form";
 import { adoptedScheduleId, keptScheduleId } from "./selection";
 import { objectNames, scheduleWhen } from "./summary";
@@ -56,6 +64,10 @@ interface ScheduleDraft {
   startMinute: number;
   days: number[];
   durationMinutes: number;
+  /** Signed minutes from the sun event. Set when a sun bar was dragged. */
+  sunOffsetMinutes?: number;
+  /** Weekday minutes after that drag. Null columns stay empty. */
+  dayStarts?: (number | null)[] | null;
 }
 
 /**
@@ -231,6 +243,7 @@ export function SchedulesPage(props: {
 
   const runs: WeekRun[] = props.schedules.map((row) => {
     const dragged = draft?.id === row.id ? draft : null;
+    const sun = anchorOf(row.anchor) !== "clock";
     return {
       id: row.id,
       name: row.name,
@@ -239,6 +252,7 @@ export function SchedulesPage(props: {
       startMinute: dragged?.startMinute ?? row.start_minute,
       durationMinutes: dragged?.durationMinutes ?? row.duration_seconds / 60,
       colour: row.colour,
+      dayStarts: sun ? (dragged?.dayStarts ?? row.day_starts ?? undefined) : undefined,
     };
   });
 
@@ -278,18 +292,35 @@ export function SchedulesPage(props: {
             interactive={props.authenticated}
             onSelect={select}
             onOpen={openAfterPointer}
-            onMove={(id, startMinute, nextDays) => {
+            onMove={(id, startMinute, nextDays, originMinute, fromDay, toDay) => {
               const row = props.schedules.find((item) => item.id === id);
               if (row === undefined) {
                 return;
               }
               setSelectedId(id);
-              setDraft((current) => ({
-                id,
-                startMinute,
-                days: nextDays,
-                durationMinutes: current?.id === id ? current.durationMinutes : row.duration_seconds / 60,
-              }));
+              setDraft((current) => {
+                const durationMinutes = current?.id === id ? current.durationMinutes : row.duration_seconds / 60;
+                if (anchorOf(row.anchor) === "clock") {
+                  return { id, startMinute, days: nextDays, durationMinutes };
+                }
+                const preview = sunDragPreview({
+                  days: row.days,
+                  dayStarts: row.day_starts ?? [null, null, null, null, null, null, null],
+                  offset: row.sun_offset_minutes ?? 0,
+                  originMinute,
+                  fromDay,
+                  toDay,
+                  draggedMinute: startMinute,
+                });
+                return {
+                  id,
+                  startMinute: row.start_minute,
+                  days: preview.days,
+                  durationMinutes,
+                  sunOffsetMinutes: preview.offset,
+                  dayStarts: preview.dayStarts,
+                };
+              });
             }}
             onResize={(id, durationMinutes) => {
               const row = props.schedules.find((item) => item.id === id);
@@ -302,6 +333,8 @@ export function SchedulesPage(props: {
                 startMinute: current?.id === id ? current.startMinute : row.start_minute,
                 days: current?.id === id ? current.days : [...row.days],
                 durationMinutes,
+                sunOffsetMinutes: current?.id === id ? current.sunOffsetMinutes : row.sun_offset_minutes,
+                dayStarts: current?.id === id ? current.dayStarts : row.day_starts,
               }));
             }}
           />
@@ -312,6 +345,7 @@ export function SchedulesPage(props: {
           zones={zones}
           pumps={pumps}
           minimumMm={props.site.weather_rain_mm}
+          coordinatesSet={props.site.latitude !== null && props.site.longitude !== null}
           notice={props.notice}
           onCancel={() => {
             awaitingCreate.current = false;
@@ -330,6 +364,7 @@ export function SchedulesPage(props: {
           zones={zones}
           pumps={pumps}
           minimumMm={props.site.weather_rain_mm}
+          coordinatesSet={props.site.latitude !== null && props.site.longitude !== null}
           notice={props.notice}
           onCancel={() => {
             awaitingEdit.current = false;
@@ -444,7 +479,7 @@ function Readout(props: { row: ScheduleRow; objects: SceneObject[]; minimumMm: n
     <article>
       <h2 id="read-schedule-title">{row.name}</h2>
       <p>{row.enabled ? "Enabled" : "Disabled"}</p>
-      <p>{scheduleWhen(row.days, row.start_minute, row.duration_seconds)}</p>
+      <p>{scheduleWhen(row.days, row.start_minute, row.duration_seconds, row.anchor, row.sun_offset_minutes)}</p>
       <p>Zones {objectNames(row.zone_ids, props.objects)}</p>
       <p>Pump {objectNames([row.pump_id], props.objects)}</p>
       <p>{rainWindowLabel(row.rain_window, props.minimumMm)}</p>
@@ -470,6 +505,10 @@ function ScheduleFields(props: {
   pumpId: string;
   colour: ScheduleColour;
   rainWindow: RainWindow;
+  anchor: SunAnchor;
+  sunMinutes: string;
+  sunSide: SunSide;
+  coordinatesSet: boolean;
   minimumMm: number;
   error: string;
   zones: SceneObject[];
@@ -483,7 +522,16 @@ function ScheduleFields(props: {
   onPump: (value: string) => void;
   onColour: (value: ScheduleColour) => void;
   onRainWindow: (value: RainWindow) => void;
+  onAnchor: (value: SunAnchor) => void;
+  onSunMinutes: (value: string) => void;
+  onSunSide: (value: SunSide) => void;
 }) {
+  const sun = props.anchor === "sunrise" || props.anchor === "sunset";
+  const offset = Number(props.sunMinutes);
+  const sunLabel =
+    props.anchor === "clock" || !Number.isInteger(offset)
+      ? ""
+      : sunOffsetLabel(props.anchor, signedSunOffset(offset, props.sunSide));
   return (
     <>
       <label>
@@ -516,9 +564,57 @@ function ScheduleFields(props: {
         ))}
       </fieldset>
       <label>
-        Start
-        <input aria-label="Start" type="time" value={props.start} onChange={(event) => props.onStart(event.target.value)} />
+        When
+        <select
+          aria-label="When"
+          value={props.anchor}
+          onChange={(event) => props.onAnchor(anchorOf(event.target.value))}
+        >
+          {ANCHORS.map((anchor) => (
+            <option key={anchor} value={anchor}>
+              {ANCHOR_LABELS[anchor]}
+            </option>
+          ))}
+        </select>
       </label>
+      {sun ? (
+        <>
+          <label>
+            Minutes
+            <input
+              aria-label="Minutes from the sun"
+              type="number"
+              min={0}
+              max={360}
+              step={1}
+              value={props.sunMinutes}
+              onChange={(event) => props.onSunMinutes(event.target.value)}
+            />
+          </label>
+          <label>
+            Side
+            <select
+              aria-label="Before or after"
+              value={props.sunSide}
+              onChange={(event) => props.onSunSide(event.target.value === "after" ? "after" : "before")}
+            >
+              <option value="before">Before</option>
+              <option value="after">After</option>
+            </select>
+          </label>
+          <p className="meta">
+            {sunLabel}
+          </p>
+          {props.coordinatesSet ? null : (
+            <p className="warn">Set latitude and longitude on Settings before this run can start.</p>
+          )}
+        </>
+      ) : (
+        <label>
+          Start
+          <input aria-label="Start" type="time" value={props.start} onChange={(event) => props.onStart(event.target.value)} />
+        </label>
+      )}
       <label>
         Duration (minutes)
         <input
@@ -615,6 +711,8 @@ export function EditScheduleDialog(props: {
   zones: SceneObject[];
   pumps: SceneObject[];
   minimumMm: number;
+  /** False when the site has no coordinates. Omitted treats them as set. */
+  coordinatesSet?: boolean;
   notice?: string;
   onCancel: () => void;
   onSave: (body: ScheduleRequest) => void;
@@ -626,6 +724,7 @@ export function EditScheduleDialog(props: {
     days: props.row.days,
     durationMinutes: props.row.duration_seconds / 60,
   };
+  const seededSun = sunParts(props.draft?.sunOffsetMinutes ?? props.row.sun_offset_minutes ?? 0);
   const [name, setName] = useState(props.row.name);
   const [enabled, setEnabled] = useState(props.row.enabled);
   const [days, setDays] = useState<boolean[]>(() => daysFromNumbers(seeded.days));
@@ -635,18 +734,18 @@ export function EditScheduleDialog(props: {
   const [pumpId, setPumpId] = useState(props.row.pump_id);
   const [colour, setColour] = useState<ScheduleColour>(scheduleColour(props.row.colour));
   const [rainWindow, setRainWindow] = useState<RainWindow>(rainWindowOf(props.row.rain_window));
+  const [anchor, setAnchor] = useState<SunAnchor>(anchorOf(props.row.anchor));
+  const [sunMinutes, setSunMinutes] = useState(String(seededSun.minutes));
+  const [sunSide, setSunSide] = useState<SunSide>(seededSun.side);
   const [error, setError] = useState("");
 
   const save = () => {
-    const message = scheduleFormError({ name, days, start, duration, zoneIds, pumpId });
+    const message = scheduleFormError({ name, days, start, duration, zoneIds, pumpId, anchor, sunMinutes });
     if (message !== "") {
       setError(message);
       return;
     }
-    const startMinute = minuteFromClock(start);
-    if (startMinute === null) {
-      return;
-    }
+    const startMinute = minuteFromClock(start) ?? props.row.start_minute;
     setError("");
     props.onSave(
       scheduleRequest({
@@ -659,6 +758,8 @@ export function EditScheduleDialog(props: {
         pumpId,
         colour,
         rainWindow,
+        anchor,
+        sunOffsetMinutes: signedSunOffset(Number(sunMinutes), sunSide),
       }),
     );
   };
@@ -689,6 +790,10 @@ export function EditScheduleDialog(props: {
           pumpId={pumpId}
           colour={colour}
           rainWindow={rainWindow}
+          anchor={anchor}
+          sunMinutes={sunMinutes}
+          sunSide={sunSide}
+          coordinatesSet={props.coordinatesSet !== false}
           minimumMm={props.minimumMm}
           error={error}
           zones={props.zones}
@@ -702,6 +807,9 @@ export function EditScheduleDialog(props: {
           onPump={setPumpId}
           onColour={setColour}
           onRainWindow={setRainWindow}
+          onAnchor={setAnchor}
+          onSunMinutes={setSunMinutes}
+          onSunSide={setSunSide}
         />
         {props.notice ? <p className="notice">{props.notice}</p> : null}
         <div className="actions">
@@ -775,6 +883,8 @@ export function AddScheduleDialog(props: {
   zones: SceneObject[];
   pumps: SceneObject[];
   minimumMm: number;
+  /** False when the site has no coordinates. Omitted treats them as set. */
+  coordinatesSet?: boolean;
   notice?: string;
   onCancel: () => void;
   onAdd: (body: ScheduleRequest) => void;
@@ -788,16 +898,19 @@ export function AddScheduleDialog(props: {
   const [pumpId, setPumpId] = useState("");
   const [colour, setColour] = useState<ScheduleColour>("royal");
   const [rainWindow, setRainWindow] = useState<RainWindow>("off");
+  const [anchor, setAnchor] = useState<SunAnchor>("clock");
+  const [sunMinutes, setSunMinutes] = useState("30");
+  const [sunSide, setSunSide] = useState<SunSide>("before");
   const [error, setError] = useState("");
 
   const save = () => {
-    const message = scheduleFormError({ name, days, start, duration, zoneIds, pumpId });
+    const message = scheduleFormError({ name, days, start, duration, zoneIds, pumpId, anchor, sunMinutes });
     if (message !== "") {
       setError(message);
       return;
     }
     const startMinute = minuteFromClock(start);
-    if (startMinute === null) {
+    if (anchor === "clock" && startMinute === null) {
       return;
     }
     setError("");
@@ -806,12 +919,14 @@ export function AddScheduleDialog(props: {
         name: name.trim(),
         enabled,
         days,
-        startMinute,
+        startMinute: startMinute ?? 6 * 60,
         durationMinutes: Number(duration),
         zoneIds,
         pumpId,
         colour,
         rainWindow,
+        anchor,
+        sunOffsetMinutes: signedSunOffset(Number(sunMinutes), sunSide),
       }),
     );
   };
@@ -841,6 +956,10 @@ export function AddScheduleDialog(props: {
           pumpId={pumpId}
           colour={colour}
           rainWindow={rainWindow}
+          anchor={anchor}
+          sunMinutes={sunMinutes}
+          sunSide={sunSide}
+          coordinatesSet={props.coordinatesSet !== false}
           minimumMm={props.minimumMm}
           error={error}
           zones={props.zones}
@@ -854,6 +973,9 @@ export function AddScheduleDialog(props: {
           onPump={setPumpId}
           onColour={setColour}
           onRainWindow={setRainWindow}
+          onAnchor={setAnchor}
+          onSunMinutes={setSunMinutes}
+          onSunSide={setSunSide}
         />
         {props.notice ? <p className="notice">{props.notice}</p> : null}
         <div className="actions">

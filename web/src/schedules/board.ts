@@ -23,6 +23,11 @@ export interface BoardRun {
   days: readonly number[];
   startMinute: number;
   durationMinutes: number;
+  /**
+   * Local start minute for each weekday column, Monday first.
+   * When this is set, `days` and `startMinute` are not used for placement.
+   */
+  dayStarts?: readonly (number | null)[] | null;
 }
 
 /** One visible piece of a run on a single day column. */
@@ -65,41 +70,102 @@ interface ZonedClock {
 export function placeRuns(runs: readonly BoardRun[]): PlacedBar[] {
   const pieces: Array<Omit<PlacedBar, "lane" | "lanes">> = [];
   for (const run of runs) {
-    if (run.durationMinutes <= 0 || run.startMinute < 0 || run.startMinute >= DAY_MINUTES) {
+    if (run.durationMinutes <= 0) {
+      continue;
+    }
+    if (run.dayStarts != null && run.dayStarts.length === 7) {
+      for (let day = 0; day < 7; day += 1) {
+        const minute = run.dayStarts[day];
+        if (minute == null || minute < 0 || minute >= DAY_MINUTES) {
+          continue;
+        }
+        pushPiece(pieces, run.id, day, minute, run.durationMinutes);
+      }
+      continue;
+    }
+    if (run.startMinute < 0 || run.startMinute >= DAY_MINUTES) {
       continue;
     }
     for (const day of run.days) {
       if (day < 0 || day > 6) {
         continue;
       }
-      const untilMidnight = DAY_MINUTES - run.startMinute;
-      if (run.durationMinutes <= untilMidnight) {
-        pieces.push({
-          id: run.id,
-          day,
-          startMinute: run.startMinute,
-          durationMinutes: run.durationMinutes,
-          continues: false,
-        });
-        continue;
-      }
-      pieces.push({
-        id: run.id,
-        day,
-        startMinute: run.startMinute,
-        durationMinutes: untilMidnight,
-        continues: false,
-      });
-      pieces.push({
-        id: run.id,
-        day: (day + 1) % 7,
-        startMinute: 0,
-        durationMinutes: run.durationMinutes - untilMidnight,
-        continues: true,
-      });
+      pushPiece(pieces, run.id, day, run.startMinute, run.durationMinutes);
     }
   }
   return assignLanes(pieces);
+}
+
+/**
+ * Keep a sun offset inside the six-hour limit.
+ *
+ * @param offset - Signed minutes, before or after the event.
+ * @returns The offset clamped to `-360..360`.
+ */
+export function clampSunOffset(offset: number): number {
+  return Math.min(360, Math.max(-360, offset));
+}
+
+/**
+ * Move each resolved start by the same number of minutes.
+ *
+ * A move past midnight lands on the next or previous weekday column.
+ *
+ * @param starts - Seven minutes, Monday first. Null columns stay empty.
+ * @param delta - Minutes to add. Negative moves the bar earlier.
+ * @returns The shifted minutes.
+ */
+export function shiftDayStarts(starts: readonly (number | null)[], delta: number): (number | null)[] {
+  const next: (number | null)[] = [null, null, null, null, null, null, null];
+  for (let day = 0; day < 7; day += 1) {
+    const minute = starts[day];
+    if (minute == null) {
+      continue;
+    }
+    let moved = minute + delta;
+    let target = day;
+    while (moved >= DAY_MINUTES) {
+      moved -= DAY_MINUTES;
+      target = (target + 1) % 7;
+    }
+    while (moved < 0) {
+      moved += DAY_MINUTES;
+      target = (target + 6) % 7;
+    }
+    next[target] = moved;
+  }
+  return next;
+}
+
+/**
+ * Add one run piece, splitting it when it crosses midnight.
+ *
+ * @param pieces - Pieces collected so far.
+ * @param id - Schedule id.
+ * @param day - Weekday column, Monday = 0.
+ * @param startMinute - Local start on that column.
+ * @param durationMinutes - Full length of the run.
+ */
+function pushPiece(
+  pieces: Array<Omit<PlacedBar, "lane" | "lanes">>,
+  id: string,
+  day: number,
+  startMinute: number,
+  durationMinutes: number,
+): void {
+  const untilMidnight = DAY_MINUTES - startMinute;
+  if (durationMinutes <= untilMidnight) {
+    pieces.push({ id, day, startMinute, durationMinutes, continues: false });
+    return;
+  }
+  pieces.push({ id, day, startMinute, durationMinutes: untilMidnight, continues: false });
+  pieces.push({
+    id,
+    day: (day + 1) % 7,
+    startMinute: 0,
+    durationMinutes: durationMinutes - untilMidnight,
+    continues: true,
+  });
 }
 
 /**
@@ -122,6 +188,21 @@ export function barBox(bar: PlacedBar): BarBox {
 }
 
 /**
+ * Snap a vertical drag. The result may fall outside one civil day.
+ *
+ * A sun bar uses that overflow to move onto the neighbouring weekday.
+ * A clock bar passes the same number through {@link moveStart}, which
+ * keeps it inside the day.
+ *
+ * @param startMinute - Start before the drag.
+ * @param deltaMinutes - Change in minutes. Already snapped.
+ * @returns The snapped minute. Negative is before midnight.
+ */
+export function draggedMinute(startMinute: number, deltaMinutes: number): number {
+  return Math.round((startMinute + deltaMinutes) / SNAP_MINUTES) * SNAP_MINUTES;
+}
+
+/**
  * Move a start time by a snapped amount and keep it on the 5-minute grid.
  *
  * @param startMinute - Start before the drag.
@@ -129,8 +210,160 @@ export function barBox(bar: PlacedBar): BarBox {
  * @returns The new start, from 0 through 23:55.
  */
 export function moveStart(startMinute: number, deltaMinutes: number): number {
-  const snapped = Math.round((startMinute + deltaMinutes) / SNAP_MINUTES) * SNAP_MINUTES;
+  const snapped = draggedMinute(startMinute, deltaMinutes);
   return Math.min(DAY_MINUTES - SNAP_MINUTES, Math.max(0, snapped));
+}
+
+/** One sun-bar drag, measured from the pointer-down position. */
+export interface SunDrag {
+  /** Selected event weekdays before the drag. Monday is 0. */
+  days: readonly number[];
+  /** Resolved local minutes before the drag, Monday first. */
+  dayStarts: readonly (number | null)[];
+  /** Stored signed offset, in minutes. */
+  offset: number;
+  /** Placed minute where the pointer went down. */
+  originMinute: number;
+  /** Weekday column where the pointer went down. */
+  fromDay: number;
+  /** Weekday column under the pointer. */
+  toDay: number;
+  /**
+   * Snapped minute after the vertical drag. It may be negative or past
+   * the end of the day.
+   */
+  draggedMinute: number;
+}
+
+/** The schedule fields a sun-bar drag previews. */
+export interface SunDragPreview {
+  /** Selected event weekdays after the drag. */
+  days: number[];
+  /** Resolved minutes after the drag, Monday first. */
+  dayStarts: (number | null)[];
+  /** Signed offset after the drag, clamped to six hours. */
+  offset: number;
+}
+
+/**
+ * Preview a sun-bar drag.
+ *
+ * Vertical movement changes the offset. Past midnight, the bar moves to
+ * the neighbouring weekday and the selected day stays. Horizontal movement
+ * changes the selected day and leaves the offset. A bar that already
+ * spilled off its event day still moves that event day.
+ *
+ * @param drag - The pointer-down schedule and the current pointer.
+ * @returns The previewed days, minutes, and offset.
+ */
+export function sunDragPreview(drag: SunDrag): SunDragPreview {
+  const delta = drag.draggedMinute - drag.originMinute;
+  const offset = clampSunOffset(drag.offset + delta);
+  const applied = offset - drag.offset;
+  let dayStarts = shiftDayStarts(drag.dayStarts, applied);
+  const fromEvent = eventDayForColumn(drag.days, drag.dayStarts, drag.fromDay);
+  const columnDelta = drag.toDay - drag.fromDay;
+  const days = moveWeekday(drag.days, fromEvent, wrapWeekday(fromEvent + columnDelta));
+  if (columnDelta !== 0) {
+    const landed = wrapWeekday(drag.fromDay + columnCarry(drag.originMinute, applied));
+    dayStarts = relocateColumn(dayStarts, landed, wrapWeekday(landed + columnDelta));
+  }
+  return { days, dayStarts, offset };
+}
+
+/**
+ * Find the event weekday drawn in one column.
+ *
+ * @param days - Selected event weekdays.
+ * @param starts - Resolved minutes, Monday first.
+ * @param column - The column the pointer grabbed.
+ * @returns The event weekday. The column itself when that day is drawn there.
+ */
+function eventDayForColumn(
+  days: readonly number[],
+  starts: readonly (number | null)[],
+  column: number,
+): number {
+  if (days.includes(column) && starts[column] != null) {
+    return column;
+  }
+  const pending = days.filter((day) => day >= 0 && day <= 6 && starts[day] == null);
+  const pool = pending.length > 0 ? pending : days.filter((day) => day >= 0 && day <= 6);
+  if (pool.length === 0) {
+    return column;
+  }
+  return pool.reduce((best, day) => {
+    const closer = weekdayDistance(day, column) < weekdayDistance(best, column);
+    return closer ? day : best;
+  });
+}
+
+/**
+ * How many weekdays a minute shift crosses.
+ *
+ * @param minute - Minute before the shift.
+ * @param delta - Minutes added.
+ * @returns Whole days. Negative crosses into the previous weekday.
+ */
+function columnCarry(minute: number, delta: number): number {
+  let moved = minute + delta;
+  let carry = 0;
+  while (moved >= DAY_MINUTES) {
+    moved -= DAY_MINUTES;
+    carry += 1;
+  }
+  while (moved < 0) {
+    moved += DAY_MINUTES;
+    carry -= 1;
+  }
+  return carry;
+}
+
+/**
+ * Move one column's minute onto another column.
+ *
+ * @param starts - Resolved minutes, Monday first.
+ * @param fromDay - Column that holds the minute.
+ * @param toDay - Column that should hold it.
+ * @returns A copy. The same array contents when the columns match.
+ */
+function relocateColumn(
+  starts: readonly (number | null)[],
+  fromDay: number,
+  toDay: number,
+): (number | null)[] {
+  const next = [0, 1, 2, 3, 4, 5, 6].map((day) => starts[day] ?? null);
+  if (fromDay === toDay) {
+    return next;
+  }
+  const minute = next[fromDay];
+  next[fromDay] = null;
+  if (minute !== null) {
+    next[toDay] = minute;
+  }
+  return next;
+}
+
+/**
+ * Wrap a weekday into 0..6.
+ *
+ * @param day - Weekday, possibly outside the week.
+ * @returns Monday = 0 through Sunday = 6.
+ */
+function wrapWeekday(day: number): number {
+  return ((day % 7) + 7) % 7;
+}
+
+/**
+ * Shortest distance between two weekdays.
+ *
+ * @param left - One weekday, Monday = 0.
+ * @param right - The other weekday.
+ * @returns Whole days, from 0 to 3.
+ */
+function weekdayDistance(left: number, right: number): number {
+  const gap = Math.abs(left - right);
+  return Math.min(gap, 7 - gap);
 }
 
 /**

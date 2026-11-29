@@ -96,7 +96,7 @@ def test_version_8_site_gains_the_command_defaults(tmp_path) -> None:
     repository.migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 16
+    assert int(version["version"]) == 17
     site = repository.load_site()
     assert site.timezone == "Australia/Sydney"
     assert site.latitude == -33.5

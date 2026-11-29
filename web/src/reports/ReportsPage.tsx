@@ -698,7 +698,15 @@ function ScheduleReport(props: {
                     <i className="swatch" style={{ background: scheduleColourHex(schedule.colour) }} />
                     <span>
                       {schedule.name}
-                      <small>{scheduleWhen(schedule.days, schedule.start_minute, schedule.duration_seconds)}</small>
+                      <small>
+                        {scheduleWhen(
+                          schedule.days,
+                          schedule.start_minute,
+                          schedule.duration_seconds,
+                          schedule.anchor,
+                          schedule.sun_offset_minutes,
+                        )}
+                      </small>
                     </span>
                   </label>
                 </li>

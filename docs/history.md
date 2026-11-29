@@ -46,7 +46,7 @@ The chart lives on the tank, zone, and pump pages, in `web/src/reports/`. It mou
 
 Each tick compares the phase before and after. A run that returns to idle is measured from the pump and tanks linked then, over the occurrence window ending at that tick, and stored with the duration, pump, and zones of the schedule that just finished. `running_since` is stamped when the phase becomes `running`, and it is saved with the runtime so a restart still knows when the run entered `running`.
 
-Changing the duration, the set of zones, or the pump stores a new schedule id. The old row is superseded and keeps its runs. Name, colour, weekdays, start time, enabled, and the rain window keep the id. An edit while a window is open finishes that occurrence on the old id. The new id is seeded idle for that same start, so it does not start the pump as well. The next start uses the new id. Removing a schedule from the page sets `superseded_at`. The editor lists the current id, plus a superseded id that is still not idle. See [Desired state and schedules](desired-state-and-schedules.md).
+Changing the duration, the set of zones, or the pump stores a new schedule id. The old row is superseded and keeps its runs. Name, colour, weekdays, start time, the anchor, the sun offset, enabled, and the rain window keep the id. An edit while a window is open finishes that occurrence on the old id. The new id is seeded idle for that same start, so it does not start the pump as well. The next start uses the new id. Removing a schedule from the page sets `superseded_at`. The editor lists the current id, plus a superseded id that is still not idle. See [Desired state and schedules](desired-state-and-schedules.md).
 
 ## Errors
 
@@ -77,10 +77,10 @@ Schema version 12 copies `sample` and `series` into the new tables, skips slot l
 - `test_history_cutoff_steps_back_a_calendar_year` lands 29 February on 28 February and steps MQTT retention back two weeks.
 - `test_bucket_samples_keeps_edges_until_cap_then_bucket_ends_only` keeps a change while it fits, returns bucket ends once it does not, returns a 24-hour read unchanged, and buckets a range one second longer.
 - `test_on_seconds_counts_time_the_channel_reported_on` counts an in-window `on` and an earlier `on` with no in-window points.
-- `test_retention_deletes_rows_older_than_the_chosen_year` checks schema version 16, one old row removed, and a batch of two then one.
+- `test_retention_deletes_rows_older_than_the_chosen_year` checks schema version 17, one old row removed, and a batch of two then one.
 - `test_history_read_returns_tank_litres_and_zone_on_time` ingests a zone, the starter tank (`connected 12000` is 500 L and fill 0.5), and a pump, and reads them back.
 
-`server/tests/test_schedule.py` `test_forks_when_water_per_run_changes` forks on duration, zones, and pump, and keeps the id for name, colour, weekdays, start time, enabled, and the rain window. `server/tests/test_api.py` `test_schedule_edit_forks_water_changes_and_delete_keeps_the_row` does that through the routes and leaves both rows after delete. `test_fork_inside_the_window_does_not_start_the_new_schedule` keeps the old id in `starting` and the new id idle.
+`server/tests/test_schedule.py` `test_forks_when_water_per_run_changes` forks on duration, zones, and pump, and keeps the id for name, colour, weekdays, start time, the anchor, the sun offset, enabled, and the rain window. `server/tests/test_api.py` `test_schedule_edit_forks_water_changes_and_delete_keeps_the_row` does that through the routes and leaves both rows after delete. `test_fork_inside_the_window_does_not_start_the_new_schedule` keeps the old id in `starting` and the new id idle.
 
 `web/src/reports/chart.test.ts` plots a fixture's litres and a zone's on/off values, and checks that the report sources do not shorten the series again. `web/src/yard/ObjectPage.test.tsx` expects the range buttons after History is opened on a zone page. A controller page has no range buttons. Its history is the prefix MQTT log, opened from the document mark. A strip of 1 2 3 4 narrows that read to one bay. Side marks in the header hide inbound or outbound lines.
 

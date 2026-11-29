@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { minuteFromClock, rainWindowLabel, scheduleFormError, scheduleRequest } from "./form";
+import { minuteFromClock, rainWindowLabel, scheduleFormError, scheduleRequest, signedSunOffset, sunOffsetLabel } from "./form";
 
 const sources = import.meta.glob("./form.ts", {
   query: "?raw",
@@ -29,7 +29,54 @@ describe("scheduleRequest", () => {
     expect(body.pump_id).toBe("p1");
     expect(body.enabled).toBe(true);
     expect(body.rain_window).toBe("off");
+    expect(body.anchor).toBe("clock");
+    expect(body.sun_offset_minutes).toBe(0);
     expect(JSON.stringify(body)).not.toContain("getDay");
+  });
+
+  it("sends a signed offset for sunrise and sunset", () => {
+    const before = scheduleRequest({
+      name: "Dawn",
+      enabled: true,
+      days: mondayAndWednesday,
+      startMinute: 360,
+      durationMinutes: 15,
+      zoneIds: ["z1"],
+      pumpId: "p1",
+      colour: "green",
+      anchor: "sunrise",
+      sunOffsetMinutes: signedSunOffset(30, "before"),
+    });
+    expect(before.anchor).toBe("sunrise");
+    expect(before.sun_offset_minutes).toBe(-30);
+    expect(before.start_minute).toBe(360);
+    expect(sunOffsetLabel("sunrise", -30)).toBe("30 minutes before sunrise");
+    expect(sunOffsetLabel("sunset", 0)).toBe("at sunset");
+    expect(sunOffsetLabel("sunset", 1)).toBe("1 minute after sunset");
+    expect(
+      scheduleFormError({
+        name: "Dawn",
+        days: mondayAndWednesday,
+        start: "",
+        duration: "15",
+        zoneIds: ["z1"],
+        pumpId: "p1",
+        anchor: "sunrise",
+        sunMinutes: "30",
+      }),
+    ).toBe("");
+    expect(
+      scheduleFormError({
+        name: "Dawn",
+        days: mondayAndWednesday,
+        start: "06:00",
+        duration: "15",
+        zoneIds: ["z1"],
+        pumpId: "p1",
+        anchor: "sunset",
+        sunMinutes: "361",
+      }),
+    ).toBe("Offset is 0 to 360 minutes.");
   });
 
   it("sends the chosen rain window", () => {

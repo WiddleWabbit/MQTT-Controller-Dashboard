@@ -237,7 +237,7 @@ def test_version_14_weather_row_becomes_the_first_forecast(tmp_path) -> None:
     )
     connection.commit()
     repository = Repository(connection)
-    assert repository.migrate() == 16
+    assert repository.migrate() == 17
     loaded = repository.load_weather()
     assert loaded is not None
     assert loaded.forecast.daily[0].precipitation_mm == 3.0

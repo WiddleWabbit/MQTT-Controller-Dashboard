@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Protocol
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from watering_dashboard.domain.desired import ChannelId, DesiredState, ManualHold
 from watering_dashboard.domain.live import is_stale
 from watering_dashboard.domain.retention import HISTORY_YEARS, MQTT_WEEKS
+from watering_dashboard.domain.sun import sun_event
 
 _ACTIVE = frozenset({"starting", "running", "stopping"})
 _PUMP_WAIT = timedelta(seconds=5)
@@ -27,6 +28,12 @@ SCHEDULE_COLOURS = ("royal", "green", "amber", "violet", "teal")
 
 # How far a schedule looks at stored daily rain before a start.
 RAIN_WINDOWS = frozenset({"off", "day", "three_days", "week"})
+
+# Where a schedule takes its start. ``clock`` uses ``start_minute``.
+ANCHORS = frozenset({"clock", "sunrise", "sunset"})
+
+# Minutes a sunrise or sunset start may sit before or after the event.
+SUN_OFFSET_LIMIT = 360
 
 
 @dataclass(frozen=True)
@@ -38,13 +45,20 @@ class Schedule:
         name: Operator label, 1..80 characters.
         enabled: False skips start edges. Disabling an active run is a stop.
         days: ISO weekdays, Monday 0 through Sunday 6. At least one.
-        start_minute: Local minute of the day, 0..1439.
+        start_minute: Local minute of the day, 0..1439. Used when
+            ``anchor`` is ``clock``. A sun schedule keeps the last clock
+            time so a switch back still has it.
         duration_seconds: Run length, 60..14400.
         zone_ids: Yard zone ids. Empty is treated as no bound zone.
         pump_id: Yard pump object id.
         colour: One of ``SCHEDULE_COLOURS``. New schedules use ``royal``.
         rain_window: ``off``, ``day``, ``three_days``, or ``week``.
             ``off`` waters even when rain is forecast.
+        anchor: ``clock``, ``sunrise``, or ``sunset``. The weekday is the
+            day of that event in the site time zone.
+        sun_offset_minutes: Minutes added to that day's sunrise or
+            sunset. Negative is before the event. Ignored for ``clock``.
+            ``-360`` through ``360``.
     """
 
     id: str
@@ -57,6 +71,8 @@ class Schedule:
     pump_id: str
     colour: str = "royal"
     rain_window: str = "off"
+    anchor: str = "clock"
+    sun_offset_minutes: int = 0
 
 
 @dataclass(frozen=True)
@@ -545,6 +561,18 @@ def parse_schedule(
     rain_window = body.get("rain_window", "off")
     if not isinstance(rain_window, str) or rain_window not in RAIN_WINDOWS:
         raise ValueError("rain_window")
+    anchor = body.get("anchor", "clock")
+    if not isinstance(anchor, str) or anchor not in ANCHORS:
+        raise ValueError("anchor")
+    if "sun_offset_minutes" in body:
+        sun_offset_minutes = _whole(
+            body.get("sun_offset_minutes"),
+            "sun_offset_minutes",
+            -SUN_OFFSET_LIMIT,
+            SUN_OFFSET_LIMIT,
+        )
+    else:
+        sun_offset_minutes = 0
     if kinds is not None:
         for zone_id in zone_ids:
             if kinds.get(zone_id) != "zone":
@@ -562,10 +590,19 @@ def parse_schedule(
         pump_id=pump_id,
         colour=str(colour),
         rain_window=rain_window,
+        anchor=anchor,
+        sun_offset_minutes=sun_offset_minutes,
     )
 
 
-def schedule_covers(schedule: Schedule, at: datetime, tz: ZoneInfo) -> bool:
+def schedule_covers(
+    schedule: Schedule,
+    at: datetime,
+    tz: ZoneInfo,
+    *,
+    latitude: float | None = None,
+    longitude: float | None = None,
+) -> bool:
     """Report whether ``at`` sits inside a selected run.
 
     The window is half-open: it includes the start and excludes the
@@ -578,35 +615,56 @@ def schedule_covers(schedule: Schedule, at: datetime, tz: ZoneInfo) -> bool:
         schedule: Stored schedule.
         at: Timezone-aware UTC instant.
         tz: Site timezone.
+        latitude: Degrees north. A sun schedule with no coordinates
+            does not cover.
+        longitude: Degrees east.
 
     Returns:
         True when a run that started on a selected day still contains ``at``.
     """
-    return _containing_start(schedule, at, tz) is not None
+    return _containing_start(schedule, at, tz, latitude, longitude) is not None
 
 
-def covering_start(schedule: Schedule, at: datetime, tz: ZoneInfo) -> datetime | None:
+def covering_start(
+    schedule: Schedule,
+    at: datetime,
+    tz: ZoneInfo,
+    *,
+    latitude: float | None = None,
+    longitude: float | None = None,
+) -> datetime | None:
     """Return the start of the run that contains ``at``.
 
     Args:
         schedule: Stored schedule.
         at: Timezone-aware UTC instant.
         tz: Site timezone.
+        latitude: Degrees north. Used when ``anchor`` is a sun event.
+        longitude: Degrees east.
 
     Returns:
         The UTC start, or None when ``at`` is outside every window.
         A disabled schedule has no containing start.
     """
-    return _containing_start(schedule, at, tz)
+    return _containing_start(schedule, at, tz, latitude, longitude)
 
 
-def next_edge(schedule: Schedule, at: datetime, tz: ZoneInfo) -> datetime | None:
+def next_edge(
+    schedule: Schedule,
+    at: datetime,
+    tz: ZoneInfo,
+    *,
+    latitude: float | None = None,
+    longitude: float | None = None,
+) -> datetime | None:
     """Return the next start or stop in site local time.
 
     Args:
         schedule: Stored schedule.
         at: Timezone-aware UTC instant.
         tz: Site timezone.
+        latitude: Degrees north. Used when ``anchor`` is a sun event.
+        longitude: Degrees east.
 
     Returns:
         The stop when ``at`` is inside a run, otherwise the next start
@@ -615,7 +673,7 @@ def next_edge(schedule: Schedule, at: datetime, tz: ZoneInfo) -> datetime | None
     """
     if not schedule.enabled:
         return None
-    start = _containing_start(schedule, at, tz)
+    start = _containing_start(schedule, at, tz, latitude, longitude)
     if start is not None:
         stop = start + timedelta(seconds=schedule.duration_seconds)
         return stop.astimezone(tz)
@@ -624,7 +682,7 @@ def next_edge(schedule: Schedule, at: datetime, tz: ZoneInfo) -> datetime | None
         day = local_date + timedelta(days=offset)
         if day.weekday() not in schedule.days:
             continue
-        candidate = _civil_start(day, schedule.start_minute, tz)
+        candidate = _occurrence_start(schedule, day, tz, latitude, longitude)
         if candidate is not None and candidate > at:
             return candidate.astimezone(tz)
     return None
@@ -635,6 +693,9 @@ def occurrence_starts(
     start: datetime,
     end: datetime,
     tz: ZoneInfo,
+    *,
+    latitude: float | None = None,
+    longitude: float | None = None,
 ) -> list[datetime]:
     """List run starts that fall inside a half-open window.
 
@@ -643,11 +704,15 @@ def occurrence_starts(
         start: Inclusive UTC instant.
         end: Exclusive UTC instant.
         tz: Site timezone. Wall times come from this zone.
+        latitude: Degrees north. Used when ``anchor`` is a sun event.
+        longitude: Degrees east.
 
     Returns:
         UTC starts, oldest first. A start that falls in a DST gap is
         skipped. A wall time that happens twice contributes the first
-        occurrence only.
+        occurrence only. A sun start is included when its instant is
+        inside the window, including one whose event day is the day
+        before or the day after that window.
 
     Raises:
         ValueError: An instant is naive, or ``end`` is not after ``start``.
@@ -660,11 +725,14 @@ def occurrence_starts(
         return []
     first = start.astimezone(tz).date()
     last = (end.astimezone(tz) - timedelta(microseconds=1)).date()
+    if schedule.anchor != "clock":
+        first -= timedelta(days=1)
+        last += timedelta(days=1)
     found: list[datetime] = []
     day = first
     while day <= last:
         if day.weekday() in schedule.days:
-            candidate = _civil_start(day, schedule.start_minute, tz)
+            candidate = _occurrence_start(schedule, day, tz, latitude, longitude)
             if candidate is not None and start <= candidate < end:
                 found.append(candidate)
         day += timedelta(days=1)
@@ -676,6 +744,9 @@ def schedule_document(
     runtime: ScheduleRuntime | None,
     at: datetime,
     tz: ZoneInfo,
+    *,
+    latitude: float | None = None,
+    longitude: float | None = None,
 ) -> dict:
     """Build one schedule JSON object.
 
@@ -684,13 +755,18 @@ def schedule_document(
         runtime: Current phase. None is ``idle``.
         at: Timezone-aware UTC instant.
         tz: Site timezone.
+        latitude: Degrees north. Used when ``anchor`` is a sun event.
+        longitude: Degrees east.
 
     Returns:
         The wire object, including ``days``, ``colour``, ``rain_window``,
-        and ``next_edge``. A disabled schedule has ``next_edge`` null.
+        ``anchor``, ``sun_offset_minutes``, ``day_starts``, and
+        ``next_edge``. A disabled schedule has ``next_edge`` null.
+        ``day_starts`` is seven minutes, Monday first, for the site week
+        that contains ``at``. A missing start is null.
     """
     phase = "idle" if runtime is None else runtime.phase
-    edge = next_edge(schedule, at, tz)
+    edge = next_edge(schedule, at, tz, latitude=latitude, longitude=longitude)
     return {
         "id": schedule.id,
         "name": schedule.name,
@@ -702,6 +778,9 @@ def schedule_document(
         "pump_id": schedule.pump_id,
         "colour": schedule.colour,
         "rain_window": schedule.rain_window,
+        "anchor": schedule.anchor,
+        "sun_offset_minutes": schedule.sun_offset_minutes,
+        "day_starts": _week_day_starts(schedule, at, tz, latitude, longitude),
         "phase": phase,
         "next_edge": None if edge is None else edge.isoformat(),
     }
@@ -731,6 +810,8 @@ def schedule_tick(
     at: datetime,
     *,
     synthesize: bool = False,
+    latitude: float | None = None,
+    longitude: float | None = None,
 ) -> TickResult:
     """Advance every schedule across one instant.
 
@@ -752,6 +833,9 @@ def schedule_tick(
         at: Timezone-aware UTC instant.
         synthesize: True only on the tick before a session's first publish.
             An elapsed window goes idle without the pump-off wait.
+        latitude: Degrees north. A sun schedule with no coordinates
+            does not start.
+        longitude: Degrees east.
 
     Returns:
         New runtime, holds, latches, transitions, and skip warnings.
@@ -770,7 +854,7 @@ def schedule_tick(
         schedule.id
         for schedule in schedules
         if original[schedule.id].phase == "running"
-        and not schedule_covers(schedule, at, tz)
+        and not schedule_covers(schedule, at, tz, latitude=latitude, longitude=longitude)
     }
     for schedule in schedules:
         row = _advance(
@@ -787,6 +871,8 @@ def schedule_tick(
             at,
             synthesize,
             warnings,
+            latitude,
+            longitude,
         )
         if row.phase != original[schedule.id].phase:
             transitions.append(Transition(schedule.id, row.phase))
@@ -1016,6 +1102,8 @@ def _advance(
     at: datetime,
     synthesize: bool,
     warnings: list[str],
+    latitude: float | None,
+    longitude: float | None,
 ) -> ScheduleRuntime:
     """Advance one schedule.
 
@@ -1033,11 +1121,14 @@ def _advance(
         at: Timezone-aware UTC instant.
         synthesize: True when a missed stop must not wait or clear holds.
         warnings: Skip messages appended at most once per occurrence.
+        latitude: Degrees north. A sun schedule with no coordinates
+            does not start.
+        longitude: Degrees east.
 
     Returns:
         The phase after this instant.
     """
-    covers = schedule_covers(schedule, at, tz)
+    covers = schedule_covers(schedule, at, tz, latitude=latitude, longitude=longitude)
     if synthesize and row.phase in _ACTIVE and not covers:
         return _to_idle(row)
     if row.phase in ("starting", "running") and not covers:
@@ -1048,7 +1139,18 @@ def _advance(
     elif row.phase == "stopping" and covers:
         row = _to_idle(row)
     if row.phase == "idle" and covers:
-        row = _begin_start(schedule, row, holds, suppress, tz, advisor, at, warnings)
+        row = _begin_start(
+            schedule,
+            row,
+            holds,
+            suppress,
+            tz,
+            advisor,
+            at,
+            warnings,
+            latitude,
+            longitude,
+        )
     if row.phase == "starting":
         return _promote(row, reported, suppress, at)
     return row
@@ -1063,6 +1165,8 @@ def _begin_start(
     advisor: WeatherAdvisor,
     at: datetime,
     warnings: list[str],
+    latitude: float | None,
+    longitude: float | None,
 ) -> ScheduleRuntime:
     """Open a window, or remember that this occurrence will not run.
 
@@ -1075,11 +1179,13 @@ def _begin_start(
         advisor: Consulted once for this occurrence.
         at: Timezone-aware UTC instant.
         warnings: Receives one skip line when no zone is bound.
+        latitude: Degrees north.
+        longitude: Degrees east.
 
     Returns:
         ``starting``, or idle with the occurrence recorded.
     """
-    start = _containing_start(schedule, at, tz)
+    start = _containing_start(schedule, at, tz, latitude, longitude)
     if start is None:
         return row
     if row.suppressed_occurrence_start == start or row.occurrence_start == start:
@@ -1362,25 +1468,38 @@ def _usable(binding: ObjectBinding | None, kind: str) -> ChannelId | None:
     return binding.channel
 
 
-def _containing_start(schedule: Schedule, at: datetime, tz: ZoneInfo) -> datetime | None:
+def _containing_start(
+    schedule: Schedule,
+    at: datetime,
+    tz: ZoneInfo,
+    latitude: float | None = None,
+    longitude: float | None = None,
+) -> datetime | None:
     """Find the run that contains ``at``, if any.
 
     Args:
         schedule: Stored schedule.
         at: Timezone-aware UTC instant.
         tz: Site timezone.
+        latitude: Degrees north. Used when ``anchor`` is a sun event.
+        longitude: Degrees east.
 
     Returns:
         The UTC start of the containing run, or None. The previous civil
-        date is included so a window can cross midnight.
+        date is included so a window can cross midnight. A sun schedule
+        also looks at the next date, because the start can fall the
+        evening before the event.
     """
     if not schedule.enabled:
         return None
     local_date = at.astimezone(tz).date()
-    for day in (local_date, local_date - timedelta(days=1)):
+    days = (local_date, local_date - timedelta(days=1))
+    if schedule.anchor != "clock":
+        days = (local_date - timedelta(days=1), local_date, local_date + timedelta(days=1))
+    for day in days:
         if day.weekday() not in schedule.days:
             continue
-        start = _civil_start(day, schedule.start_minute, tz)
+        start = _occurrence_start(schedule, day, tz, latitude, longitude)
         if start is None:
             continue
         stop = start + timedelta(seconds=schedule.duration_seconds)
@@ -1389,11 +1508,86 @@ def _containing_start(schedule: Schedule, at: datetime, tz: ZoneInfo) -> datetim
     return None
 
 
-def _civil_start(day: datetime, start_minute: int, tz: ZoneInfo) -> datetime | None:
+def _occurrence_start(
+    schedule: Schedule,
+    day: date,
+    tz: ZoneInfo,
+    latitude: float | None,
+    longitude: float | None,
+) -> datetime | None:
+    """Return the absolute start for one selected event day.
+
+    A clock schedule uses the saved minute. A sunrise or sunset schedule
+    adds ``sun_offset_minutes`` to that day's event and drops the seconds
+    in the site zone. The weekday of ``day`` is the event's day. The
+    instant may fall on the previous or next civil date.
+
+    Args:
+        schedule: Stored schedule.
+        day: Civil date of the clock minute or the sun event.
+        tz: Site timezone.
+        latitude: Degrees north. None skips a sun schedule.
+        longitude: Degrees east. None skips a sun schedule.
+
+    Returns:
+        The UTC start, or None when the wall minute does not exist, the
+        site has no coordinates, or the sun does not cross the horizon.
+    """
+    if schedule.anchor == "clock":
+        return _civil_start(day, schedule.start_minute, tz)
+    if latitude is None or longitude is None:
+        return None
+    event = sun_event(schedule.anchor, day, latitude, longitude, tz)
+    if event is None:
+        return None
+    shifted = event + timedelta(minutes=schedule.sun_offset_minutes)
+    local = shifted.astimezone(tz).replace(second=0, microsecond=0)
+    return local.astimezone(timezone.utc)
+
+
+def _week_day_starts(
+    schedule: Schedule,
+    at: datetime,
+    tz: ZoneInfo,
+    latitude: float | None,
+    longitude: float | None,
+) -> list[int | None]:
+    """Return the local start minute for each weekday of the current week.
+
+    Args:
+        schedule: Stored schedule. A disabled schedule still has minutes.
+        at: Timezone-aware instant inside the week to show.
+        tz: Site timezone. Monday is the first column.
+        latitude: Degrees north.
+        longitude: Degrees east.
+
+    Returns:
+        Seven minutes, Monday first. Null when that column has no start.
+        The minute is the local time of the resolved instant, so a start
+        the evening before the event sits on the previous weekday.
+    """
+    local = at.astimezone(tz).date()
+    monday = local - timedelta(days=local.weekday())
+    starts: list[int | None] = [None, None, None, None, None, None, None]
+    for offset in range(7):
+        day = monday + timedelta(days=offset)
+        if day.weekday() not in schedule.days:
+            continue
+        instant = _occurrence_start(schedule, day, tz, latitude, longitude)
+        if instant is None:
+            continue
+        shown = instant.astimezone(tz)
+        column = shown.weekday()
+        if starts[column] is None:
+            starts[column] = shown.hour * 60 + shown.minute
+    return starts
+
+
+def _civil_start(day: date, start_minute: int, tz: ZoneInfo) -> datetime | None:
     """Convert one local start into UTC, or None when it does not exist.
 
     Args:
-        day: Civil date. A ``datetime.date`` is accepted.
+        day: Civil date. A ``datetime`` is accepted.
         start_minute: Minute of that local day.
         tz: Site timezone.
 

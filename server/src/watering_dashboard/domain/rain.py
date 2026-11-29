@@ -102,7 +102,13 @@ class RainWindowAdvisor:
             zone = ZoneInfo(self._site.timezone)
         except ZoneInfoNotFoundError:
             return True
-        start = covering_start(schedule, at, zone)
+        start = covering_start(
+            schedule,
+            at,
+            zone,
+            latitude=self._site.latitude,
+            longitude=self._site.longitude,
+        )
         if start is None:
             return True
         return not rain_blocks(

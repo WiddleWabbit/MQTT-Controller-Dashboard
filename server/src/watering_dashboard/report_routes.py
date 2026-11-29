@@ -70,7 +70,7 @@ def install_report_routes(
         if end <= start:
             return JSONResponse({"error": "bad_query"}, status_code=400)
         layout, bindings = _yard(app)
-        zone_name, zone = _site_zone(app)
+        zone_name, zone, latitude, longitude = _site_place(app)
         tanks = [item for item in layout.objects if item.type == "tank"]
         pumps = [item for item in layout.objects if item.type == "pump"]
         schedules = _schedules(app)
@@ -100,14 +100,25 @@ def install_report_routes(
             if run.outcome == "ran"
         ]
         days, runs, manual = build_report(
-            tank_rows, pump_rows, schedules, start, end, zone, stored, occupied
+            tank_rows,
+            pump_rows,
+            schedules,
+            start,
+            end,
+            zone,
+            stored,
+            occupied,
+            latitude=latitude,
+            longitude=longitude,
         )
         by_id = {tank_id: rows for tank_id, rows in days}
         return JSONResponse(
             {
                 "timezone": zone_name,
                 "tanks": [_tank_document(tank, by_id.get(tank.id, [])) for tank in tanks],
-                "schedules": _schedule_documents(app, repository, runs, end, zone),
+                "schedules": _schedule_documents(
+                    app, repository, runs, end, zone, latitude, longitude
+                ),
                 "runs": [
                     {
                         "schedule_id": run.schedule_id,
@@ -143,19 +154,21 @@ def install_report_routes(
         return JSONResponse(_weather_document(report))
 
 
-def _site_zone(app: FastAPI) -> tuple[str, ZoneInfo]:
-    """Read the stored site timezone.
+def _site_place(app: FastAPI) -> tuple[str, ZoneInfo, float | None, float | None]:
+    """Read the stored site timezone and coordinates.
 
     Args:
         app: Application whose plan was filled at startup.
 
     Returns:
-        The IANA name and the zone. A missing site is UTC.
+        The IANA name, the zone, and the coordinates. A missing site is
+        UTC with no coordinates.
     """
     plan = getattr(app.state, "plan", None)
     site = plan.get("site") if isinstance(plan, dict) else None
-    name = site.timezone if isinstance(site, Site) else "UTC"
-    return name, ZoneInfo(name)
+    if not isinstance(site, Site):
+        return "UTC", ZoneInfo("UTC"), None, None
+    return site.timezone, ZoneInfo(site.timezone), site.latitude, site.longitude
 
 
 def _schedules(app: FastAPI) -> list[Schedule]:
@@ -180,6 +193,8 @@ def _schedule_documents(
     runs: list[ReportRun],
     at: datetime,
     zone: ZoneInfo,
+    latitude: float | None,
+    longitude: float | None,
 ) -> list[dict]:
     """List the live definitions and any superseded one a run still names.
 
@@ -189,6 +204,8 @@ def _schedule_documents(
         runs: Runs in the report window.
         at: Instant used for the next edge.
         zone: Site timezone.
+        latitude: Degrees north. A sun schedule uses both coordinates.
+        longitude: Degrees east.
 
     Returns:
         Schedule documents. A superseded definition is included when the
@@ -209,7 +226,14 @@ def _schedule_documents(
     if not isinstance(runtime, dict):
         runtime = {}
     return [
-        schedule_document(schedule, runtime.get(schedule.id), at, zone)
+        schedule_document(
+            schedule,
+            runtime.get(schedule.id),
+            at,
+            zone,
+            latitude=latitude,
+            longitude=longitude,
+        )
         for schedule in ordered
     ]
 

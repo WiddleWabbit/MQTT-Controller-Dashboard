@@ -16,6 +16,7 @@ from watering_dashboard.domain.schedule import (
     apply_resolution,
     idle_runtime,
     next_edge,
+    occurrence_starts,
     parse_schedule,
     parse_site,
     resolve_desired,
@@ -119,6 +120,8 @@ def _tick(
     suppress = kwargs.pop("suppress", set())
     tz = kwargs.pop("tz", ZoneInfo("UTC"))
     synthesize = kwargs.pop("synthesize", False)
+    latitude = kwargs.pop("latitude", None)
+    longitude = kwargs.pop("longitude", None)
     return schedule_tick(
         [schedule],
         {} if runtime is None else runtime,
@@ -130,6 +133,8 @@ def _tick(
         advisor,  # type: ignore[arg-type]
         at,
         synthesize=bool(synthesize),
+        latitude=latitude,  # type: ignore[arg-type]
+        longitude=longitude,  # type: ignore[arg-type]
     )
 
 
@@ -614,6 +619,7 @@ def test_forks_when_water_per_run_changes() -> None:
     assert forks_schedule(base, _schedule(start_minute=400)) is False
     assert forks_schedule(base, _schedule(enabled=False)) is False
     assert forks_schedule(base, _schedule(rain_window="week")) is False
+    assert forks_schedule(base, _schedule(anchor="sunrise", sun_offset_minutes=-30)) is False
     assert forks_schedule(base, _schedule(duration_seconds=1200)) is True
     assert forks_schedule(base, _schedule(pump_id="p2")) is True
     assert forks_schedule(base, _schedule(zone_ids=("z2",))) is True
@@ -675,7 +681,7 @@ def test_version_4_schedules_gain_cycled_colours(tmp_path) -> None:
     Repository(connection).migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 16
+    assert int(version["version"]) == 17
     stored = {item.id: item.colour for item in Repository(connection).list_schedules()}
     assert stored == {
         "one": "royal",
@@ -694,7 +700,7 @@ def test_schedule_colour_round_trip(tmp_path) -> None:
     repository.migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 16
+    assert int(version["version"]) == 17
     repository.insert_schedule(_schedule(colour="teal"))
     assert repository.list_schedules()[0].colour == "teal"
     assert repository.update_schedule(_schedule(colour="green"))
@@ -746,3 +752,180 @@ def test_faulted_pump_stays_starting_until_the_fault_clears() -> None:
     clear = {_ZONE: _live("on", _MONDAY), _PUMP: _live("off", _MONDAY)}
     running = _tick(schedule, _MONDAY + timedelta(seconds=2), blocked.runtime, reported=clear)
     assert running.runtime["morning"].phase == "running"
+
+
+_PERTH = ZoneInfo("Australia/Perth")
+_PLACE = {"latitude": -31.95, "longitude": 115.86}
+
+
+def _body() -> dict[str, object]:
+    """Return a legal clock schedule body.
+
+    Returns:
+        The wire object for a Monday 06:00 run.
+    """
+    return {
+        "name": "Morning",
+        "enabled": True,
+        "days": [0],
+        "start_minute": 360,
+        "duration_seconds": 900,
+        "zone_ids": ["z1"],
+        "pump_id": "p1",
+        "colour": "royal",
+    }
+
+
+def test_parse_schedule_stores_a_sun_offset() -> None:
+    """A sunrise schedule keeps its clock minute and its signed offset."""
+    parsed = parse_schedule({**_body(), "anchor": "sunrise", "sun_offset_minutes": -30}, schedule_id="morning")
+    assert parsed.anchor == "sunrise"
+    assert parsed.sun_offset_minutes == -30
+    assert parsed.start_minute == 360
+    omitted = parse_schedule(_body(), schedule_id="morning")
+    assert omitted.anchor == "clock"
+    assert omitted.sun_offset_minutes == 0
+    with pytest.raises(ValueError):
+        parse_schedule({**_body(), "sun_offset_minutes": 361}, schedule_id="morning")
+    with pytest.raises(ValueError):
+        parse_schedule({**_body(), "sun_offset_minutes": True}, schedule_id="morning")
+    with pytest.raises(ValueError):
+        parse_schedule({**_body(), "anchor": "dawn"}, schedule_id="morning")
+
+
+def test_sunrise_offset_starts_at_the_trimmed_event() -> None:
+    """Thirty minutes before Perth sunrise on 28 September 2026 is 05:28."""
+    schedule = _schedule(anchor="sunrise", sun_offset_minutes=-30, duration_seconds=600)
+    start = datetime(2026, 9, 28, 5, 28, tzinfo=_PERTH)
+    before = datetime(2026, 9, 28, 5, 27, tzinfo=_PERTH)
+    opened = _tick(schedule, start, tz=_PERTH, **_PLACE)
+    assert opened.runtime["morning"].phase == "starting"
+    assert opened.runtime["morning"].occurrence_start == start
+    assert _tick(schedule, before, tz=_PERTH, **_PLACE).runtime["morning"].phase == "idle"
+    assert _tick(schedule, start, tz=_PERTH).runtime["morning"].phase == "idle"
+    during = datetime(2026, 9, 28, 5, 29, tzinfo=_PERTH)
+    assert next_edge(schedule, during, _PERTH, **_PLACE) == datetime(2026, 9, 28, 5, 38, tzinfo=_PERTH)
+    document = schedule_document(schedule, None, datetime(2026, 9, 28, 12, tzinfo=_PERTH), _PERTH, **_PLACE)
+    assert document["anchor"] == "sunrise"
+    assert document["sun_offset_minutes"] == -30
+    assert document["day_starts"] == [5 * 60 + 28, None, None, None, None, None, None]
+
+
+def test_sunset_offset_starts_after_the_event() -> None:
+    """Fifteen minutes after Perth sunset on 28 September 2026 is 18:31."""
+    schedule = _schedule(anchor="sunset", sun_offset_minutes=15, duration_seconds=600)
+    start = datetime(2026, 9, 28, 18, 31, tzinfo=_PERTH)
+    assert _tick(schedule, start, tz=_PERTH, **_PLACE).runtime["morning"].phase == "starting"
+    earlier = datetime(2026, 9, 28, 18, 30, tzinfo=_PERTH)
+    assert _tick(schedule, earlier, tz=_PERTH, **_PLACE).runtime["morning"].phase == "idle"
+
+
+def test_sunday_sunset_offset_runs_after_midnight_and_not_as_monday() -> None:
+    """A Sunday sunset six hours later starts Monday and stays Sunday's run."""
+    sunday = _schedule(
+        days=frozenset({6}),
+        anchor="sunset",
+        sun_offset_minutes=360,
+        duration_seconds=20 * 60,
+    )
+    monday = _schedule(
+        id="later",
+        days=frozenset({0}),
+        anchor="sunset",
+        sun_offset_minutes=360,
+        duration_seconds=20 * 60,
+    )
+    at = datetime(2026, 9, 28, 0, 20, tzinfo=_PERTH)
+    assert schedule_covers(sunday, at, _PERTH, **_PLACE)
+    assert not schedule_covers(monday, at, _PERTH, **_PLACE)
+    window = datetime(2026, 9, 28, 0, 0, tzinfo=_PERTH)
+    found = occurrence_starts(sunday, window, window + timedelta(days=1), _PERTH, **_PLACE)
+    assert found == [datetime(2026, 9, 28, 0, 15, tzinfo=_PERTH)]
+    sunday_only = occurrence_starts(sunday, window - timedelta(days=1), window, _PERTH, **_PLACE)
+    assert sunday_only == []
+
+
+def test_monday_sunrise_offset_can_start_the_evening_before() -> None:
+    """Monday's sunrise minus six hours starts on Sunday evening."""
+    monday = _schedule(anchor="sunrise", sun_offset_minutes=-360, duration_seconds=30 * 60)
+    sunday = _schedule(
+        id="evening",
+        days=frozenset({6}),
+        anchor="sunrise",
+        sun_offset_minutes=-360,
+        duration_seconds=30 * 60,
+    )
+    at = datetime(2026, 9, 27, 23, 59, tzinfo=_PERTH)
+    assert schedule_covers(monday, at, _PERTH, **_PLACE)
+    assert not schedule_covers(sunday, at, _PERTH, **_PLACE)
+    assert monday.days == frozenset({0})
+
+
+def test_a_day_with_no_sunrise_does_not_start() -> None:
+    """A polar day with the sun below the horizon has no occurrence."""
+    schedule = _schedule(anchor="sunrise", days=frozenset(range(7)))
+    at = datetime(2026, 12, 21, 12, tzinfo=_UTC)
+    zone = ZoneInfo("UTC")
+    assert not schedule_covers(schedule, at, zone, latitude=80.0, longitude=0.0)
+    assert occurrence_starts(
+        schedule,
+        at - timedelta(hours=12),
+        at + timedelta(hours=12),
+        zone,
+        latitude=80.0,
+        longitude=0.0,
+    ) == []
+
+
+def test_version_16_gains_a_clock_anchor(tmp_path) -> None:
+    """A version 16 schedule stays on the clock with no sun offset."""
+    connection = connect(str(tmp_path / "v16.sqlite"))
+    connection.execute("CREATE TABLE schema_version (version INTEGER NOT NULL)")
+    connection.execute("INSERT INTO schema_version (version) VALUES (16)")
+    connection.execute(
+        """
+        CREATE TABLE schedule (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            enabled INTEGER NOT NULL,
+            days_mask INTEGER NOT NULL,
+            start_minute INTEGER NOT NULL,
+            duration_seconds INTEGER NOT NULL,
+            zone_ids TEXT NOT NULL,
+            pump_object_id TEXT NOT NULL,
+            colour TEXT NOT NULL,
+            rain_window TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        INSERT INTO schedule (
+            id, name, enabled, days_mask, start_minute, duration_seconds,
+            zone_ids, pump_object_id, colour, rain_window
+        ) VALUES ('one', 'One', 1, 1, 360, 600, '[]', 'p', 'royal', 'off')
+        """
+    )
+    connection.commit()
+    assert Repository(connection).migrate() == 17
+    row = connection.execute("SELECT anchor, sun_offset_minutes FROM schedule").fetchone()
+    assert row is not None
+    assert row["anchor"] == "clock"
+    assert int(row["sun_offset_minutes"]) == 0
+
+
+def test_sun_anchor_round_trip(tmp_path) -> None:
+    """Insert and update keep the anchor and the offset."""
+    connection = connect(str(tmp_path / "sun.sqlite"))
+    repository = Repository(connection)
+    repository.migrate()
+    repository.insert_schedule(_schedule(anchor="sunset", sun_offset_minutes=15))
+    stored = repository.list_schedules()[0]
+    assert stored.anchor == "sunset"
+    assert stored.sun_offset_minutes == 15
+    assert repository.update_schedule(_schedule(anchor="sunrise", sun_offset_minutes=-45))
+    updated = repository.schedule_by_id("morning")
+    assert updated is not None
+    assert updated.anchor == "sunrise"
+    assert updated.sun_offset_minutes == -45
+    assert updated.start_minute == 12 * 60

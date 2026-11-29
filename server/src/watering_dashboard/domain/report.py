@@ -169,6 +169,9 @@ def build_report(
     tz: ZoneInfo,
     stored_runs: Sequence[ReportRun] | None = None,
     occupied: Sequence[tuple[str, datetime, datetime]] | None = None,
+    *,
+    latitude: float | None = None,
+    longitude: float | None = None,
 ) -> tuple[list[tuple[str, list[DayWater]]], list[ReportRun], ManualUse]:
     """Build day rows, finished runs, and manual pump use.
 
@@ -197,6 +200,9 @@ def build_report(
         stored_runs: Ledger rows. None infers runs from the schedules.
         occupied: Pump id and the half-open window a ran occurrence
             claimed. Ignored when ``stored_runs`` is omitted.
+        latitude: Degrees north. A sun schedule needs both coordinates
+            before an inferred run can be placed.
+        longitude: Degrees east.
 
     Returns:
         Day rows per tank, runs newest first, and the manual totals.
@@ -212,8 +218,12 @@ def build_report(
     }
     days = [(tank_id, water_days(ordered[tank_id], start, end, tz)) for tank_id in tank_ids]
     if stored_runs is None:
-        runs = _inferred_runs(pumps, schedules, ordered, tank_ids, start, end, tz)
-        manual = _manual_use(pumps, schedules, ordered, tank_ids, start, end, tz)
+        runs = _inferred_runs(
+            pumps, schedules, ordered, tank_ids, start, end, tz, latitude=latitude, longitude=longitude
+        )
+        manual = _manual_use(
+            pumps, schedules, ordered, tank_ids, start, end, tz, latitude=latitude, longitude=longitude
+        )
         return days, runs, manual
     runs = [run for run in stored_runs if start <= run.start < end]
     runs.sort(key=lambda run: (-run.start.timestamp(), run.schedule_id))
@@ -260,6 +270,9 @@ def _inferred_runs(
     start: datetime,
     end: datetime,
     tz: ZoneInfo,
+    *,
+    latitude: float | None = None,
+    longitude: float | None = None,
 ) -> list[ReportRun]:
     """Infer runs from the current schedule definitions and the samples.
 
@@ -271,6 +284,8 @@ def _inferred_runs(
         start: Inclusive instant.
         end: Exclusive instant.
         tz: Site timezone.
+        latitude: Degrees north. A sun schedule needs both coordinates.
+        longitude: Degrees east.
 
     Returns:
         Runs newest first. An occurrence with no pump-on time and no
@@ -283,7 +298,7 @@ def _inferred_runs(
         points = () if pump is None else pump.points
         earlier = None if pump is None else pump.earlier
         sources = () if pump is None else measured_tank_ids(pump.source_tank_ids, tank_ids)
-        for occur in occurrence_starts(schedule, start, end, tz):
+        for occur in occurrence_starts(schedule, start, end, tz, latitude=latitude, longitude=longitude):
             stop = occur + timedelta(seconds=schedule.duration_seconds)
             seconds = on_seconds(points, earlier, occur, stop)
             water = _dropped(ordered, sources, occur, stop)
@@ -531,6 +546,9 @@ def _occupied(
     start: datetime,
     end: datetime,
     tz: ZoneInfo,
+    *,
+    latitude: float | None = None,
+    longitude: float | None = None,
 ) -> list[tuple[datetime, datetime]]:
     """Return occurrence windows that overlap the report, clipped to it.
 
@@ -539,6 +557,8 @@ def _occupied(
         start: Inclusive report instant.
         end: Exclusive report instant.
         tz: Site timezone.
+        latitude: Degrees north. A sun schedule needs both coordinates.
+        longitude: Degrees east.
 
     Returns:
         Half-open pieces inside the report. A disabled schedule covers nothing.
@@ -547,7 +567,9 @@ def _occupied(
         return []
     lookback = start - timedelta(seconds=schedule.duration_seconds)
     windows: list[tuple[datetime, datetime]] = []
-    for occur in occurrence_starts(schedule, lookback, end, tz):
+    for occur in occurrence_starts(
+        schedule, lookback, end, tz, latitude=latitude, longitude=longitude
+    ):
         stop = occur + timedelta(seconds=schedule.duration_seconds)
         if stop <= start or occur >= end:
             continue
@@ -563,6 +585,9 @@ def _manual_use(
     start: datetime,
     end: datetime,
     tz: ZoneInfo,
+    *,
+    latitude: float | None = None,
+    longitude: float | None = None,
 ) -> ManualUse:
     """Sum pump-on time that no schedule on that pump covered.
 
@@ -574,6 +599,8 @@ def _manual_use(
         start: Inclusive instant.
         end: Exclusive instant.
         tz: Site timezone.
+        latitude: Degrees north. A sun schedule needs both coordinates.
+        longitude: Degrees east.
 
     Returns:
         The manual totals. Two pumps that share a tank can each count
@@ -587,7 +614,9 @@ def _manual_use(
         for schedule in schedules:
             if schedule.pump_id != pump.pump_id:
                 continue
-            covered.extend(_occupied(schedule, start, end, tz))
+            covered.extend(
+                _occupied(schedule, start, end, tz, latitude=latitude, longitude=longitude)
+            )
         pieces = _uncovered(_on_intervals(pump.points, pump.earlier, start, end), covered)
         sources = measured_tank_ids(pump.source_tank_ids, tank_ids)
         for piece_start, piece_end in pieces:

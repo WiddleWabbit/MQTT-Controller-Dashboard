@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
+  DAY_MINUTES,
   HOUR_PX,
   barBox,
+  clampSunOffset,
+  draggedMinute,
   minuteInTimeZone,
   moveStart,
   moveWeekday,
   placeRuns,
   resizeDuration,
   scrollTopForMinute,
+  shiftDayStarts,
   snappedDelta,
+  sunDragPreview,
   weekDateNumbers,
   weekdayInTimeZone,
 } from "./board";
@@ -47,6 +52,138 @@ describe("placeRuns", () => {
   it("skips a run with no days", () => {
     expect(placeRuns([{ id: "empty", days: [], startMinute: 360, durationMinutes: 15 }])).toEqual([]);
   });
+
+  it("places a sun run on the weekday of its resolved minute", () => {
+    const bars = placeRuns([
+      {
+        id: "dawn",
+        days: [0],
+        startMinute: 360,
+        durationMinutes: 20,
+        dayStarts: [5 * 60 + 28, null, null, null, null, null, 23 * 60 + 40],
+      },
+    ]);
+    expect(bars).toEqual([
+      expect.objectContaining({ day: 0, startMinute: 5 * 60 + 28, durationMinutes: 20, continues: false }),
+      expect.objectContaining({ day: 6, startMinute: 23 * 60 + 40, durationMinutes: 20, continues: false }),
+    ]);
+  });
+});
+
+describe("sun offset drag", () => {
+  it("keeps the offset inside six hours and moves a bar across midnight", () => {
+    expect(clampSunOffset(-400)).toBe(-360);
+    expect(clampSunOffset(30)).toBe(30);
+    expect(shiftDayStarts([5 * 60 + 28, null, null, null, null, null, null], -40)).toEqual([
+      5 * 60 - 12,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
+    expect(shiftDayStarts([20, null, null, null, null, null, null], -30)).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      DAY_MINUTES - 10,
+    ]);
+  });
+});
+
+describe("sunDragPreview", () => {
+  it("changes the offset and keeps the day when the drag stays in the column", () => {
+    const preview = sunDragPreview({
+      days: [0],
+      dayStarts: [5 * 60 + 28, null, null, null, null, null, null],
+      offset: -30,
+      originMinute: 5 * 60 + 28,
+      fromDay: 0,
+      toDay: 0,
+      draggedMinute: 5 * 60 + 13,
+    });
+    expect(preview.offset).toBe(-45);
+    expect(preview.days).toEqual([0]);
+    expect(preview.dayStarts[0]).toBe(5 * 60 + 13);
+  });
+
+  it("moves the bar onto the previous weekday when the drag passes midnight", () => {
+    const preview = sunDragPreview({
+      days: [0],
+      dayStarts: [15, null, null, null, null, null, null],
+      offset: 0,
+      originMinute: 15,
+      fromDay: 0,
+      toDay: 0,
+      draggedMinute: -15,
+    });
+    expect(preview.offset).toBe(-30);
+    expect(preview.days).toEqual([0]);
+    expect(preview.dayStarts).toEqual([null, null, null, null, null, null, DAY_MINUTES - 15]);
+  });
+
+  it("moves the bar onto the next weekday when the drag passes midnight", () => {
+    const preview = sunDragPreview({
+      days: [6],
+      dayStarts: [null, null, null, null, null, null, 23 * 60 + 50],
+      offset: 0,
+      originMinute: 23 * 60 + 50,
+      fromDay: 6,
+      toDay: 6,
+      draggedMinute: 23 * 60 + 80,
+    });
+    expect(preview.offset).toBe(30);
+    expect(preview.days).toEqual([6]);
+    expect(preview.dayStarts[0]).toBe(20);
+  });
+
+  it("moves the selected day when the pointer changes column and leaves the offset", () => {
+    const preview = sunDragPreview({
+      days: [0, 2],
+      dayStarts: [5 * 60, null, 5 * 60, null, null, null, null],
+      offset: -20,
+      originMinute: 5 * 60,
+      fromDay: 0,
+      toDay: 1,
+      draggedMinute: 5 * 60,
+    });
+    expect(preview.offset).toBe(-20);
+    expect(preview.days).toEqual([1, 2]);
+    expect(preview.dayStarts).toEqual([null, 5 * 60, 5 * 60, null, null, null, null]);
+  });
+
+  it("moves the event day of a bar that already sits on the next weekday", () => {
+    const preview = sunDragPreview({
+      days: [6],
+      dayStarts: [15, null, null, null, null, null, null],
+      offset: 360,
+      originMinute: 15,
+      fromDay: 0,
+      toDay: 1,
+      draggedMinute: 15,
+    });
+    expect(preview.offset).toBe(360);
+    expect(preview.days).toEqual([0]);
+    expect(preview.dayStarts).toEqual([null, 15, null, null, null, null, null]);
+  });
+
+  it("stops the bar when the offset reaches six hours", () => {
+    const preview = sunDragPreview({
+      days: [0],
+      dayStarts: [100, null, null, null, null, null, null],
+      offset: 350,
+      originMinute: 100,
+      fromDay: 0,
+      toDay: 0,
+      draggedMinute: 130,
+    });
+    expect(preview.offset).toBe(360);
+    expect(preview.dayStarts[0]).toBe(110);
+  });
 });
 
 describe("board gestures", () => {
@@ -54,6 +191,8 @@ describe("board gestures", () => {
     expect(moveStart(360, 7)).toBe(365);
     expect(moveStart(0, -20)).toBe(0);
     expect(moveStart(1430, 30)).toBe(1435);
+    expect(draggedMinute(15, -30)).toBe(-15);
+    expect(draggedMinute(1430, 20)).toBe(1450);
   });
 
   it("moves the grabbed day and leaves the others", () => {

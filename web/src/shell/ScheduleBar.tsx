@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { scheduleColourHex } from "../schedules/colours";
-import type { ScheduleRow } from "../schedules/form";
+import { anchorOf, type ScheduleRow } from "../schedules/form";
 import { scheduleFilm, toggleRun, type FilmSchedule } from "../schedules/film";
 
 /**
@@ -158,6 +158,7 @@ function toFilm(row: ScheduleRow): FilmSchedule {
     durationMinutes: row.duration_seconds / 60,
     colour: row.colour,
     phase: row.phase,
+    dayStarts: anchorOf(row.anchor) === "clock" ? null : (row.day_starts ?? null),
   };
 }
 

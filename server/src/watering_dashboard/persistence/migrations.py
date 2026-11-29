@@ -14,7 +14,8 @@ Version 13 lets ``mqtt_message.slot`` be null for the controller line.
 Version 14 stores the latest pump now, cycle, and totals sample.
 Version 15 replaces the single weather row with one forecast per
 accepted fetch, plus its days and hours. Version 16 adds
-``schedule.rain_window``.
+``schedule.rain_window``. Version 17 adds ``schedule.anchor`` and
+``schedule.sun_offset_minutes``.
 """
 
 from __future__ import annotations
@@ -652,6 +653,32 @@ def migrate_to_16(connection: sqlite3.Connection) -> None:
                 "ALTER TABLE schedule ADD COLUMN rain_window TEXT NOT NULL DEFAULT 'off'"
             )
     connection.execute("UPDATE schema_version SET version = 16")
+    connection.commit()
+
+
+def migrate_to_17(connection: sqlite3.Connection) -> None:
+    """Remember whether a schedule follows the clock or the sun.
+
+    Args:
+        connection: Open dashboard database on version 16. Existing
+            schedules stay on the clock with no offset. A file with no
+            schedule table still advances.
+    """
+    tables = {
+        str(row[0])
+        for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
+    if "schedule" in tables:
+        columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(schedule)")}
+        if "anchor" not in columns:
+            connection.execute(
+                "ALTER TABLE schedule ADD COLUMN anchor TEXT NOT NULL DEFAULT 'clock'"
+            )
+        if "sun_offset_minutes" not in columns:
+            connection.execute(
+                "ALTER TABLE schedule ADD COLUMN sun_offset_minutes INTEGER NOT NULL DEFAULT 0"
+            )
+    connection.execute("UPDATE schema_version SET version = 17")
     connection.commit()
 
 
