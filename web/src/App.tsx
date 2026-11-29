@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AccountDialog, AccountPanel } from "./AccountPanel";
 import { Editor, EditorFrame } from "./editor/Editor";
 import { createObject, dropSourceTank, nextPlacement } from "./editor/edit";
@@ -24,6 +24,14 @@ import { SchedulesPage } from "./schedules/SchedulesPage";
 import { DEFAULT_SITE, type ScheduleRequest, type ScheduleRow, type SiteSettings } from "./schedules/form";
 import { SettingsPage } from "./settings/SettingsPage";
 import type { SiteRequest } from "./settings/site";
+import {
+  deletedToast,
+  dismissAfter,
+  errorToast,
+  savedToast,
+  SaveToast,
+  type SaveToastValue,
+} from "./shell/saveToast";
 import { MenuRail } from "./shell/MenuRail";
 import { PhoneFrame } from "./shell/PhoneFrame";
 import { PhoneHome } from "./shell/PhoneHome";
@@ -61,7 +69,10 @@ export function App() {
   const [setupRequired, setSetupRequired] = useState<boolean | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [message, setMessage] = useState("");
-  const [notice, setNotice] = useState("");
+  const [toast, setToast] = useState<SaveToastValue | null>(null);
+  const [editorNotice, setEditorNotice] = useState("");
+  const [toolNotice, setToolNotice] = useState("");
+  const toastSerial = useRef(0);
   const [ready, setReady] = useState(false);
   const [width, setWidth] = useState(() => (typeof window === "undefined" ? 701 : window.innerWidth));
   const [clock, setClock] = useState(() => new Date());
@@ -79,6 +90,42 @@ export function App() {
   const [openLog, setOpenLog] = useState<{ prefix: string; slot: number } | null>(null);
   const slotLog = useMqttLog(openLog === null ? null : slotLogPath(openLog.prefix, openLog.slot));
   const sun = useSolarPosition(site.latitude, site.longitude);
+
+  const showSaved = () => {
+    toastSerial.current += 1;
+    setToast(savedToast(toastSerial.current));
+  };
+
+  const showDeleted = () => {
+    toastSerial.current += 1;
+    setToast(deletedToast(toastSerial.current));
+  };
+
+  const showError = (text: string) => {
+    if (text === "") {
+      setToast(null);
+      return;
+    }
+    toastSerial.current += 1;
+    setToast(errorToast(toastSerial.current, text));
+  };
+
+  const clearToast = () => {
+    setToast(null);
+  };
+
+  useEffect(() => {
+    if (toast === null) {
+      return;
+    }
+    const id = toast.id;
+    const timer = window.setTimeout(() => {
+      setToast((current) => (current !== null && current.id === id ? null : current));
+    }, dismissAfter(toast.tone));
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [toast]);
 
   useEffect(() => {
     const read = () => setWidth(window.innerWidth);
@@ -100,6 +147,7 @@ export function App() {
     if (!editModeAvailable(width, authenticated)) {
       setEditing(false);
       setDraft(null);
+      setEditorNotice("");
     }
   }, [width, authenticated]);
 
@@ -216,7 +264,7 @@ export function App() {
       })
       .catch(() => {
         if (!cancelled) {
-          setNotice("Schedules could not be loaded.");
+          showError("Schedules could not be loaded.");
         }
       });
     return () => {
@@ -232,21 +280,21 @@ export function App() {
       body: JSON.stringify(body),
     }).then(async (response) => {
       if (response.status === 202) {
-        setNotice(pendingNotice(path));
+        showError(pendingNotice(path));
         return;
       }
       if (response.status === 401) {
         setAuthenticated(false);
-        setNotice("");
+        clearToast();
         setMessage("Log in to command the hardware.");
         return;
       }
       if (!response.ok) {
         const error = await response.json().catch(() => ({ error: "rejected" }));
-        setNotice(commandNotice(String(error.error ?? "rejected")));
+        showError(commandNotice(String(error.error ?? "rejected")));
         return;
       }
-      setNotice("");
+      clearToast();
     });
   };
 
@@ -274,7 +322,7 @@ export function App() {
         if (body.site !== undefined) {
           setSite(body.site);
         }
-        setNotice("");
+        showSaved();
         return;
       }
       if (response.status === 409) {
@@ -282,15 +330,15 @@ export function App() {
         if (body.bindings !== undefined) {
           setBindings(body.bindings);
         }
-        setNotice("Those links were changed somewhere else. Showing the saved links.");
+        showError("Those links were changed somewhere else. Showing the saved links.");
         return;
       }
       if (response.status === 401) {
         setAuthenticated(false);
-        setNotice("Log in to link hardware.");
+        showError("Log in to link hardware.");
         return;
       }
-      setNotice("That link was not accepted.");
+      showError("That link was not accepted.");
     });
   };
 
@@ -324,14 +372,15 @@ export function App() {
           setDraft(null);
           setEditing(false);
         }
-        setNotice("");
+        setEditorNotice("");
+        showSaved();
         return;
       }
       if (response.status === 409) {
         const body = (await response.json()) as { error?: string; layout?: YardLayout };
         if (body.error === "schedule_ref") {
           restore();
-          setNotice("A schedule still uses a block you removed. Change that schedule before deleting the block.");
+          showError("A schedule still uses a block you removed. Change that schedule before deleting the block.");
           return;
         }
         if (body.layout !== undefined) {
@@ -342,7 +391,7 @@ export function App() {
         } else {
           restore();
         }
-        setNotice("The yard was changed in another window. Showing the saved yard.");
+        showError("The yard was changed in another window. Showing the saved yard.");
         return;
       }
       if (response.status === 401) {
@@ -350,13 +399,14 @@ export function App() {
         if (closeEditor) {
           setEditing(false);
           setDraft(null);
+          setEditorNotice("");
         }
         restore();
-        setNotice("Log in to edit the yard.");
+        showError("Log in to edit the yard.");
         return;
       }
       restore();
-      setNotice("That yard was not accepted.");
+      showError("That yard was not accepted.");
     });
   };
 
@@ -408,7 +458,7 @@ export function App() {
   const saveObject = (next: SceneObject) => {
     if (editing && draft !== null) {
       changeObject(next);
-      setNotice("Updated in this edit. Save the yard to keep it.");
+      setEditorNotice("Updated in this edit. Save the yard to keep it.");
       return;
     }
     if (layout === null) {
@@ -448,7 +498,7 @@ export function App() {
         setSchedulesLoaded(true);
       })
       .catch(() => {
-        setNotice("Schedules could not be loaded.");
+        showError("Schedules could not be loaded.");
       });
   };
 
@@ -461,15 +511,15 @@ export function App() {
     }).then((response) => {
       if (response.status === 204) {
         reloadSchedules();
-        setNotice("");
+        showSaved();
         return;
       }
       if (response.status === 401) {
         setAuthenticated(false);
-        setNotice("Log in to edit schedules.");
+        showError("Log in to edit schedules.");
         return;
       }
-      setNotice("That schedule was not accepted.");
+      showError("That schedule was not accepted.");
     });
   };
 
@@ -477,15 +527,15 @@ export function App() {
     void fetch(`/api/schedules/${id}`, { method: "DELETE", credentials: "same-origin" }).then((response) => {
       if (response.status === 204) {
         reloadSchedules();
-        setNotice("");
+        showDeleted();
         return;
       }
       if (response.status === 401) {
         setAuthenticated(false);
-        setNotice("Log in to edit schedules.");
+        showError("Log in to edit schedules.");
         return;
       }
-      setNotice("That schedule was not deleted.");
+      showError("That schedule was not deleted.");
     });
   };
 
@@ -503,24 +553,25 @@ export function App() {
           weather_failed_at: current.weather_failed_at,
           weather_failure: current.weather_failure,
         }));
-        setNotice("");
+        showSaved();
         return;
       }
       if (response.status === 401) {
         setAuthenticated(false);
-        setNotice("Log in to change settings.");
+        showError("Log in to change settings.");
         return;
       }
-      setNotice("That site was not accepted.");
+      showError("That site was not accepted.");
     });
   };
 
   const turnNorth = () => {
     const result = northClick({ authenticated, editing, layout, draft });
     if (result.notice !== "") {
-      setNotice(result.notice);
+      setToolNotice(result.notice);
       return;
     }
+    setToolNotice("");
     if (result.draft !== null && result.draft !== draft) {
       setDraft(result.draft);
     }
@@ -650,8 +701,76 @@ export function App() {
   const signOut = () => {
     void fetch("/api/logout", { method: "POST", credentials: "same-origin" }).then(() => {
       setAuthenticated(false);
-      setNotice("");
+      clearToast();
+      setEditorNotice("");
+      setToolNotice("");
     });
+  };
+
+  const addController = async (name: string, prefix: string): Promise<string> => {
+    const response = await postJson("/api/controllers", { name, prefix });
+    if (response.status === 204) {
+      showSaved();
+      return "";
+    }
+    if (response.status === 401) {
+      setAuthenticated(false);
+      return "Log in to add a controller.";
+    }
+    if (response.status === 409) {
+      return "That prefix is already listed.";
+    }
+    return "The prefix was not accepted.";
+  };
+
+  const renameController = (prefix: string, name: string) => {
+    void fetch(`/api/controllers/${encodeURIComponent(prefix)}`, {
+      method: "PATCH",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    }).then((response) => {
+      if (response.status === 204) {
+        showSaved();
+        return;
+      }
+      if (response.status === 401) {
+        setAuthenticated(false);
+        clearToast();
+        setMessage("Log in to rename a controller.");
+        return;
+      }
+      showError("The name was not saved.");
+    });
+  };
+
+  const deleteController = (prefix: string) => {
+    void fetch(`/api/controllers/${encodeURIComponent(prefix)}`, {
+      method: "DELETE",
+      credentials: "same-origin",
+    })
+      .then((response) => {
+        const outcome = deleteControllerOutcome(response.status);
+        if (outcome.loginMessage !== "") {
+          setAuthenticated(false);
+          clearToast();
+          setMessage(outcome.loginMessage);
+          return;
+        }
+        if (response.status === 204) {
+          showDeleted();
+          return;
+        }
+        if (response.status === 409) {
+          const names = linkedNames(prefix, bindings?.items ?? [], layout?.objects ?? []);
+          showError(names.length > 0 ? deleteBlockedNotice(names) : outcome.notice);
+          return;
+        }
+        showError(outcome.notice);
+      })
+      .catch(() => {
+        showError("The controller was not deleted.");
+      });
   };
 
   const weather = yardWeather(snapshot?.weather?.grade);
@@ -685,6 +804,7 @@ export function App() {
     };
     return (
       <>
+      <SaveToast toast={toast} onDismiss={clearToast} />
       <PhoneFrame
         page={page}
         clockLabel={home.clockLabel}
@@ -697,7 +817,6 @@ export function App() {
         onReports={() => setPage("reports")}
         onAccount={() => setPage("settings")}
       >
-        {notice === "" ? null : <p className="notice">{notice}</p>}
         {page === "yard" ? (
           <PhoneHome
             objects={shownLayout?.objects ?? []}
@@ -749,70 +868,15 @@ export function App() {
           <StatusPage
             snapshot={snapshot}
             authenticated={authenticated}
-            notice={notice}
-            onAddController={async (name, prefix) => {
-              const response = await postJson("/api/controllers", { name, prefix });
-              if (response.status === 204) {
-                setNotice("");
-                return "";
-              }
-              if (response.status === 401) {
-                setAuthenticated(false);
-                return "Log in to add a controller.";
-              }
-              if (response.status === 409) {
-                return "That prefix is already listed.";
-              }
-              return "The prefix was not accepted.";
-            }}
-            onRename={(prefix, name) => {
-              void fetch(`/api/controllers/${encodeURIComponent(prefix)}`, {
-                method: "PATCH",
-                credentials: "same-origin",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ name }),
-              }).then((response) => {
-                if (response.status === 401) {
-                  setAuthenticated(false);
-                  setNotice("");
-                  setMessage("Log in to rename a controller.");
-                  return;
-                }
-                if (response.status !== 204) {
-                  setNotice("The name was not saved.");
-                }
-              });
-            }}
+            onAddController={addController}
+            onRename={renameController}
             openLog={openLog}
             logMessages={slotLog.messages}
             logError={slotLog.error}
             onOpenLog={openSlotLog}
             onCloseLog={closeSlotLog}
-            onNotice={setNotice}
-            onDeletePrefix={(prefix) => {
-              void fetch(`/api/controllers/${encodeURIComponent(prefix)}`, {
-                method: "DELETE",
-                credentials: "same-origin",
-              })
-                .then((response) => {
-                  const outcome = deleteControllerOutcome(response.status);
-                  if (outcome.loginMessage !== "") {
-                    setAuthenticated(false);
-                    setNotice("");
-                    setMessage(outcome.loginMessage);
-                    return;
-                  }
-                  if (response.status === 409) {
-                    const names = linkedNames(prefix, bindings?.items ?? [], layout?.objects ?? []);
-                    setNotice(names.length > 0 ? deleteBlockedNotice(names) : outcome.notice);
-                    return;
-                  }
-                  setNotice(outcome.notice);
-                })
-                .catch(() => {
-                  setNotice("The controller was not deleted.");
-                });
-            }}
+            onNotice={showError}
+            onDeletePrefix={deleteController}
             objects={layout?.objects ?? []}
             bindings={bindings?.items ?? []}
             onBind={saveBindings}
@@ -826,7 +890,6 @@ export function App() {
             site={site}
             objects={layout?.objects ?? []}
             authenticated={authenticated}
-            notice={notice}
             now={clock}
             onSave={saveSchedule}
             onDelete={deleteSchedule}
@@ -850,7 +913,6 @@ export function App() {
             <SettingsPage
               site={site}
               authenticated={authenticated}
-              notice={notice}
               style={style}
               onStyle={chooseStyle}
               onSave={saveSite}
@@ -869,6 +931,7 @@ export function App() {
       data-yard-style={style}
       style={{ background: yardReady && posedField !== null ? posedField : homeField }}
     >
+      <SaveToast toast={toast} onDismiss={clearToast} />
       {yardReady && shownLayout !== null ? (
         <YardView
           layout={shownLayout}
@@ -936,9 +999,7 @@ export function App() {
         zoomedIn={zoomedIn}
         north={shownLayout?.north ?? layout?.north ?? 0}
         back={viewBack}
-        notice={
-          editing || page === "hardware" || page === "schedules" || page === "reports" || page === "settings" ? "" : notice
-        }
+        notice={toolNotice}
         onRotateNorth={turnNorth}
         onToggleZoom={toggleZoom}
         onEdit={() => {
@@ -980,70 +1041,15 @@ export function App() {
           <StatusPage
             snapshot={snapshot}
             authenticated={authenticated}
-            notice={notice}
-            onAddController={async (name, prefix) => {
-              const response = await postJson("/api/controllers", { name, prefix });
-              if (response.status === 204) {
-                setNotice("");
-                return "";
-              }
-              if (response.status === 401) {
-                setAuthenticated(false);
-                return "Log in to add a controller.";
-              }
-              if (response.status === 409) {
-                return "That prefix is already listed.";
-              }
-              return "The prefix was not accepted.";
-            }}
-            onRename={(prefix, name) => {
-              void fetch(`/api/controllers/${encodeURIComponent(prefix)}`, {
-                method: "PATCH",
-                credentials: "same-origin",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ name }),
-              }).then((response) => {
-                if (response.status === 401) {
-                  setAuthenticated(false);
-                  setNotice("");
-                  setMessage("Log in to rename a controller.");
-                  return;
-                }
-                if (response.status !== 204) {
-                  setNotice("The name was not saved.");
-                }
-              });
-            }}
+            onAddController={addController}
+            onRename={renameController}
             openLog={openLog}
             logMessages={slotLog.messages}
             logError={slotLog.error}
             onOpenLog={openSlotLog}
             onCloseLog={closeSlotLog}
-            onNotice={setNotice}
-            onDeletePrefix={(prefix) => {
-              void fetch(`/api/controllers/${encodeURIComponent(prefix)}`, {
-                method: "DELETE",
-                credentials: "same-origin",
-              })
-                .then((response) => {
-                  const outcome = deleteControllerOutcome(response.status);
-                  if (outcome.loginMessage !== "") {
-                    setAuthenticated(false);
-                    setNotice("");
-                    setMessage(outcome.loginMessage);
-                    return;
-                  }
-                  if (response.status === 409) {
-                    const names = linkedNames(prefix, bindings?.items ?? [], layout?.objects ?? []);
-                    setNotice(names.length > 0 ? deleteBlockedNotice(names) : outcome.notice);
-                    return;
-                  }
-                  setNotice(outcome.notice);
-                })
-                .catch(() => {
-                  setNotice("The controller was not deleted.");
-                });
-            }}
+            onNotice={showError}
+            onDeletePrefix={deleteController}
             objects={layout?.objects ?? []}
             bindings={bindings?.items ?? []}
             onBind={saveBindings}
@@ -1057,7 +1063,6 @@ export function App() {
             site={site}
             objects={layout?.objects ?? []}
             authenticated={authenticated}
-            notice={notice}
             onSave={saveSchedule}
             onDelete={deleteSchedule}
             onFocus={setScheduleFocusId}
@@ -1074,7 +1079,6 @@ export function App() {
           <SettingsPage
             site={site}
             authenticated={authenticated}
-            notice={notice}
             style={style}
             onStyle={chooseStyle}
             onSave={saveSite}
@@ -1095,7 +1099,7 @@ export function App() {
             draft={draft}
             selectedId={selectedId}
             bindings={bindings?.items ?? []}
-            notice={notice}
+            notice={editorNotice}
             onAdd={addObject}
             onChange={changeObject}
             onDelete={deleteObject}
@@ -1103,7 +1107,7 @@ export function App() {
             onCancel={() => {
               setEditing(false);
               setDraft(null);
-              setNotice("");
+              setEditorNotice("");
             }}
           />
         ) : null}

@@ -55,6 +55,28 @@ function editor(props: { draft: YardLayout; selectedId: string | null; bindings?
   );
 }
 
+describe("Editor", () => {
+  it("keeps the draft reminder and hides an empty one", () => {
+    const shown = renderToStaticMarkup(
+      <Editor
+        draft={layout}
+        selectedId={null}
+        bindings={[]}
+        notice="Updated in this edit. Save the yard to keep it."
+        onAdd={() => undefined}
+        onChange={() => undefined}
+        onDelete={() => undefined}
+        onSave={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    expect(shown).toContain("Updated in this edit. Save the yard to keep it.");
+    expect(shown).toContain('class="notice"');
+    expect(editor({ draft: layout, selectedId: null })).not.toContain("Save the yard to keep it.");
+    expect(editor({ draft: layout, selectedId: null })).not.toContain('class="notice"');
+  });
+});
+
 describe("EditorFrame", () => {
   it("mounts nothing at 768px or when logged out", () => {
     expect(

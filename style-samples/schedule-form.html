@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Watering dashboard — schedule card drafts</title>
+  <style>
+    :root {
+      color: #1b1d22;
+      font-family: "Segoe UI", sans-serif;
+      line-height: 1.4;
+      background: #e6e9ef;
+    }
+
+    * { box-sizing: border-box; }
+
+    body { margin: 0; }
+
+    button, input { font: inherit; color: inherit; }
+
+    button { cursor: pointer; }
+
+    .picker {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 52px;
+      padding: 8px 16px;
+      color: #eceff4;
+      background: #121418;
+    }
+
+    .picker p { margin: 0; font-size: 13px; }
+
+    .picker p span,
+    .picker a { color: #9aa3b2; }
+
+    .picker a { margin-left: 8px; }
+
+    .picker a:hover { color: #eceff4; }
+
+    .picker nav { display: flex; gap: 6px; margin-left: auto; }
+
+    .picker button {
+      border: 0;
+      border-radius: 999px;
+      padding: 6px 12px;
+      background: #2a2e36;
+      color: #eceff4;
+    }
+
+    .picker button[aria-pressed="true"] {
+      background: #f4f6f8;
+      color: #121418;
+    }
+
+    .intro {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 18px 22px 0;
+      color: #3c414b;
+      font-size: 14px;
+    }
+
+    .intro p { margin: 0; }
+
+    .key {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 16px;
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 12px 22px 0;
+      color: #3c414b;
+      font-size: 12px;
+    }
+
+    .key span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .key svg { width: 16px; height: 16px; }
+
+    .board {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 440px));
+      gap: 32px 28px;
+      justify-content: center;
+      padding: 22px 20px 72px;
+    }
+
+    article { min-width: 0; }
+
+    @media (max-width: 860px) {
+      .board { grid-template-columns: minmax(0, 440px); }
+    }
+
+    .blurb { margin: 0 0 10px; }
+
+    .blurb h2 {
+      margin: 0 0 4px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #5c6370;
+    }
+
+    .blurb p { margin: 0; font-size: 14px; }
+
+    .dialog {
+      display: grid;
+      gap: 12px;
+      padding: 16px 16px 14px;
+      background: #fff;
+      border-radius: 18px;
+      box-shadow: 0 16px 40px rgba(22, 24, 40, 0.12);
+    }
+
+    .dialog h3 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+    }
+
+    .title-row,
+    .title-side,
+    .prose-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .title-row,
+    .prose-head { justify-content: space-between; }
+
+    .off {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #8b909a;
+    }
+
+    .power {
+      width: 36px;
+      height: 36px;
+      display: grid;
+      place-items: center;
+      border: 1px solid #e6e8ee;
+      border-radius: 50%;
+      background: #fff;
+      color: #8b909a;
+    }
+
+    .power[aria-pressed="true"] {
+      background: #1b1d22;
+      border-color: #1b1d22;
+      color: #fff;
+    }
+
+    .power svg { width: 18px; height: 18px; }
+
+    .field {
+      display: grid;
+      gap: 4px;
+      color: #8b909a;
+      font-size: 12px;
+    }
+
+    .field input,
+    .band-name,
+    .ghost-name {
+      width: 100%;
+      border: 1px solid #e6e8ee;
+      border-radius: 10px;
+      padding: 8px 10px;
+      background: #f7f8fb;
+      color: #1b1d22;
+    }
+
+    .k {
+      margin: 2px 0 0;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: #8b909a;
+    }
+
+    .dots, .paint { display: flex; gap: 8px; }
+
+    .dots { justify-content: center; }
+
+    .swatch {
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: var(--swatch);
+      box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+    }
+
+    .swatch[aria-pressed="true"] {
+      outline: 2px solid #1b1d22;
+      outline-offset: 2px;
+    }
+
+    .paint { justify-content: stretch; }
+
+    .paint .swatch {
+      flex: 1;
+      width: auto;
+      height: 34px;
+      border-radius: 10px;
+    }
+
+    .coins, .joined, .day-stamps, .glyphs, .orbs, .tiles, .meter, .when-stamps {
+      display: grid;
+      gap: 6px;
+    }
+
+    .coins, .joined, .day-stamps { grid-template-columns: repeat(7, 1fr); }
+
+    .coins button, .joined button, .day-stamps button, .when-stamps button, .glyphs button, .end, .chip, .stepper button, .orb, .tiles button, .meter button, .mini {
+      border: 1px solid #e6e8ee;
+      background: #fff;
+      color: #5c6370;
+    }
+
+    .coins button {
+      aspect-ratio: 1;
+      border-radius: 50%;
+      padding: 0;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .coins button[aria-pressed="true"],
+    .joined button[aria-pressed="true"],
+    .day-stamps button[aria-pressed="true"],
+    .when-stamps button[aria-pressed="true"],
+    .letters button[aria-pressed="true"] {
+      background: color-mix(in srgb, var(--run) 16%, white);
+      border-color: var(--run);
+      color: color-mix(in srgb, var(--run) 72%, black);
+    }
+
+    .joined { gap: 0; border: 1px solid #e6e8ee; border-radius: 12px; overflow: hidden; }
+
+    .joined button {
+      border: 0;
+      border-right: 1px solid #e6e8ee;
+      border-radius: 0;
+      padding: 11px 0;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .joined button:last-child { border-right: 0; }
+
+    .joined button[aria-pressed="true"] { box-shadow: inset 0 -3px 0 var(--run); }
+
+    .day-stamps button {
+      height: 56px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .when-stamps { grid-template-columns: repeat(3, 1fr); }
+
+    .when-stamps button {
+      height: auto;
+      display: grid;
+      justify-items: center;
+      gap: 4px;
+      padding: 10px 4px 8px;
+      font-size: 12px;
+    }
+
+    .when-stamps svg { width: 22px; height: 22px; }
+
+    .glyphs { grid-template-columns: repeat(3, 1fr); }
+
+    .glyphs.four, .tiles, .meter { grid-template-columns: repeat(4, 1fr); }
+
+    .glyphs button, .tiles button, .end {
+      display: grid;
+      justify-items: center;
+      gap: 4px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      font-size: 11px;
+    }
+
+    .face, .tile-face {
+      width: 100%;
+      display: grid;
+      place-items: center;
+      border: 1px solid #e6e8ee;
+      border-radius: 12px;
+      background: #fff;
+    }
+
+    .face { height: 42px; }
+
+    .glyphs button[aria-pressed="true"] .face,
+    .end[aria-pressed="true"] .face {
+      background: var(--run);
+      border-color: var(--run);
+      color: #fff;
+    }
+
+    .glyphs button[aria-pressed="true"] span,
+    .end[aria-pressed="true"] span,
+    .tiles button[aria-pressed="true"] span {
+      color: #1b1d22;
+      font-weight: 700;
+    }
+
+    .orbs { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+
+    .orbs button {
+      display: grid;
+      justify-items: center;
+      gap: 6px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      font-size: 12px;
+    }
+
+    .orb {
+      width: 56px;
+      height: 56px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+    }
+
+    .orbs button[aria-pressed="true"] .orb {
+      background: var(--run);
+      border-color: var(--run);
+      color: #fff;
+    }
+
+    .orbs button[aria-pressed="true"] span { color: #1b1d22; font-weight: 700; }
+
+    .track {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: start;
+      gap: 8px;
+    }
+
+    .track .face { width: 72px; }
+
+    .hub { display: grid; justify-items: center; gap: 8px; }
+
+    .hub .orb[aria-pressed="true"] {
+      background: var(--run);
+      border-color: var(--run);
+      color: #fff;
+    }
+
+    .tile-face { height: 54px; border-radius: 14px; }
+
+    .tiles button[aria-pressed="true"] .tile-face {
+      background: color-mix(in srgb, var(--run) 12%, white);
+      border-color: var(--run);
+      color: var(--run);
+    }
+
+    .meter {
+      gap: 0;
+      padding: 4px;
+      border-radius: 14px;
+      background: #f7f8fb;
+    }
+
+    .meter button {
+      display: grid;
+      justify-items: center;
+      gap: 2px;
+      padding: 8px 2px;
+      border: 0;
+      border-radius: 11px;
+      background: transparent;
+      font-size: 11px;
+    }
+
+    .meter button[aria-pressed="true"] {
+      background: #fff;
+      color: var(--run);
+      box-shadow: 0 1px 4px rgba(22, 24, 40, 0.08);
+    }
+
+    .meter button[aria-pressed="true"] span { color: #1b1d22; font-weight: 700; }
+
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px 6px 8px;
+      border-radius: 999px;
+      font-size: 13px;
+    }
+
+    .chip svg { width: 15px; height: 15px; }
+
+    .chip[aria-pressed="true"] {
+      background: color-mix(in srgb, var(--run) 12%, white);
+      border-color: var(--run);
+      color: #1b1d22;
+    }
+
+    .stepper { display: inline-flex; align-items: center; gap: 8px; justify-self: center; }
+
+    .stepper button {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      padding: 0;
+      font-size: 18px;
+      line-height: 1;
+    }
+
+    .stepper strong {
+      min-width: 76px;
+      text-align: center;
+      font-size: 16px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .sentence {
+      margin: 0;
+      min-height: 2.5em;
+      color: #5c6370;
+      font-size: 13px;
+    }
+
+    .actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .actions button {
+      border: 0;
+      border-radius: 999px;
+      padding: 8px 14px;
+      background: #f3f4f7;
+    }
+
+    .actions .save { background: #2f5bff; color: #fff; }
+
+    svg { display: block; }
+
+    .glyphs svg, .orbs svg, .tiles svg, .meter svg, .end svg, .when-stamps svg { width: 22px; height: 22px; }
+
+    .dialog.band, .dialog.mix { padding: 0 0 14px; overflow: hidden; }
+
+    .band-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 16px 16px 18px;
+      background: var(--run);
+      color: #fff;
+    }
+
+    .band-copy { flex: 1; min-width: 0; display: grid; gap: 6px; }
+
+    .band-head .power {
+      background: transparent;
+      border-color: rgba(255, 255, 255, 0.75);
+      color: #fff;
+    }
+
+    .band-head .power[aria-pressed="true"] {
+      background: #fff;
+      border-color: #fff;
+      color: var(--run);
+    }
+
+    .band-head .off { color: rgba(255, 255, 255, 0.85); }
+
+    .eyebrow {
+      margin: 0;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.86);
+    }
+
+    .band-name {
+      border: 0;
+      padding: 0;
+      background: transparent;
+      color: #fff;
+      font-size: 22px;
+      font-weight: 650;
+      letter-spacing: -0.03em;
+    }
+
+    .band-dots { justify-content: flex-start; }
+
+    .band-dots .swatch { width: 16px; height: 16px; }
+
+    .band-dots .swatch[aria-pressed="true"] {
+      outline-color: #fff;
+    }
+
+    .band .body, .mix .body {
+      display: grid;
+      gap: 12px;
+      padding: 16px 16px 0;
+    }
+
+    .dialog.prose { gap: 10px; }
+
+    .board article:first-child {
+      grid-column: 1 / -1;
+      justify-self: center;
+      width: min(440px, 100%);
+    }
+
+    .rule {
+      height: 10px;
+      margin: -16px -16px 0;
+      border-radius: 18px 18px 0 0;
+      background: var(--run);
+    }
+
+    .ghost-name {
+      border: 0;
+      padding: 0;
+      background: transparent;
+      font-size: 22px;
+      font-weight: 650;
+      letter-spacing: -0.03em;
+    }
+
+    .line {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+    }
+
+    .cluster {
+      display: inline-grid;
+      grid-auto-flow: column;
+      align-items: center;
+      justify-content: start;
+      gap: 8px;
+    }
+
+    .word {
+      width: 52px;
+      color: #8b909a;
+      font-size: 13px;
+    }
+
+    .letters { display: flex; gap: 0; }
+
+    .letters button, .mini {
+      border: 0;
+      background: transparent;
+      padding: 6px 5px 8px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .letters button[aria-pressed="true"] { border-bottom: 2px solid var(--run); }
+
+    .mini {
+      width: 36px;
+      height: 36px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+    }
+
+    .mini[aria-pressed="true"] {
+      background: var(--run);
+      color: #fff;
+    }
+
+    .mini svg { width: 18px; height: 18px; }
+
+    button:focus-visible, input:focus-visible {
+      outline: 2px solid #2f5bff;
+      outline-offset: 2px;
+    }
+  </style>
+</head>
+<body>
+  <header class="picker">
+    <p>Schedule card drafts. <span>Unwired. Click the symbols.</span></p>
+    <a href="index.html">Style samples</a>
+    <a href="scheduler.html">Scheduler</a>
+    <nav aria-label="Sample run">
+      <button type="button" data-scene="sunrise" aria-pressed="true">Sunrise</button>
+      <button type="button" data-scene="clock" aria-pressed="false">Clock</button>
+    </nav>
+  </header>
+  <div class="intro">
+    <p>The first card is the mix: B’s colour header, and C’s week, start, and rain strip. The other four stay up for comparison. Add uses the same card, without Delete, and starts empty. The rain line uses the site minimum, 0.5 mm here. The power mark is the enabled switch.</p>
+  </div>
+  <div class="key" id="key"></div>
+  <main class="board" id="board"></main>
+  <script>
+    const COLOURS = [
+      { id: "royal", hex: "#2f5bff" },
+      { id: "green", hex: "#178a4c" },
+      { id: "amber", hex: "#c47a24" },
+      { id: "violet", hex: "#7c6cf0" },
+      { id: "teal", hex: "#0e7490" },
+    ];
+    const DAYS = [
+      ["Mo", "Monday"],
+      ["Tu", "Tuesday"],
+      ["We", "Wednesday"],
+      ["Th", "Thursday"],
+      ["Fr", "Friday"],
+      ["Sa", "Saturday"],
+      ["Su", "Sunday"],
+    ];
+    const ZONES = ["Front lawn", "Veggie beds", "Side path"];
+    const PUMPS = ["House pump", "Tank pump"];
+    const RAIN = [
+      ["off", "clear", "Anyway", "Water anyway"],
+      ["day", "drop", "That day", "That day"],
+      ["three_days", "window", "3 days", "Three days"],
+      ["week", "week", "Week", "Week ahead"],
+    ];
+    const ICONS = {
+      clock: '<circle cx="12" cy="12" r="7.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 8.1V12l2.7 1.7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+      sunrise: '<path d="M4 17h16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M7.2 17a4.8 4.8 0 0 1 9.6 0" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 5.4v2.4M6.7 9.2l1.6 1.5M17.3 9.2l-1.6 1.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+      sunset: '<path d="M4 11h16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M7.2 11a4.8 4.8 0 0 1 9.6 0" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 16.2v2.4M6.7 15.4l1.6 1.5M17.3 15.4l-1.6 1.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+      before: '<path d="M15 6.5 8.2 12 15 17.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.2 12H19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+      after: '<path d="M9 6.5 15.8 12 9 17.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 12h10.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+      at: '<circle cx="12" cy="12" r="2.3" fill="currentColor"/><path d="M12 4.6v3M12 16.4v3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+      clear: '<circle cx="12" cy="12" r="3.1" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 4.4v2M12 17.6v2M4.4 12h2M17.6 12h2M6.5 6.5l1.4 1.4M16.1 16.1l1.4 1.4M17.5 6.5l-1.4 1.4M7.9 16.1 6.5 17.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+      drop: '<path d="M12 4.2c2.1 3.1 4.5 5.5 4.5 8.5a4.5 4.5 0 0 1-9 0c0-3 2.4-5.4 4.5-8.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>',
+      window: '<path d="M12 3.5c1.6 2.3 3.2 4 3.2 6.2a3.2 3.2 0 0 1-6.4 0c0-2.2 1.6-3.9 3.2-6.2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M5.6 19.2h2.6M10.7 19.2h2.6M15.8 19.2h2.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+      week: '<path d="M7.4 14.4h8.6a2.9 2.9 0 0 0 .2-5.8 3.9 3.9 0 0 0-7.4-.7 2.7 2.7 0 0 0-1.4 6.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><g fill="currentColor"><circle cx="4.3" cy="19.2" r="0.85"/><circle cx="7.2" cy="19.2" r="0.85"/><circle cx="10.1" cy="19.2" r="0.85"/><circle cx="13" cy="19.2" r="0.85"/><circle cx="15.9" cy="19.2" r="0.85"/><circle cx="18.8" cy="19.2" r="0.85"/><circle cx="21.5" cy="19.2" r="0.85"/></g>',
+      power: '<path d="M12 4.4v6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M8.2 6.8a6 6 0 1 0 7.6 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+      zone: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+      pump: '<circle cx="12" cy="12" r="3.3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 4.3v2.5M12 17.2v2.5M4.3 12h2.5M17.2 12h2.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+    };
+
+    /**
+     * Draw one line icon.
+     *
+     * @param {string} name - Key in `ICONS`.
+     * @returns {string} An SVG element.
+     */
+    function icon(name) {
+      return '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[name] + "</svg>";
+    }
+
+    /**
+     * Escape text going into HTML.
+     *
+     * @param {string} value - Raw text.
+     * @returns {string} Text safe for an attribute or a text node.
+     */
+    function esc(value) {
+      return String(value).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+    }
+
+    /**
+     * A fresh Side garden edit, on a sun start or a clock start.
+     *
+     * @param {string} mode - `sunrise` or `clock`.
+     * @returns {object} One card's fields.
+     */
+    function fresh(mode) {
+      return {
+        colour: "amber",
+        name: "Side garden",
+        enabled: true,
+        days: [0, 2, 4, 5],
+        anchor: mode === "clock" ? "clock" : "sunrise",
+        minutes: mode === "clock" ? 0 : 20,
+        side: "before",
+        start: 7 * 60,
+        duration: 25,
+        zones: ["Front lawn", "Side path"],
+        pump: "House pump",
+        rain: "day",
+      };
+    }
+
+    /**
+     * Format a minute of the day as HH:MM.
+     *
+     * @param {number} minute - Minutes from local midnight.
+     * @returns {string} A 24-hour clock.
+     */
+    function clock(minute) {
+      const hours = Math.floor(minute / 60);
+      const rest = minute % 60;
+      return String(hours).padStart(2, "0") + ":" + String(rest).padStart(2, "0");
+    }
+
+    /**
+     * Say when the run starts.
+     *
+     * @param {object} model - One card.
+     * @returns {string} The line under the start controls.
+     */
+    function startLine(model) {
+      if (model.anchor === "clock") return "Starts at " + clock(model.start) + ".";
+      if (model.minutes === 0) return "Starts at " + model.anchor + ".";
+      const unit = model.minutes === 1 ? "minute" : "minutes";
+      return "Starts " + model.minutes + " " + unit + " " + model.side + " " + model.anchor + ".";
+    }
+
+    /**
+     * Say what the rain symbols mean for this site.
+     *
+     * @param {string} rain - `off`, `day`, `three_days`, or `week`.
+     * @returns {string} The line under the rain symbols.
+     */
+    function rainLine(rain) {
+      const amount = "0.5 mm";
+      if (rain === "day") return "Skips when that day has " + amount + " or more.";
+      if (rain === "three_days") return "Skips when the day before, that day, or the day after has " + amount + " or more.";
+      if (rain === "week") return "Skips when any of the next 7 days has " + amount + " or more.";
+      return "Waters even when rain is forecast.";
+    }
+
+    /**
+     * Colour token to a CSS colour.
+     *
+     * @param {string} id - Palette token.
+     * @returns {string} A `#rrggbb` colour.
+     */
+    function hexOf(id) {
+      const found = COLOURS.find((item) => item.id === id);
+      return found ? found.hex : COLOURS[0].hex;
+    }
+
+    /**
+     * The five schedule colours.
+     *
+     * @param {object} model - One card.
+     * @returns {string} Buttons.
+     */
+    function swatches(model) {
+      return COLOURS.map((colour) => {
+        const on = model.colour === colour.id;
+        return '<button type="button" class="swatch" style="--swatch:' + colour.hex + '" data-act="colour" data-value="' + colour.id + '" aria-pressed="' + on + '" aria-label="' + colour.id + '"></button>';
+      }).join("");
+    }
+
+    /**
+     * Enabled mark and the Off caption.
+     *
+     * @param {object} model - One card.
+     * @returns {string} The power button.
+     */
+    function power(model) {
+      const off = model.enabled ? "" : '<span class="off">Off</span>';
+      return off + '<button type="button" class="power" data-act="enabled" aria-pressed="' + model.enabled + '" aria-label="Enabled">' + icon("power") + "</button>";
+    }
+
+    /**
+     * Weekday buttons.
+     *
+     * @param {object} model - One card.
+     * @param {string} className - Layout class.
+     * @returns {string} Seven buttons.
+     */
+    function days(model, className) {
+      const buttons = DAYS.map((day, index) => {
+        const on = model.days.includes(index);
+        return '<button type="button" data-act="day" data-value="' + index + '" aria-pressed="' + on + '" aria-label="' + day[1] + '">' + day[0] + "</button>";
+      }).join("");
+      return '<div class="' + className + '">' + buttons + "</div>";
+    }
+
+    /**
+     * Clock, sunrise, and sunset.
+     *
+     * @param {object} model - One card.
+     * @param {string} kind - `glyphs`, `orbs`, or `stamps`.
+     * @returns {string} Three buttons.
+     */
+    function anchors(model, kind) {
+      const items = [["clock", "clock", "Clock"], ["sunrise", "sunrise", "Sunrise"], ["sunset", "sunset", "Sunset"]];
+      if (kind === "orbs") {
+        return '<div class="orbs">' + items.map((item) => {
+          const on = model.anchor === item[0];
+          return '<button type="button" data-act="anchor" data-value="' + item[0] + '" aria-pressed="' + on + '" aria-label="' + item[2] + '"><span class="orb">' + icon(item[1]) + "</span><span>" + item[2] + "</span></button>";
+        }).join("") + "</div>";
+      }
+      if (kind === "stamps") {
+        return '<div class="when-stamps">' + items.map((item) => {
+          const on = model.anchor === item[0];
+          return '<button type="button" data-act="anchor" data-value="' + item[0] + '" aria-pressed="' + on + '" aria-label="' + item[2] + '">' + icon(item[1]) + "<span>" + item[2] + "</span></button>";
+        }).join("") + "</div>";
+      }
+      return '<div class="glyphs">' + items.map((item) => faceButton("anchor", item[0], model.anchor === item[0], item[1], item[2], item[2])).join("") + "</div>";
+    }
+
+    /**
+     * An icon button with a caption under the face.
+     *
+     * @param {string} act - Click action.
+     * @param {string} value - Action value.
+     * @param {boolean} on - Whether it is the current choice.
+     * @param {string} picture - Icon name.
+     * @param {string} caption - Word under the icon.
+     * @param {string} label - Accessible name.
+     * @returns {string} A button.
+     */
+    function faceButton(act, value, on, picture, caption, label) {
+      return '<button type="button" data-act="' + act + '" data-value="' + value + '" aria-pressed="' + on + '" aria-label="' + label + '"><span class="face">' + icon(picture) + "</span><span>" + caption + "</span></button>";
+    }
+
+    /**
+     * Minus, a value, and plus.
+     *
+     * @param {string} act - `minutes` or `time` or `duration`.
+     * @param {string} text - The value to show.
+     * @param {number} down - Step for the minus button.
+     * @param {number} up - Step for the plus button.
+     * @param {string} downLabel - Name of the minus button.
+     * @param {string} upLabel - Name of the plus button.
+     * @returns {string} The stepper.
+     */
+    function stepper(act, text, down, up, downLabel, upLabel) {
+      return '<span class="stepper"><button type="button" data-act="' + act + '" data-value="' + down + '" aria-label="' + downLabel + '">−</button><strong>' + esc(text) + '</strong><button type="button" data-act="' + act + '" data-value="' + up + '" aria-label="' + upLabel + '">+</button></span>';
+    }
+
+    /**
+     * Before, at, and after, then the minute stepper.
+     *
+     * @param {object} model - One card.
+     * @returns {string} The sun offset, or the clock stepper.
+     */
+    function timing(model) {
+      if (model.anchor === "clock") {
+        return stepper("time", clock(model.start), -15, 15, "15 minutes earlier", "15 minutes later");
+      }
+      const at = model.minutes === 0;
+      const buttons = [
+        faceButton("side", "before", !at && model.side === "before", "before", "Before", "Before"),
+        faceButton("side", "at", at, "at", "At", "At the event"),
+        faceButton("side", "after", !at && model.side === "after", "after", "After", "After"),
+      ].join("");
+      const count = at ? "At" : model.minutes + " min";
+      return '<div class="glyphs">' + buttons + "</div>" + stepper("minutes", count, -5, 5, "Fewer minutes", "More minutes");
+    }
+
+    /**
+     * Before and after on either side of the sun.
+     *
+     * @param {object} model - One card.
+     * @returns {string} The track, or a clock stepper.
+     */
+    function track(model) {
+      if (model.anchor === "clock") return stepper("time", clock(model.start), -15, 15, "15 minutes earlier", "15 minutes later");
+      const at = model.minutes === 0;
+      const count = at ? "At" : model.minutes + " min";
+      return '<div class="track"><button type="button" class="end" data-act="side" data-value="before" aria-pressed="' + (!at && model.side === "before") + '" aria-label="Before"><span class="face">' + icon("before") + '</span><span>Before</span></button><div class="hub"><button type="button" class="orb" data-act="side" data-value="at" aria-pressed="' + at + '" aria-label="At the event">' + icon(model.anchor) + "</button>" + stepper("minutes", count, -5, 5, "Fewer minutes", "More minutes") + '</div><button type="button" class="end" data-act="side" data-value="after" aria-pressed="' + (!at && model.side === "after") + '" aria-label="After"><span class="face">' + icon("after") + "</span><span>After</span></button></div>";
+    }
+
+    /**
+     * Zone or pump chips.
+     *
+     * @param {object} model - One card.
+     * @param {string} kind - `zone` or `pump`.
+     * @returns {string} The chips.
+     */
+    function choices(model, kind) {
+      const items = kind === "zone" ? ZONES : PUMPS;
+      const picture = kind === "zone" ? "zone" : "pump";
+      return '<span class="chips">' + items.map((item) => {
+        const on = kind === "zone" ? model.zones.includes(item) : model.pump === item;
+        return '<button type="button" class="chip" data-act="' + kind + '" data-value="' + esc(item) + '" aria-pressed="' + on + '">' + icon(picture) + "<span>" + esc(item) + "</span></button>";
+      }).join("") + "</span>";
+    }
+
+    /**
+     * The four rain windows.
+     *
+     * @param {object} model - One card.
+     * @param {string} kind - `glyphs`, `tiles`, or `meter`.
+     * @returns {string} Rain buttons.
+     */
+    function rain(model, kind) {
+      const buttons = RAIN.map((item) => {
+        const on = model.rain === item[0];
+        if (kind === "tiles") {
+          return '<button type="button" data-act="rain" data-value="' + item[0] + '" aria-pressed="' + on + '" aria-label="' + item[3] + '"><span class="tile-face">' + icon(item[1]) + "</span><span>" + item[2] + "</span></button>";
+        }
+        if (kind === "meter") {
+          return '<button type="button" data-act="rain" data-value="' + item[0] + '" aria-pressed="' + on + '" aria-label="' + item[3] + '">' + icon(item[1]) + "<span>" + item[2] + "</span></button>";
+        }
+        return faceButton("rain", item[0], on, item[1], item[2], item[3]);
+      }).join("");
+      const className = kind === "glyphs" ? "glyphs four" : kind;
+      return '<div class="' + className + '">' + buttons + "</div>";
+    }
+
+    /**
+     * Length stepper, shared by every draft.
+     *
+     * @param {object} model - One card.
+     * @returns {string} The duration control.
+     */
+    function length(model) {
+      return stepper("duration", model.duration + " min", -5, 5, "Shorter", "Longer");
+    }
+
+    /**
+     * Cancel, Delete, and Save. They are drawn only.
+     *
+     * @returns {string} The button row.
+     */
+    function actions() {
+      return '<div class="actions"><button type="button">Cancel</button><button type="button">Delete</button><button type="button" class="save">Save</button></div>';
+    }
+
+    /**
+     * Name field.
+     *
+     * @param {object} model - One card.
+     * @returns {string} The labelled input.
+     */
+    function nameField(model) {
+      return '<label class="field">Name<input data-name value="' + esc(model.name) + '" autocomplete="off" aria-label="Schedule name"></label>';
+    }
+
+    /**
+     * The mix. B's colour header, with C's week, start, and rain strip.
+     *
+     * @param {object} model - One card.
+     * @returns {string} The card body.
+     */
+    function mix(model) {
+      const head = '<header class="band-head"><button type="button" class="power" data-act="enabled" aria-pressed="' + model.enabled + '" aria-label="Enabled">' + icon("power") + '</button><div class="band-copy"><p class="eyebrow">Edit schedule' + (model.enabled ? "" : " · Off") + '</p><input class="band-name" data-name value="' + esc(model.name) + '" autocomplete="off" aria-label="Schedule name"><div class="dots band-dots">' + swatches(model) + "</div></div></header>";
+      const body = '<div class="body"><p class="k">Days</p>' + days(model, "day-stamps") + '<p class="k">When</p>' + anchors(model, "stamps") + timing(model) + '<p class="sentence">' + esc(startLine(model)) + '</p><p class="k">Length</p>' + length(model) + '<p class="k">Zones</p>' + choices(model, "zone") + '<p class="k">Pump</p>' + choices(model, "pump") + '<p class="k">Rain</p>' + rain(model, "meter") + '<p class="sentence">' + esc(rainLine(model.rain)) + "</p>" + actions() + "</div>";
+      return head + body;
+    }
+
+    /**
+     * Draft A. Symbol rows in the current white card.
+     *
+     * @param {object} model - One card.
+     * @returns {string} The card body.
+     */
+    function marks(model) {
+      return '<div class="dots">' + swatches(model) + '</div><div class="title-row"><h3>Edit schedule</h3><div class="title-side">' + power(model) + '</div></div>' + nameField(model) + '<p class="k">Days</p>' + days(model, "coins") + '<p class="k">When</p>' + anchors(model, "glyphs") + timing(model) + '<p class="sentence">' + esc(startLine(model)) + '</p><p class="k">Length</p>' + length(model) + '<p class="k">Zones</p>' + choices(model, "zone") + '<p class="k">Pump</p>' + choices(model, "pump") + '<p class="k">Rain</p>' + rain(model, "glyphs") + '<p class="sentence">' + esc(rainLine(model.rain)) + "</p>" + actions();
+    }
+
+    /**
+     * Draft B. The chosen colour is the header.
+     *
+     * @param {object} model - One card.
+     * @returns {string} The card body.
+     */
+    function band(model) {
+      return '<header class="band-head"><button type="button" class="power" data-act="enabled" aria-pressed="' + model.enabled + '" aria-label="Enabled">' + icon("power") + '</button><div class="band-copy"><p class="eyebrow">Edit schedule' + (model.enabled ? "" : " · Off") + '</p><input class="band-name" data-name value="' + esc(model.name) + '" autocomplete="off" aria-label="Schedule name"><div class="dots band-dots">' + swatches(model) + "</div></div></header><div class=\"body\"><p class=\"k\">Days</p>" + days(model, "joined") + '<p class="k">When</p>' + anchors(model, "orbs") + track(model) + '<p class="sentence">' + esc(startLine(model)) + '</p><p class="k">Length</p>' + length(model) + '<p class="k">Zones</p>' + choices(model, "zone") + '<p class="k">Pump</p>' + choices(model, "pump") + '<p class="k">Rain</p>' + rain(model, "tiles") + '<p class="sentence">' + esc(rainLine(model.rain)) + "</p>" + actions() + "</div>";
+    }
+
+    /**
+     * Draft C. Paint chips, then the week as stamps.
+     *
+     * @param {object} model - One card.
+     * @returns {string} The card body.
+     */
+    function stamps(model) {
+      return '<div class="paint">' + swatches(model) + '</div><div class="title-row"><h3>Edit schedule</h3><div class="title-side">' + power(model) + "</div></div>" + nameField(model) + '<p class="k">Days</p>' + days(model, "day-stamps") + '<p class="k">When</p>' + anchors(model, "stamps") + timing(model) + '<p class="sentence">' + esc(startLine(model)) + '</p><p class="k">Length</p>' + length(model) + '<p class="k">Zones</p>' + choices(model, "zone") + '<p class="k">Pump</p>' + choices(model, "pump") + '<p class="k">Rain</p>' + rain(model, "meter") + '<p class="sentence">' + esc(rainLine(model.rain)) + "</p>" + actions();
+    }
+
+    /**
+     * A small round symbol for the written card.
+     *
+     * @param {string} act - Click action.
+     * @param {string} value - Action value.
+     * @param {boolean} on - Whether it is the current choice.
+     * @param {string} picture - Icon name.
+     * @param {string} label - Accessible name.
+     * @returns {string} A button.
+     */
+    function mini(act, value, on, picture, label) {
+      return '<button type="button" class="mini" data-act="' + act + '" data-value="' + value + '" aria-pressed="' + on + '" aria-label="' + label + '">' + icon(picture) + "</button>";
+    }
+
+    /**
+     * Draft D. Short lines, with the symbols in the line.
+     *
+     * @param {object} model - One card.
+     * @returns {string} The card body.
+     */
+    function prose(model) {
+      const at = model.minutes === 0;
+      const when = [
+        mini("anchor", "clock", model.anchor === "clock", "clock", "Clock"),
+        mini("anchor", "sunrise", model.anchor === "sunrise", "sunrise", "Sunrise"),
+        mini("anchor", "sunset", model.anchor === "sunset", "sunset", "Sunset"),
+      ].join("");
+      let offset = "";
+      if (model.anchor === "clock") {
+        offset = stepper("time", clock(model.start), -15, 15, "15 minutes earlier", "15 minutes later");
+      } else {
+        offset = '<span class="cluster">' + mini("side", "before", !at && model.side === "before", "before", "Before") + stepper("minutes", at ? "At" : model.minutes + " min", -5, 5, "Fewer minutes", "More minutes") + mini("side", "after", !at && model.side === "after", "after", "After") + "</span>";
+      }
+      const weather = RAIN.map((item) => mini("rain", item[0], model.rain === item[0], item[1], item[3])).join("");
+      const letters = '<span class="letters">' + DAYS.map((day, index) => {
+        const on = model.days.includes(index);
+        return '<button type="button" data-act="day" data-value="' + index + '" aria-pressed="' + on + '" aria-label="' + day[1] + '">' + day[0] + "</button>";
+      }).join("") + "</span>";
+      return '<div class="rule"></div><div class="dots">' + swatches(model) + '</div><div class="prose-head"><p class="k">Edit schedule</p><div class="title-side">' + power(model) + '</div></div><input class="ghost-name" data-name value="' + esc(model.name) + '" autocomplete="off" aria-label="Schedule name"><div class="line"><span class="word">Waters</span>' + choices(model, "zone") + '</div><div class="line"><span class="word">With</span>' + choices(model, "pump") + '</div><div class="line"><span class="word">On</span>' + letters + '</div><div class="line"><span class="word">Starts</span>' + when + '</div><div class="line"><span class="word"></span>' + offset + '</div><div class="line"><span class="word">For</span>' + length(model) + '</div><div class="line"><span class="word">Rain</span>' + weather + '</div><p class="sentence">' + esc(startLine(model)) + " " + esc(rainLine(model.rain)) + "</p>" + actions();
+    }
+
+    const SPECS = [
+      ["mix", "Mix", "B’s colour header. C’s week stamps, start, and rain strip.", mix],
+      ["marks", "A · Marks", "Symbol buttons in the white card. Colour dots sit above the name. Days are letter coins. Rain is four weather marks.", marks],
+      ["band", "B · Colour band", "The chosen colour fills the top, with the name in it. Days are one joined week. Before and after sit either side of the sun. Rain is four tiles.", band],
+      ["stamps", "C · Week stamps", "Colour is a row of paint chips. The week is seven day stamps. Clock, sunrise, and sunset use that same shape. Rain is a strip of marks.", stamps],
+      ["prose", "D · Written line", "The card reads as short lines. A colour bar, then the dots. Days are letters. The start and the rain sit in the line as symbols.", prose],
+    ];
+
+    let scene = "sunrise";
+    const cards = {};
+    SPECS.forEach((spec) => { cards[spec[0]] = fresh(scene); });
+
+    /**
+     * Apply one click to a card.
+     *
+     * @param {object} model - The card that was clicked.
+     * @param {string} act - Which control.
+     * @param {string} value - The control's value.
+     * @returns {void}
+     */
+    function apply(model, act, value) {
+      if (act === "colour") model.colour = value;
+      if (act === "enabled") model.enabled = !model.enabled;
+      if (act === "day") {
+        const index = Number(value);
+        model.days = model.days.includes(index) ? model.days.filter((day) => day !== index) : model.days.concat(index);
+      }
+      if (act === "anchor") model.anchor = value;
+      if (act === "side") {
+        if (value === "at") model.minutes = 0;
+        else {
+          model.side = value;
+          if (model.minutes === 0) model.minutes = 5;
+        }
+      }
+      if (act === "minutes") {
+        const next = model.minutes + Number(value);
+        model.minutes = Math.min(360, Math.max(0, next));
+      }
+      if (act === "time") model.start = (model.start + Number(value) + 1440) % 1440;
+      if (act === "duration") model.duration = Math.min(240, Math.max(1, model.duration + Number(value)));
+      if (act === "zone") {
+        model.zones = model.zones.includes(value) ? model.zones.filter((item) => item !== value) : model.zones.concat(value);
+      }
+      if (act === "pump") model.pump = value;
+      if (act === "rain") model.rain = value;
+    }
+
+    /**
+     * Draw the key and the four cards from the current fields.
+     *
+     * @returns {void}
+     */
+    function render() {
+      document.getElementById("key").innerHTML = [
+        ["clock", "Clock"],
+        ["sunrise", "Sunrise"],
+        ["sunset", "Sunset"],
+        ["before", "Before"],
+        ["at", "At"],
+        ["after", "After"],
+        ["clear", "Water anyway"],
+        ["drop", "That day"],
+        ["window", "Three days"],
+        ["week", "Week ahead"],
+        ["power", "Enabled"],
+      ].map((item) => "<span>" + icon(item[0]) + item[1] + "</span>").join("");
+
+      document.getElementById("board").innerHTML = SPECS.map((spec) => {
+        return '<article><header class="blurb"><h2>' + spec[1] + "</h2><p>" + spec[2] + '</p></header><form class="dialog ' + spec[0] + '" data-card="' + spec[0] + '" style="--run:' + hexOf(cards[spec[0]].colour) + '"></form></article>';
+      }).join("");
+
+      SPECS.forEach((spec) => {
+        const form = document.querySelector('[data-card="' + spec[0] + '"]');
+        form.innerHTML = spec[3](cards[spec[0]]);
+      });
+    }
+
+    document.getElementById("board").addEventListener("submit", (event) => event.preventDefault());
+    document.getElementById("board").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-act]");
+      if (button === null) return;
+      const form = button.closest("[data-card]");
+      apply(cards[form.dataset.card], button.dataset.act, button.dataset.value);
+      render();
+    });
+    document.getElementById("board").addEventListener("input", (event) => {
+      const input = event.target;
+      if (!input.hasAttribute("data-name")) return;
+      const form = input.closest("[data-card]");
+      cards[form.dataset.card].name = input.value;
+    });
+    document.querySelectorAll("[data-scene]").forEach((button) => {
+      button.addEventListener("click", () => {
+        scene = button.dataset.scene;
+        document.querySelectorAll("[data-scene]").forEach((item) => {
+          item.setAttribute("aria-pressed", String(item === button));
+        });
+        SPECS.forEach((spec) => { cards[spec[0]] = fresh(scene); });
+        render();
+      });
+    });
+
+    render();
+  </script>
+</body>
+</html>

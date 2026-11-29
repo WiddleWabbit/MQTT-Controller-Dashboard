@@ -87,6 +87,7 @@ describe("StatusPage", () => {
     expect(html.match(/class="stale"/g)).toHaveLength(1);
     expect(html).not.toContain(">On<");
     expect(html).not.toContain(">Off<");
+    expect(html).not.toContain('class="notice"');
   });
 
   it("does not put On, Off, Reset, or Return to schedule on the list", () => {
@@ -356,6 +357,7 @@ describe("AddControllerDialog", () => {
     expect(html).toContain("Add controller");
     expect(html).toContain("MQTT prefix");
     expect(html).toContain("Enter a name.");
+    expect(html).toContain('class="notice"');
     expect(html).toContain(">Cancel<");
     expect(html).toContain(">Add<");
   });

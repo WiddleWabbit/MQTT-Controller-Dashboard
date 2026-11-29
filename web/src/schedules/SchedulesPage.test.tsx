@@ -172,6 +172,7 @@ describe("AddScheduleDialog", () => {
     expect(html).toContain("Waters even when rain is forecast.");
     expect(html).toContain('aria-label="royal" aria-pressed="true"');
     expect(html).toContain('role="dialog"');
+    expect(html).not.toContain('class="notice"');
   });
 });
 
@@ -201,6 +202,7 @@ describe("EditScheduleDialog", () => {
     expect(html).toContain('aria-label="When"');
     expect(html).toContain("Clock");
     expect(html).toContain('role="dialog"');
+    expect(html).not.toContain('class="notice"');
   });
 
   it("edits a sunrise offset and warns when the site has no coordinates", () => {

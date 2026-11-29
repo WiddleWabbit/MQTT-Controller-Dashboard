@@ -29,6 +29,7 @@ describe("SettingsPage", () => {
     expect(html).toContain("Pumps repeat Every minute");
     expect(html).toContain("Clear after 2 hours");
     expect(html).toContain("Log in to change the site, the weather, and the command settings.");
+    expect(html).not.toContain('class="notice"');
     expect(html).toContain("On the yard Shown");
     expect(html).toContain("Rain from 0.5 mm");
     expect(html).toContain("Fetching On");

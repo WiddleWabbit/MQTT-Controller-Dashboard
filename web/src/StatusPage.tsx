@@ -44,7 +44,6 @@ const logClock = new Intl.DateTimeFormat("en-AU", {
  * @param props - Snapshot, the open slot log, and the signed-in callbacks.
  * @param props.snapshot - Live slots and channels.
  * @param props.authenticated - When true, linking, rename, add, and Delete are shown.
- * @param props.notice - Short result of the last add, rename, or delete.
  * @param props.onAddController - Registers a display name and a prefix. Returns an error sentence.
  * @param props.onRename - Stores a new display name. The prefix stays.
  * @param props.onDeletePrefix - Deletes a controller prefix. Absent when signed out.
@@ -62,7 +61,6 @@ const logClock = new Intl.DateTimeFormat("en-AU", {
 export function StatusPage(props: {
   snapshot: WatchSnapshot | null;
   authenticated?: boolean;
-  notice?: string;
   onAddController?: (name: string, prefix: string) => string | Promise<string>;
   onRename?: (prefix: string, name: string) => void;
   onDeletePrefix?: (prefix: string) => void;
@@ -79,7 +77,6 @@ export function StatusPage(props: {
   const {
     snapshot,
     authenticated = false,
-    notice,
     onAddController,
     onRename,
     onDeletePrefix,
@@ -137,7 +134,6 @@ export function StatusPage(props: {
           </button>
         ) : null}
       </header>
-      {notice ? <p className="notice">{notice}</p> : null}
       {snapshot.prefixes.length === 0 ? (
         <p className="empty">No controllers are listed in the config file.</p>
       ) : null}

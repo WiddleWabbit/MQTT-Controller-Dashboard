@@ -41,7 +41,6 @@ type SettingsTab = "site" | "weather" | "mqtt";
 export function SettingsPage(props: {
   site: SiteSettings;
   authenticated: boolean;
-  notice?: string;
   style: YardStyle;
   onStyle: (style: YardStyle) => void;
   onSave: (body: SiteRequest) => void;
@@ -65,7 +64,6 @@ export function SettingsPage(props: {
       {props.site.timezone === "UTC" ? (
         <p className="banner">Watering times are UTC until a time zone is set.</p>
       ) : null}
-      {props.notice ? <p className="notice">{props.notice}</p> : null}
       {props.authenticated ? null : (
         <p className="login-note">Log in to change the site, the weather, and the command settings. Style stays on this browser.</p>
       )}

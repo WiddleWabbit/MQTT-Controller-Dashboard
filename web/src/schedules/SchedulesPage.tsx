@@ -87,7 +87,6 @@ export function SchedulesPage(props: {
   site: SiteSettings;
   objects: SceneObject[];
   authenticated: boolean;
-  notice?: string;
   /** Fixed clock for tests. The page uses the browser clock when this is omitted. */
   now?: Date;
   /**
@@ -271,7 +270,6 @@ export function SchedulesPage(props: {
           </button>
         ) : null}
       </header>
-      {props.notice ? <p className="notice">{props.notice}</p> : null}
       {props.schedules.length === 0 ? <p className="empty">No schedules yet.</p> : null}
       <div className="schedule-split">
         {presentation === "day" ? (
@@ -346,7 +344,6 @@ export function SchedulesPage(props: {
           pumps={pumps}
           minimumMm={props.site.weather_rain_mm}
           coordinatesSet={props.site.latitude !== null && props.site.longitude !== null}
-          notice={props.notice}
           onCancel={() => {
             awaitingCreate.current = false;
             setAdding(false);
@@ -365,7 +362,6 @@ export function SchedulesPage(props: {
           pumps={pumps}
           minimumMm={props.site.weather_rain_mm}
           coordinatesSet={props.site.latitude !== null && props.site.longitude !== null}
-          notice={props.notice}
           onCancel={() => {
             awaitingEdit.current = false;
             setEditingId(null);
@@ -699,7 +695,6 @@ function ScheduleFields(props: {
  * @param props.zones - Zone objects the operator can water.
  * @param props.pumps - Pump objects the operator can run.
  * @param props.minimumMm - Millimetres a day must reach before a skip.
- * @param props.notice - Server refusal already shown by the page, or omitted.
  * @param props.onCancel - Closes the card and restores the bar.
  * @param props.onSave - Called with a valid schedule body.
  * @param props.onDelete - Removes the schedule.
@@ -713,7 +708,6 @@ export function EditScheduleDialog(props: {
   minimumMm: number;
   /** False when the site has no coordinates. Omitted treats them as set. */
   coordinatesSet?: boolean;
-  notice?: string;
   onCancel: () => void;
   onSave: (body: ScheduleRequest) => void;
   onDelete: () => void;
@@ -811,7 +805,6 @@ export function EditScheduleDialog(props: {
           onSunMinutes={setSunMinutes}
           onSunSide={setSunSide}
         />
-        {props.notice ? <p className="notice">{props.notice}</p> : null}
         <div className="actions">
           <button type="button" className="ghost" onClick={() => props.onCancel()}>
             Cancel
@@ -874,7 +867,6 @@ export function ReadScheduleDialog(props: {
  * @param props.zones - Zone objects the operator can water.
  * @param props.pumps - Pump objects the operator can run.
  * @param props.minimumMm - Millimetres a day must reach before a skip.
- * @param props.notice - Server refusal already shown by the page, or omitted.
  * @param props.onCancel - Closes the lightbox without adding.
  * @param props.onAdd - Called with a valid schedule body.
  * @returns The dialog.
@@ -885,7 +877,6 @@ export function AddScheduleDialog(props: {
   minimumMm: number;
   /** False when the site has no coordinates. Omitted treats them as set. */
   coordinatesSet?: boolean;
-  notice?: string;
   onCancel: () => void;
   onAdd: (body: ScheduleRequest) => void;
 }) {
@@ -977,7 +968,6 @@ export function AddScheduleDialog(props: {
           onSunMinutes={setSunMinutes}
           onSunSide={setSunSide}
         />
-        {props.notice ? <p className="notice">{props.notice}</p> : null}
         <div className="actions">
           <button type="button" className="ghost" onClick={() => props.onCancel()}>
             Cancel
