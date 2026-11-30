@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { minuteFromClock, rainWindowLabel, scheduleFormError, scheduleRequest, signedSunOffset, sunOffsetLabel } from "./form";
+import {
+  applySunPlace,
+  dayLine,
+  lengthLine,
+  minuteFromClock,
+  pumpLine,
+  rainWindowLabel,
+  scheduleFormError,
+  scheduleRequest,
+  signedSunOffset,
+  startLine,
+  stepClock,
+  stepWhole,
+  sunOffsetLabel,
+  zoneLine,
+} from "./form";
 
 const sources = import.meta.glob("./form.ts", {
   query: "?raw",
@@ -153,6 +168,50 @@ describe("scheduleRequest", () => {
     const source = Object.values(sources).join("");
     expect(source.length).toBeGreaterThan(0);
     expect(source.includes("getDay")).toBe(false);
+  });
+
+  it("writes a line under each schedule field", () => {
+    expect(dayLine([false, false, false, false, false, false, false])).toBe(
+      "Choose at least one day. Each day uses this start and length.",
+    );
+    expect(dayLine([true, false, false, false, false, false, false])).toBe(
+      "Monday. Each uses this start and length.",
+    );
+    expect(dayLine(mondayAndWednesday)).toBe("Monday and Wednesday. Each uses this start and length.");
+    expect(dayLine([false, false, false, true, true, true, false])).toBe(
+      "Thursday, Friday, and Saturday. Each uses this start and length.",
+    );
+    expect(startLine("clock", "07:00", "30", "before")).toBe("Starts at 07:00.");
+    expect(startLine("clock", "25:00", "30", "before")).toBe("Choose a start time.");
+    expect(startLine("sunrise", "06:00", "20", "before")).toBe("Starts 20 minutes before sunrise.");
+    expect(startLine("sunrise", "06:00", "0", "before")).toBe("Starts at sunrise.");
+    expect(startLine("sunset", "06:00", "1", "after")).toBe("Starts 1 minute after sunset.");
+    expect(lengthLine("25")).toBe("Runs for 25 minutes.");
+    expect(lengthLine("1")).toBe("Runs for 1 minute.");
+    expect(lengthLine("")).toBe("Choose a length.");
+    expect(zoneLine([])).toBe("Choose at least one zone.");
+    expect(zoneLine(["Front lawn", "Side path"])).toBe("Waters Front lawn and Side path.");
+    expect(zoneLine(["Front lawn", "Veggie beds", "Side path"])).toBe(
+      "Waters Front lawn, Veggie beds, and Side path.",
+    );
+    expect(pumpLine("")).toBe("Choose a pump.");
+    expect(pumpLine("House pump")).toBe("Uses House pump.");
+  });
+
+  it("steps the clock, the length, and the sun offset inside their ranges", () => {
+    expect(stepClock("07:30", -15)).toBe("07:15");
+    expect(stepClock("00:10", -15)).toBe("23:55");
+    expect(stepClock("23:50", 15)).toBe("00:05");
+    expect(stepClock("nope", 15)).toBe("nope");
+    expect(stepWhole("20", 5, 1, 240)).toBe("25");
+    expect(stepWhole("1", -5, 1, 240)).toBe("1");
+    expect(stepWhole("358", 5, 0, 360)).toBe("360");
+    expect(stepWhole("", 5, 1, 240)).toBe("6");
+    expect(applySunPlace("0", "before", "before")).toEqual({ minutes: "5", side: "before" });
+    expect(applySunPlace("0", "after", "after")).toEqual({ minutes: "5", side: "after" });
+    expect(applySunPlace("30", "before", "after")).toEqual({ minutes: "30", side: "after" });
+    expect(applySunPlace("30", "after", "at")).toEqual({ minutes: "0", side: "after" });
+    expect(applySunPlace("4", "before", "before")).toEqual({ minutes: "4", side: "before" });
   });
 
   it("reads a clock as minutes after midnight", () => {

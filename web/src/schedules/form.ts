@@ -11,6 +11,9 @@ export const WEEKDAY_LABELS = [
   "Sunday",
 ] as const;
 
+/** Two-letter stamps for the week, in the same order as `WEEKDAY_LABELS`. */
+export const WEEKDAY_STAMPS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] as const;
+
 /** How far a schedule looks at stored daily rain. `off` waters anyway. */
 export const RAIN_WINDOWS = ["off", "day", "three_days", "week"] as const;
 
@@ -362,4 +365,161 @@ export function minuteFromClock(value: string): number | null {
     return null;
   }
   return hours * 60 + minutes;
+}
+
+/** Which sun mark is pressed. `at` means zero minutes from the event. */
+export type SunPlace = "before" | "at" | "after";
+
+/**
+ * Join names into one phrase.
+ *
+ * Two names use "and". Three or more use a comma, then ", and" before the last.
+ *
+ * @param names - Labels in display order.
+ * @returns The phrase. Empty when there are no names.
+ */
+function phrase(names: readonly string[]): string {
+  if (names.length === 0) {
+    return "";
+  }
+  if (names.length === 1) {
+    return names[0] ?? "";
+  }
+  if (names.length === 2) {
+    return `${names[0]} and ${names[1]}`;
+  }
+  return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
+}
+
+/**
+ * Say which days this start and length apply to.
+ *
+ * @param days - Seven booleans, Monday at index 0. A short list leaves the rest off.
+ * @returns The line under Days.
+ */
+export function dayLine(days: readonly boolean[]): string {
+  const names = WEEKDAY_LABELS.filter((_, index) => days[index] === true);
+  if (names.length === 0) {
+    return "Choose at least one day. Each day uses this start and length.";
+  }
+  return `${phrase(names)}. Each uses this start and length.`;
+}
+
+/**
+ * Say when the run starts.
+ *
+ * @param anchor - Clock, sunrise, or sunset.
+ * @param start - Clock text. Used when `anchor` is `clock`.
+ * @param sunMinutes - Minute count for a sun anchor.
+ * @param sunSide - Before or after the event. Zero minutes ignores this.
+ * @returns The line under When.
+ */
+export function startLine(anchor: SunAnchor, start: string, sunMinutes: string, sunSide: SunSide): string {
+  if (anchor === "clock") {
+    if (minuteFromClock(start) === null) {
+      return "Choose a start time.";
+    }
+    return `Starts at ${start}.`;
+  }
+  const offset = Number(sunMinutes);
+  if (!Number.isInteger(offset)) {
+    return "Offset is 0 to 360 minutes.";
+  }
+  return `Starts ${sunOffsetLabel(anchor, signedSunOffset(offset, sunSide))}.`;
+}
+
+/**
+ * Say how long the run lasts.
+ *
+ * @param duration - Duration text, in minutes.
+ * @returns The line under Length. Asks for a length when the text is not a positive whole number.
+ */
+export function lengthLine(duration: string): string {
+  const minutes = Number(duration);
+  if (!Number.isInteger(minutes) || minutes < 1) {
+    return "Choose a length.";
+  }
+  const unit = minutes === 1 ? "minute" : "minutes";
+  return `Runs for ${minutes} ${unit}.`;
+}
+
+/**
+ * Say which zones the run waters.
+ *
+ * @param names - Chosen zone names, in yard order.
+ * @returns The line under Zones.
+ */
+export function zoneLine(names: readonly string[]): string {
+  if (names.length === 0) {
+    return "Choose at least one zone.";
+  }
+  return `Waters ${phrase(names)}.`;
+}
+
+/**
+ * Say which pump the run uses.
+ *
+ * @param name - Chosen pump name. Empty when none is chosen.
+ * @returns The line under Pump.
+ */
+export function pumpLine(name: string): string {
+  if (name === "") {
+    return "Choose a pump.";
+  }
+  return `Uses ${name}.`;
+}
+
+/**
+ * Move a whole-number field by a step and keep it inside a range.
+ *
+ * A blank or broken value starts from `min`.
+ *
+ * @param value - The current text.
+ * @param delta - Amount to add. Negative steps down.
+ * @param min - Lowest allowed value.
+ * @param max - Highest allowed value.
+ * @returns The next value as text.
+ */
+export function stepWhole(value: string, delta: number, min: number, max: number): string {
+  const current = /^-?\d+$/.test(value) ? Number(value) : min;
+  return String(Math.min(max, Math.max(min, current + delta)));
+}
+
+/**
+ * Move a clock by a number of minutes, wrapping through midnight.
+ *
+ * @param value - `HH:MM` text.
+ * @param deltaMinutes - Minutes to add. Negative steps earlier.
+ * @returns The next clock, or `value` when it is not a clock.
+ */
+export function stepClock(value: string, deltaMinutes: number): string {
+  const minute = minuteFromClock(value);
+  if (minute === null) {
+    return value;
+  }
+  return clockFromMinute((minute + deltaMinutes + 1440) % 1440);
+}
+
+/**
+ * Apply a Before, At, or After press.
+ *
+ * At stores zero minutes. Before or After from zero jumps to five so the side is visible.
+ * A count that is already above zero stays.
+ *
+ * @param minutes - Current minute text.
+ * @param side - Current side. Kept when the press is At.
+ * @param place - The mark that was pressed.
+ * @returns The next minute text and side.
+ */
+export function applySunPlace(
+  minutes: string,
+  side: SunSide,
+  place: SunPlace,
+): { minutes: string; side: SunSide } {
+  if (place === "at") {
+    return { minutes: "0", side };
+  }
+  const current = Number(minutes);
+  const next = Number.isInteger(current) && current > 0 ? current : 5;
+  return { minutes: String(next), side: place };
 }

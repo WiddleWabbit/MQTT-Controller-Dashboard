@@ -1,14 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { SceneObject } from "../yard/types";
 import { dayAgenda, weekdayForRun } from "./agenda";
 import { sunDragPreview, weekdayInTimeZone } from "./board";
+import { ScheduleCard } from "./card";
 import { WeekBoard, type WeekRun } from "./WeekBoard";
-import { SCHEDULE_COLOUR_TOKENS, SCHEDULE_COLOURS, scheduleColour, type ScheduleColour } from "./colours";
+import { scheduleColour, scheduleColourHex, type ScheduleColour } from "./colours";
 import {
-  ANCHORS,
-  ANCHOR_LABELS,
-  RAIN_WINDOWS,
-  RAIN_WINDOW_LABELS,
   WEEKDAY_LABELS,
   anchorOf,
   clockFromMinute,
@@ -18,7 +15,6 @@ import {
   scheduleFormError,
   scheduleRequest,
   signedSunOffset,
-  sunOffsetLabel,
   sunParts,
   type RainWindow,
   type ScheduleRequest,
@@ -486,204 +482,6 @@ function Readout(props: { row: ScheduleRow; objects: SceneObject[]; minimumMm: n
 }
 
 /**
- * Fields shared by the add card and the edit card.
- *
- * @param props - The current values, the yard choices, and the change callbacks.
- * @returns The inputs. The parent form supplies the title and the buttons.
- */
-function ScheduleFields(props: {
-  name: string;
-  enabled: boolean;
-  days: boolean[];
-  start: string;
-  duration: string;
-  zoneIds: string[];
-  pumpId: string;
-  colour: ScheduleColour;
-  rainWindow: RainWindow;
-  anchor: SunAnchor;
-  sunMinutes: string;
-  sunSide: SunSide;
-  coordinatesSet: boolean;
-  minimumMm: number;
-  error: string;
-  zones: SceneObject[];
-  pumps: SceneObject[];
-  onName: (value: string) => void;
-  onEnabled: (value: boolean) => void;
-  onDays: (value: boolean[]) => void;
-  onStart: (value: string) => void;
-  onDuration: (value: string) => void;
-  onZones: (value: string[]) => void;
-  onPump: (value: string) => void;
-  onColour: (value: ScheduleColour) => void;
-  onRainWindow: (value: RainWindow) => void;
-  onAnchor: (value: SunAnchor) => void;
-  onSunMinutes: (value: string) => void;
-  onSunSide: (value: SunSide) => void;
-}) {
-  const sun = props.anchor === "sunrise" || props.anchor === "sunset";
-  const offset = Number(props.sunMinutes);
-  const sunLabel =
-    props.anchor === "clock" || !Number.isInteger(offset)
-      ? ""
-      : sunOffsetLabel(props.anchor, signedSunOffset(offset, props.sunSide));
-  return (
-    <>
-      <label>
-        Name
-        <input aria-label="Schedule name" value={props.name} onChange={(event) => props.onName(event.target.value)} />
-      </label>
-      <label className="check">
-        <input
-          aria-label="Enabled"
-          type="checkbox"
-          checked={props.enabled}
-          onChange={(event) => props.onEnabled(event.target.checked)}
-        />
-        Enabled
-      </label>
-      <fieldset className="days">
-        <legend>Days</legend>
-        {WEEKDAY_LABELS.map((label, index) => (
-          <label key={label}>
-            <input
-              aria-label={label}
-              type="checkbox"
-              checked={props.days[index] === true}
-              onChange={(event) => {
-                props.onDays(props.days.map((value, item) => (item === index ? event.target.checked : value)));
-              }}
-            />
-            {label}
-          </label>
-        ))}
-      </fieldset>
-      <label>
-        When
-        <select
-          aria-label="When"
-          value={props.anchor}
-          onChange={(event) => props.onAnchor(anchorOf(event.target.value))}
-        >
-          {ANCHORS.map((anchor) => (
-            <option key={anchor} value={anchor}>
-              {ANCHOR_LABELS[anchor]}
-            </option>
-          ))}
-        </select>
-      </label>
-      {sun ? (
-        <>
-          <label>
-            Minutes
-            <input
-              aria-label="Minutes from the sun"
-              type="number"
-              min={0}
-              max={360}
-              step={1}
-              value={props.sunMinutes}
-              onChange={(event) => props.onSunMinutes(event.target.value)}
-            />
-          </label>
-          <label>
-            Side
-            <select
-              aria-label="Before or after"
-              value={props.sunSide}
-              onChange={(event) => props.onSunSide(event.target.value === "after" ? "after" : "before")}
-            >
-              <option value="before">Before</option>
-              <option value="after">After</option>
-            </select>
-          </label>
-          <p className="meta">
-            {sunLabel}
-          </p>
-          {props.coordinatesSet ? null : (
-            <p className="warn">Set latitude and longitude on Settings before this run can start.</p>
-          )}
-        </>
-      ) : (
-        <label>
-          Start
-          <input aria-label="Start" type="time" value={props.start} onChange={(event) => props.onStart(event.target.value)} />
-        </label>
-      )}
-      <label>
-        Duration (minutes)
-        <input
-          aria-label="Duration"
-          type="number"
-          min={1}
-          max={240}
-          step={1}
-          value={props.duration}
-          onChange={(event) => props.onDuration(event.target.value)}
-        />
-      </label>
-      <div className="swatches" role="group" aria-label="Colour">
-        {SCHEDULE_COLOUR_TOKENS.map((token) => (
-          <button
-            key={token}
-            type="button"
-            aria-label={token}
-            aria-pressed={props.colour === token}
-            style={{ background: SCHEDULE_COLOURS[token] }}
-            onClick={() => props.onColour(token)}
-          />
-        ))}
-      </div>
-      <label>
-        Zones
-        <select
-          aria-label="Zones"
-          multiple
-          value={props.zoneIds}
-          onChange={(event) => {
-            props.onZones(Array.from(event.currentTarget.selectedOptions, (option) => option.value));
-          }}
-        >
-          {props.zones.map((object) => (
-            <option key={object.id} value={object.id}>
-              {object.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Pump
-        <select aria-label="Pump" value={props.pumpId} onChange={(event) => props.onPump(event.target.value)}>
-          <option value="">Choose a pump</option>
-          {props.pumps.map((object) => (
-            <option key={object.id} value={object.id}>
-              {object.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Rain
-        <select
-          aria-label="Rain"
-          value={props.rainWindow}
-          onChange={(event) => props.onRainWindow(rainWindowOf(event.target.value))}
-        >
-          {RAIN_WINDOWS.map((window) => (
-            <option key={window} value={window}>
-              {RAIN_WINDOW_LABELS[window]}
-            </option>
-          ))}
-        </select>
-      </label>
-      <p className="meta">{rainWindowLabel(props.rainWindow, props.minimumMm)}</p>
-      {props.error !== "" ? <p className="warn">{props.error}</p> : null}
-    </>
-  );
-}
-
-/**
  * Lightbox that edits one stored schedule.
  *
  * Cancel and a click on the dimmed page close it without saving.
@@ -761,20 +559,20 @@ export function EditScheduleDialog(props: {
   return (
     <div className="schedule-lightbox" onClick={() => props.onCancel()}>
       <form
-        className="dialog"
+        className="dialog schedule-card"
         role="dialog"
         aria-modal="true"
         aria-labelledby="edit-schedule-title"
+        style={{ "--run": scheduleColourHex(colour) } as CSSProperties}
         onClick={(event) => event.stopPropagation()}
         onSubmit={(event) => {
           event.preventDefault();
           save();
         }}
       >
-        <h2 id="edit-schedule-title">Edit schedule</h2>
-        <p className="meta">Deleting a running schedule turns it off and removes it after the pump stops.</p>
-        <p className="meta">Every selected day uses this start and length.</p>
-        <ScheduleFields
+        <ScheduleCard
+          title="Edit schedule"
+          titleId="edit-schedule-title"
           name={name}
           enabled={enabled}
           days={days}
@@ -804,18 +602,20 @@ export function EditScheduleDialog(props: {
           onAnchor={setAnchor}
           onSunMinutes={setSunMinutes}
           onSunSide={setSunSide}
-        />
-        <div className="actions">
-          <button type="button" className="ghost" onClick={() => props.onCancel()}>
-            Cancel
-          </button>
-          <button type="button" onClick={() => props.onDelete()}>
-            Delete
-          </button>
-          <button type="submit" className="primary">
-            Save
-          </button>
-        </div>
+        >
+          <p className="meta">Deleting a running schedule turns it off and removes it after the pump stops.</p>
+          <div className="actions">
+            <button type="button" className="ghost" onClick={() => props.onCancel()}>
+              Cancel
+            </button>
+            <button type="button" onClick={() => props.onDelete()}>
+              Delete
+            </button>
+            <button type="submit" className="primary">
+              Save
+            </button>
+          </div>
+        </ScheduleCard>
       </form>
     </div>
   );
@@ -860,7 +660,8 @@ export function ReadScheduleDialog(props: {
 /**
  * Lightbox that collects a new schedule.
  *
- * The card starts blank: royal, water anyway, 06:00, and 15 minutes.
+ * The card starts blank and enabled: royal, water anyway, 06:00, and 15 minutes,
+ * with no days, no zones, and no pump.
  * Cancel and a click on the dimmed page close it without saving.
  *
  * @param props - Yard choices, the site rainfall minimum, and the two actions.
@@ -925,19 +726,20 @@ export function AddScheduleDialog(props: {
   return (
     <div className="schedule-lightbox" onClick={() => props.onCancel()}>
       <form
-        className="dialog"
+        className="dialog schedule-card"
         role="dialog"
         aria-modal="true"
         aria-labelledby="add-schedule-title"
+        style={{ "--run": scheduleColourHex(colour) } as CSSProperties}
         onClick={(event) => event.stopPropagation()}
         onSubmit={(event) => {
           event.preventDefault();
           save();
         }}
       >
-        <h2 id="add-schedule-title">Add schedule</h2>
-        <p className="meta">Every selected day uses this start and length.</p>
-        <ScheduleFields
+        <ScheduleCard
+          title="Add schedule"
+          titleId="add-schedule-title"
           name={name}
           enabled={enabled}
           days={days}
@@ -967,15 +769,16 @@ export function AddScheduleDialog(props: {
           onAnchor={setAnchor}
           onSunMinutes={setSunMinutes}
           onSunSide={setSunSide}
-        />
-        <div className="actions">
-          <button type="button" className="ghost" onClick={() => props.onCancel()}>
-            Cancel
-          </button>
-          <button type="submit" className="primary">
-            Add
-          </button>
-        </div>
+        >
+          <div className="actions">
+            <button type="button" className="ghost" onClick={() => props.onCancel()}>
+              Cancel
+            </button>
+            <button type="submit" className="primary">
+              Add
+            </button>
+          </div>
+        </ScheduleCard>
       </form>
     </div>
   );

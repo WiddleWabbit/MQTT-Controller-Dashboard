@@ -1147,6 +1147,321 @@ li > .warn {
   color: #fff;
 }
 
+.schedule-lightbox .dialog.schedule-card {
+  gap: 0;
+  padding: 0 0 14px;
+}
+
+.schedule-card {
+  --run: #2f5bff;
+}
+
+.schedule-card .band-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px 22px;
+  border-radius: 18px 18px 0 0;
+  background: color-mix(in srgb, var(--run) 42%, white);
+  color: #1b1d22;
+  box-shadow: inset 0 -8px 0 var(--run);
+}
+
+.schedule-card .band-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.schedule-lightbox .schedule-card h2.eyebrow {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.1;
+  color: #5c6370;
+}
+
+.schedule-lightbox .schedule-card .band-name {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #1b1d22;
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+
+.schedule-card .band-dots {
+  display: flex;
+  justify-content: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.schedule-card .band-dots .swatch {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: 0 0 0 1px #fff, inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+
+.schedule-card .band-dots .swatch[aria-pressed="true"] {
+  outline: 1px solid #1b1d22;
+  outline-offset: 1px;
+}
+
+.schedule-card .power {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--run);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--run);
+}
+
+.schedule-card .power[aria-pressed="true"] {
+  background: var(--run);
+  border-color: var(--run);
+  color: #fff;
+}
+
+.schedule-card .power svg {
+  width: 18px;
+  height: 18px;
+}
+
+.schedule-card .body {
+  display: grid;
+  gap: 12px;
+  padding: 16px 16px 0;
+}
+
+.schedule-card .section {
+  display: grid;
+  gap: 3px;
+}
+
+.schedule-lightbox .schedule-card .k {
+  margin: 2px 0 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #8b909a;
+}
+
+.schedule-lightbox .schedule-card .lead-in {
+  margin: 0;
+  color: #5c6370;
+  font-size: 13px;
+}
+
+.schedule-card .day-stamps,
+.schedule-card .when-stamps,
+.schedule-card .glyphs,
+.schedule-card .meter {
+  display: grid;
+  gap: 6px;
+}
+
+.schedule-card .day-stamps {
+  grid-template-columns: repeat(7, 1fr);
+}
+
+.schedule-card .when-stamps,
+.schedule-card .glyphs {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.schedule-card .meter {
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--field);
+}
+
+.schedule-card .day-stamps button,
+.schedule-card .when-stamps button {
+  border: 1px solid var(--line);
+  background: #fff;
+  color: #5c6370;
+}
+
+.schedule-card .day-stamps button {
+  height: 56px;
+  padding: 0;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.schedule-card .when-stamps button {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  height: auto;
+  padding: 10px 4px 8px;
+  border-radius: 12px;
+  font-size: 12px;
+}
+
+.schedule-card .day-stamps button[aria-pressed="true"],
+.schedule-card .when-stamps button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--run) 16%, white);
+  border-color: var(--run);
+  color: color-mix(in srgb, var(--run) 72%, black);
+}
+
+.schedule-card .glyphs button,
+.schedule-card .meter button {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #5c6370;
+  font-size: 11px;
+}
+
+.schedule-card .meter button {
+  gap: 2px;
+  padding: 8px 2px;
+  border-radius: 11px;
+}
+
+.schedule-card .meter button[aria-pressed="true"] {
+  background: #fff;
+  color: var(--run);
+  box-shadow: 0 1px 4px rgba(22, 24, 40, 0.08);
+}
+
+.schedule-card .meter button[aria-pressed="true"] span {
+  color: #1b1d22;
+  font-weight: 700;
+}
+
+.schedule-card .face {
+  width: 100%;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.schedule-card .glyphs button[aria-pressed="true"] .face {
+  background: var(--run);
+  border-color: var(--run);
+  color: #fff;
+}
+
+.schedule-card .glyphs button[aria-pressed="true"] span {
+  color: #1b1d22;
+  font-weight: 700;
+}
+
+.schedule-card .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.schedule-card .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: #5c6370;
+  font-size: 13px;
+}
+
+.schedule-card .chip[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--run) 12%, white);
+  border-color: var(--run);
+  color: #1b1d22;
+}
+
+.schedule-card .chip svg {
+  width: 15px;
+  height: 15px;
+}
+
+.schedule-card .stepper {
+  display: inline-flex;
+  align-items: center;
+  justify-self: center;
+  gap: 8px;
+}
+
+.schedule-card .stepper button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: #fff;
+  color: #5c6370;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.schedule-lightbox .schedule-card .stepper input {
+  width: 5.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #1b1d22;
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.schedule-lightbox .schedule-card .stepper input[type="time"] {
+  width: 7.5rem;
+}
+
+.schedule-card .stepper input[type="number"] {
+  appearance: textfield;
+}
+
+.schedule-card .stepper input[type="number"]::-webkit-outer-spin-button,
+.schedule-card .stepper input[type="number"]::-webkit-inner-spin-button {
+  margin: 0;
+  appearance: none;
+}
+
+.schedule-card .when-stamps svg,
+.schedule-card .glyphs svg,
+.schedule-card .meter svg {
+  width: 22px;
+  height: 22px;
+}
+
+.schedule-card svg {
+  display: block;
+}
+
 .schedule-page {
   display: flex;
   flex-direction: column;
