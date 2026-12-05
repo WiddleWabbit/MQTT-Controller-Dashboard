@@ -64,12 +64,19 @@ describe("solenoid samples", () => {
     expect(solenoidLiveLabel("fault", sample(false))).toBeNull();
   });
 
-  it("names the plunger, the drop peak, and the hold, and skips a decimal", () => {
+  it("names the plunger, the drop peak, the hold, and the rail", () => {
     expect(solenoidFaultSentence("fault", "dropout", sample(true))).toBe("The plunger fell.");
     expect(solenoidFaultSentence("fault", "short", sample(false))).toBe("Drop peak 40 mA.");
     expect(solenoidFaultSentence("fault", "undercurrent", sample(false))).toBe("Average hold 120 mA.");
+    expect(solenoidFaultSentence("fault", "no-power", undefined)).toBe(
+      "The hold rail did not become good.",
+    );
+    expect(solenoidFaultSentence("fault", "power-lost", { stale: false })).toBe(
+      "The hold rail was good, then dropped.",
+    );
     expect(solenoidFaultSentence("fault", "9", sample(false))).toBeNull();
     expect(solenoidFaultSentence("on", "dropout", sample(false))).toBeNull();
+    expect(solenoidFaultSentence("on", "no-power", undefined)).toBeNull();
     expect(solenoidFaultSentence("fault", "dropout", { stale: false })).toBeNull();
   });
 

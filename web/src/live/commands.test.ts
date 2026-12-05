@@ -56,6 +56,8 @@ describe("sensor commands", () => {
     expect(faultReasonLabel("undercurrent")).toBe("Undercurrent");
     expect(faultReasonLabel("dropout")).toBe("Dropout");
     expect(faultReasonLabel("short")).toBe("Short");
+    expect(faultReasonLabel("no-power")).toBe("No power");
+    expect(faultReasonLabel("power-lost")).toBe("Power lost");
     expect(faultReasonLabel("9")).toBe("9");
     expect(faultReasonLabel("none")).toBeNull();
     expect(faultReasonLabel(null)).toBeNull();

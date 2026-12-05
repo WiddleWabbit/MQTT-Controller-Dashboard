@@ -835,12 +835,27 @@ describe("ObjectPage", () => {
     });
     expect(low).toContain("Average hold 120 mA.");
 
+    const noPower = markup({
+      reported: [{ ...reported, payload: "fault", fault_reason: "no-power" }],
+    });
+    expect(noPower).toContain("No power");
+    expect(noPower).toContain("The hold rail did not become good.");
+    expect(noPower.indexOf("No power")).toBeLessThan(noPower.indexOf("The hold rail did not become good."));
+
+    const lost = markup({
+      reported: [{ ...reported, payload: "fault", fault_reason: "power-lost", stats: zoneSample(false) }],
+    });
+    expect(lost).toContain("Power lost");
+    expect(lost).toContain("The hold rail was good, then dropped.");
+    expect(lost).not.toContain("Drop peak");
+
     const decimal = markup({
       reported: [{ ...reported, payload: "fault", fault_reason: "9", stats: zoneSample(false) }],
     });
     expect(decimal).toContain(">9<");
     expect(decimal).not.toContain("The plunger fell.");
     expect(decimal).not.toContain("Drop peak");
+    expect(decimal).not.toContain("The hold rail");
 
     const renaming = markup({
       reported: [{ ...reported, payload: "on", stats: zoneSample(false) }],

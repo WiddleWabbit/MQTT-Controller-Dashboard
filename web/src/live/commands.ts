@@ -122,6 +122,12 @@ export function faultReasonLabel(reason: string | null | undefined): string | nu
   if (reason === "short") {
     return "Short";
   }
+  if (reason === "no-power") {
+    return "No power";
+  }
+  if (reason === "power-lost") {
+    return "Power lost";
+  }
   if (/^\d+$/.test(reason)) {
     const value = Number(reason);
     if (value >= 0 && value <= 255) {

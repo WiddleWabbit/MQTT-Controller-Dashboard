@@ -71,7 +71,14 @@ _U16 = 65535
 _U32 = 4294967295
 _PUMP_FAULT_WORDS = frozenset({"none", "slow-start", "overcurrent", "undercurrent", "stuck-on"})
 _SENSOR_FAULT_WORDS = frozenset({"none", "overcurrent"})
-_SOLENOID_FAULT_WORDS = frozenset({"none", "dropout", "short", "undercurrent"})
+_SOLENOID_FAULT_WORDS = frozenset({
+    "none",
+    "dropout",
+    "short",
+    "undercurrent",
+    "no-power",
+    "power-lost",
+})
 
 
 @dataclass(frozen=True)
@@ -547,7 +554,8 @@ def parse_solenoid_fault_list(payload: str) -> SensorFaultReport | None:
     Returns:
         The report, or None when the count is above 16, the number of
         words does not match, or a word is not ``none``, ``dropout``,
-        ``short``, ``undercurrent``, or a byte. ``unavailable`` is None.
+        ``short``, ``undercurrent``, ``no-power``, ``power-lost``, or a
+        byte. ``unavailable`` is None.
         ``clear`` stays false. An empty reason tuple is a count of 0.
     """
     text = _strip_ends(payload)

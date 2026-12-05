@@ -264,6 +264,12 @@ def test_solenoid_fault_reason_and_samples_stay_on_that_output() -> None:
         for row in live.snapshot(_T0, mqtt_connected=True)["reported"]
     }
     assert reasons == {1: None, 2: "dropout"}
+    assert live.apply("watering/slot/1/solenoids/fault", "2 no-power power-lost", _T0) is True
+    power = {
+        row["channel"]: row["fault_reason"]
+        for row in live.snapshot(_T0, mqtt_connected=True)["reported"]
+    }
+    assert power == {1: "no-power", 2: "power-lost"}
     assert live.apply("watering/slot/1/solenoids/fault", "2 none", _T0) is False
     assert live.apply("watering/slot/1/solenoids/fault", "unavailable", _T0) is False
     assert live.apply("watering/slot/1/solenoids/fault", "0", _T0) is True

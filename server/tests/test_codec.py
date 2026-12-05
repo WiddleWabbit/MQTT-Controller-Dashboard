@@ -287,6 +287,9 @@ def test_parse_solenoid_fault_cycle_and_totals() -> None:
     empty = parse_solenoid_fault_list("0")
     assert empty is not None and empty.clear is False and empty.reasons == ()
     assert parse_solenoid_fault_list("1 undercurrent") is not None
+    named = parse_solenoid_fault_list("4 none no-power power-lost 9")
+    assert named is not None
+    assert named.reasons == ("none", "no-power", "power-lost", "9")
     assert parse_solenoid_fault_list("1 none extra") is None
     assert parse_solenoid_fault_list("17 " + " ".join(["none"] * 17)) is None
     assert parse_solenoid_fault_list("unavailable") is None

@@ -175,7 +175,7 @@ Inbound topics the adapter accepts for prefix `P`:
 | `P/slot/N/sensor/M` | `connected <int32>`, `disconnected`, or `unavailable`. |
 | `P/slot/N/solenoid/M` | `on`, `off`, `disconnected`, `fault`, or `unavailable`. |
 | `P/slot/N/pump` | `on`, `off`, `fault`, or `unavailable`. |
-| `P/slot/N/solenoids/fault` | A count, then one reason per output: `none`, `dropout`, `short`, `undercurrent`, or a byte. |
+| `P/slot/N/solenoids/fault` | A count, then one reason per output: `none`, `dropout`, `short`, `undercurrent`, `no-power`, `power-lost`, or a byte. |
 | `P/slot/N/solenoid/M/cycle` | Phase `none`, `live`, or `closed`, then seven cycle numbers. Not retained. |
 | `P/slot/N/solenoid/M/totals` | Five lifetime numbers. Not retained. |
 | `P/slot/N/pump/now` | Phase, three flags, millivolts, milliamps, and open-cycle seconds. Not retained. |

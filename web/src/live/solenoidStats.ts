@@ -65,9 +65,10 @@ export function solenoidLiveLabel(
 /**
  * One sentence under the fault-reason chip.
  *
- * Shown only while the payload is `fault` and a cycle is stored. Dropout
- * is the plunger falling. A stale cycle still explains the fault. A
- * decimal reason has no sentence.
+ * Shown only while the payload is `fault`. Dropout, short, and
+ * undercurrent also need a stored cycle. A stale cycle still explains
+ * those faults. No-power and power-lost name the hold rail and do not
+ * need a cycle. A decimal reason has no sentence.
  *
  * @param payload - Reported solenoid word.
  * @param reason - Firmware reason word, or null.
@@ -79,7 +80,16 @@ export function solenoidFaultSentence(
   reason: string | null | undefined,
   stats: SolenoidStats | undefined,
 ): string | null {
-  if (payload !== "fault" || stats?.cycle === undefined || reason == null) {
+  if (payload !== "fault" || reason == null) {
+    return null;
+  }
+  if (reason === "no-power") {
+    return "The hold rail did not become good.";
+  }
+  if (reason === "power-lost") {
+    return "The hold rail was good, then dropped.";
+  }
+  if (stats?.cycle === undefined) {
     return null;
   }
   if (reason === "dropout") {
