@@ -386,15 +386,16 @@ def install_write_routes(
 
     @app.post("/api/zones/{zone_id}/command")
     async def zone_command(zone_id: str, request: Request) -> Response:
-        """Hold a solenoid on or off.
+        """Hold a solenoid on or off, or reset a fault.
 
         Args:
             zone_id: ``prefix:slot:channel`` until yard objects exist.
             request: JSON ``state``.
 
         Returns:
-            204 when the mask was handed to the publisher, 202 when the
-            bit was stored but the mask is not legal, or 401 when logged out.
+            204 when a publish was handed to the publisher, 202 when an
+            on or off was stored but the mask is not legal, 409 when On
+            meets a fault or Reset is not in fault, or 401 when logged out.
         """
         if not _authorized(request):
             return JSONResponse({"error": "unauthorized"}, status_code=401)

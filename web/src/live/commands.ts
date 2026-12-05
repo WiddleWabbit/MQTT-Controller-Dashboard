@@ -1,7 +1,7 @@
 import type { DesiredBit } from "./types";
 
 /** Zone command states the status page sends. */
-export type ZoneState = "on" | "off" | "schedule";
+export type ZoneState = "on" | "off" | "reset" | "schedule";
 
 /** Pump command states the status page sends. */
 export type PumpState = "on" | "off" | "reset" | "schedule";
@@ -20,7 +20,7 @@ export interface SensorStatusWord {
  *
  * The body has no pump field. A zone command must not ask the server to start a pump.
  *
- * @param state - `on`, `off`, or `schedule`.
+ * @param state - `on`, `off`, `reset`, or `schedule`.
  * @returns The request body.
  */
 export function zoneCommandBody(state: ZoneState): { state: ZoneState } {
@@ -116,6 +116,12 @@ export function faultReasonLabel(reason: string | null | undefined): string | nu
   if (reason === "undercurrent") {
     return "Undercurrent";
   }
+  if (reason === "dropout") {
+    return "Dropout";
+  }
+  if (reason === "short") {
+    return "Short";
+  }
   if (/^\d+$/.test(reason)) {
     const value = Number(reason);
     if (value >= 0 && value <= 255) {
@@ -148,6 +154,9 @@ export function pendingNotice(path: string): string {
 export function commandNotice(error: string): string {
   if (error === "pump_fault") {
     return "The pump is faulted. Reset it before turning it on.";
+  }
+  if (error === "solenoid_fault") {
+    return "The zone is faulted. Reset it before turning it on.";
   }
   if (error === "sensor_fault") {
     return "The sensor is faulted. Reset it before turning it on.";

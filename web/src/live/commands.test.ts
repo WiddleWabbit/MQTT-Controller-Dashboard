@@ -54,6 +54,8 @@ describe("sensor commands", () => {
     expect(faultReasonLabel("stuck-on")).toBe("Stuck on");
     expect(faultReasonLabel("overcurrent")).toBe("Overcurrent");
     expect(faultReasonLabel("undercurrent")).toBe("Undercurrent");
+    expect(faultReasonLabel("dropout")).toBe("Dropout");
+    expect(faultReasonLabel("short")).toBe("Short");
     expect(faultReasonLabel("9")).toBe("9");
     expect(faultReasonLabel("none")).toBeNull();
     expect(faultReasonLabel(null)).toBeNull();
@@ -66,6 +68,8 @@ describe("sensor commands", () => {
     expect(commandNotice("not_fault")).toBe("Reset is only available while it reports a fault.");
     expect(commandNotice("no_level")).toBe("Zero needs a calibrated reading.");
     expect(commandNotice("pump_fault")).toBe("The pump is faulted. Reset it before turning it on.");
+    expect(commandNotice("solenoid_fault")).toBe("The zone is faulted. Reset it before turning it on.");
+    expect(zoneCommandBody("reset")).toEqual({ state: "reset" });
     expect(pendingNotice("/api/sensors/watering:1:2/command")).toBe(
       "Stored. The sensor module is not online, so nothing was published.",
     );

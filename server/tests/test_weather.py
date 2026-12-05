@@ -771,7 +771,7 @@ def test_zero_millimetres_round_trip_and_version_9_gains_the_switches(tmp_path) 
     migrated.migrate()
     version = older.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 17
+    assert int(version["version"]) == 18
     site = migrated.load_site()
     assert site.weather_shown is True
     assert site.weather_fetch is True

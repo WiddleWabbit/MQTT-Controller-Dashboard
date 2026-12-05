@@ -15,7 +15,8 @@ Version 13 stores a controller identity line with no slot.
 Version 14 stores the latest pump now, cycle, and totals sample.
 Version 15 stores each accepted forecast. Version 16 stores
 ``schedule.rain_window``. Version 17 stores ``schedule.anchor`` and
-``schedule.sun_offset_minutes``.
+``schedule.sun_offset_minutes``. Version 18 stores the latest solenoid
+cycle and totals sample, and solenoid state id 5 ``fault``.
 """
 
 from __future__ import annotations
@@ -69,6 +70,7 @@ from watering_dashboard.persistence.migrations import (
     migrate_to_15,
     migrate_to_16,
     migrate_to_17,
+    migrate_to_18,
 )
 
 _SCHEMA = """
@@ -204,6 +206,29 @@ class PumpSampleRow:
 
 
 @dataclass(frozen=True)
+class SolenoidSampleRow:
+    """Latest cycle and totals for one solenoid output.
+
+    Args:
+        prefix: Controller topic prefix.
+        slot: Motherboard slot.
+        channel: Solenoid index.
+        cycle_payload: Stored cycle text, or None.
+        cycle_at: When that text was handled, or None.
+        totals_payload: Stored totals text, or None.
+        totals_at: When that text was handled, or None.
+    """
+
+    prefix: str
+    slot: int
+    channel: int
+    cycle_payload: str | None
+    cycle_at: datetime | None
+    totals_payload: str | None
+    totals_at: datetime | None
+
+
+@dataclass(frozen=True)
 class SolenoidDesiredRow:
     """One stored solenoid bit.
 
@@ -290,6 +315,10 @@ _SAMPLE_COLUMNS = {
     "cycle": ("cycle_payload", "cycle_at"),
     "totals": ("totals_payload", "totals_at"),
 }
+_SOLENOID_SAMPLE_COLUMNS = {
+    "cycle": ("cycle_payload", "cycle_at"),
+    "totals": ("totals_payload", "totals_at"),
+}
 
 
 class Repository:
@@ -327,7 +356,7 @@ class Repository:
         if version_row is None:
             raise RuntimeError("unsupported schema version: None")
         version = int(version_row["version"])
-        if version > 17:
+        if version > 18:
             raise RuntimeError(f"unsupported schema version: {version}")
         if version < 2:
             migrate_to_2(self._connection)
@@ -361,6 +390,8 @@ class Repository:
             migrate_to_16(self._connection)
         if version < 17:
             migrate_to_17(self._connection)
+        if version < 18:
+            migrate_to_18(self._connection)
         stored = self._connection.execute("SELECT version FROM schema_version").fetchone()
         if stored is None:
             raise RuntimeError("unsupported schema version: None")
@@ -762,7 +793,7 @@ class Repository:
         Args:
             prefix: Controller topic prefix.
             slot: Motherboard slot.
-            kind: ``sensor`` or ``pump``.
+            kind: ``sensor``, ``solenoid``, or ``pump``.
             reasons: Channel index and the reason word. None clears it.
                 A channel with no row is left absent. The payload and
                 its time are not changed.
@@ -883,6 +914,88 @@ class Repository:
             for row in rows
         ]
 
+    def save_solenoid_sample(
+        self,
+        prefix: str,
+        slot: int,
+        channel: int,
+        part: str,
+        payload: str,
+        received_at: datetime,
+    ) -> None:
+        """Store one part of the latest solenoid sample.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            channel: Solenoid index, 1..16.
+            part: ``cycle`` or ``totals``.
+            payload: Canonical payload text.
+            received_at: When the message was handled.
+
+        Raises:
+            ValueError: ``part`` is not one of those two words.
+        """
+        columns = _SOLENOID_SAMPLE_COLUMNS.get(part)
+        if columns is None:
+            raise ValueError(f"unknown solenoid sample part: {part}")
+        payload_column, at_column = columns
+        self._connection.execute(
+            f"""
+            INSERT INTO solenoid_sample (
+                prefix, slot, channel, {payload_column}, {at_column}
+            )
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (prefix, slot, channel) DO UPDATE SET
+                {payload_column} = excluded.{payload_column},
+                {at_column} = excluded.{at_column}
+            """,
+            (prefix, slot, channel, payload, _millis(received_at)),
+        )
+        self._connection.commit()
+
+    def delete_solenoid_samples(self, prefix: str, slot: int) -> None:
+        """Delete every solenoid sample on one slot.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+        """
+        self._connection.execute(
+            "DELETE FROM solenoid_sample WHERE prefix = ? AND slot = ?",
+            (prefix, slot),
+        )
+        self._connection.commit()
+
+    def load_solenoid_samples(self) -> list[SolenoidSampleRow]:
+        """Return every stored solenoid sample.
+
+        Returns:
+            One row per output that has a sample. Empty parts stay None.
+        """
+        rows = self._connection.execute(
+            """
+            SELECT prefix, slot, channel, cycle_payload, cycle_at,
+                   totals_payload, totals_at
+            FROM solenoid_sample
+            ORDER BY prefix, slot, channel
+            """
+        ).fetchall()
+        return [
+            SolenoidSampleRow(
+                prefix=str(row["prefix"]),
+                slot=int(row["slot"]),
+                channel=int(row["channel"]),
+                cycle_payload=None if row["cycle_payload"] is None else str(row["cycle_payload"]),
+                cycle_at=None if row["cycle_at"] is None else _from_millis(int(row["cycle_at"])),
+                totals_payload=(
+                    None if row["totals_payload"] is None else str(row["totals_payload"])
+                ),
+                totals_at=None if row["totals_at"] is None else _from_millis(int(row["totals_at"])),
+            )
+            for row in rows
+        ]
+
     def forget_slot(self, prefix: str, slot: int) -> None:
         """Delete cache and desired rows for a slot that is empty.
 
@@ -899,6 +1012,10 @@ class Repository:
         )
         self._connection.execute(
             "DELETE FROM pump_sample WHERE prefix = ? AND slot = ?",
+            (prefix, slot),
+        )
+        self._connection.execute(
+            "DELETE FROM solenoid_sample WHERE prefix = ? AND slot = ?",
             (prefix, slot),
         )
         self._connection.execute(
@@ -969,6 +1086,11 @@ class Repository:
             )
             self._connection.execute(
                 "DELETE FROM pump_sample WHERE prefix = ? AND slot = ?",
+                (prefix, slot),
+            )
+        if keep != "solenoid":
+            self._connection.execute(
+                "DELETE FROM solenoid_sample WHERE prefix = ? AND slot = ?",
                 (prefix, slot),
             )
         if keep != "sensor":

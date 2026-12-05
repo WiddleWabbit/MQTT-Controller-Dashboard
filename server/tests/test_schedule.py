@@ -681,7 +681,7 @@ def test_version_4_schedules_gain_cycled_colours(tmp_path) -> None:
     Repository(connection).migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 17
+    assert int(version["version"]) == 18
     stored = {item.id: item.colour for item in Repository(connection).list_schedules()}
     assert stored == {
         "one": "royal",
@@ -700,7 +700,7 @@ def test_schedule_colour_round_trip(tmp_path) -> None:
     repository.migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 17
+    assert int(version["version"]) == 18
     repository.insert_schedule(_schedule(colour="teal"))
     assert repository.list_schedules()[0].colour == "teal"
     assert repository.update_schedule(_schedule(colour="green"))
@@ -907,7 +907,7 @@ def test_version_16_gains_a_clock_anchor(tmp_path) -> None:
         """
     )
     connection.commit()
-    assert Repository(connection).migrate() == 17
+    assert Repository(connection).migrate() == 18
     row = connection.execute("SELECT anchor, sun_offset_minutes FROM schedule").fetchone()
     assert row is not None
     assert row["anchor"] == "clock"

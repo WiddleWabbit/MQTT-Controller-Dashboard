@@ -859,6 +859,106 @@ def test_fault_rejects_on_and_reset_publishes_off_then_reset() -> None:
         assert idle.status_code == 409
 
 
+def test_solenoid_reports_are_logged_and_only_the_status_word_is_history(tmp_path: Path) -> None:
+    """The fault word is a report. The list, cycle, and totals are only a log."""
+    from watering_dashboard.persistence.database import connect
+    from watering_dashboard.persistence.repository import Repository
+
+    path = tmp_path / "dashboard.sqlite"
+    app = create_app(_config(str(path)), clock_now=lambda: _T0, start_mqtt=False)
+    with TestClient(app) as client:
+        _setup(client)
+        assert client.put("/api/bindings", json={"revision": 1, "items": [_zone_binding()]}).status_code == 204
+        _feed(app, client, "watering/slot/1", "Online Solenoid addr=0x10", _T0)
+        _feed(app, client, "watering/slot/1/solenoid/1", "off", _T0)
+        _feed(app, client, "watering/slot/1/solenoid/1", "fault", _T0)
+        _feed(app, client, "watering/slot/1/solenoids/fault", "1 dropout", _T0)
+        _feed(app, client, "watering/slot/1/solenoids/fault", "nope", _T0)
+        app.state.publisher.outbounds.clear()
+        _feed(app, client, "watering/slot/1/solenoid/1/cycle", "live 120 4 1 80 160 40 12", _T0)
+        _feed(app, client, "watering/slot/1/solenoid/1/cycle", "live 120 4 1 80 160 40 12", _T0)
+        _feed(app, client, "watering/slot/1/solenoid/1/cycle", "nope", _T0)
+        _feed(app, client, "watering/slot/1/solenoid/1/totals", "3 120 2 40 110", _T0)
+        assert app.state.publisher.outbounds == []
+        row = client.get("/api/live").json()["reported"][0]
+        assert row["payload"] == "fault"
+        assert row["fault_reason"] == "dropout"
+        assert row["stats"]["cycle"]["average_hold_milliamps"] == 120
+        assert row["stats"]["cycle"]["phase"] == "live"
+        assert row["stats"]["totals"]["holds"] == 3
+        assert "now" not in row["stats"]
+        logged = client.get("/api/objects/zone-garden/log").json()["messages"]
+        cycles = [item["payload"] for item in logged if item["topic"].endswith("/cycle")]
+        assert cycles == ["nope", "live 120 4 1 80 160 40 12", "live 120 4 1 80 160 40 12"]
+    app = create_app(_config(str(path)), clock_now=lambda: _T0, start_mqtt=False)
+    with TestClient(app) as client:
+        row = client.get("/api/live").json()["reported"][0]
+        assert row["payload"] == "fault"
+        assert row["fault_reason"] == "dropout"
+        assert row["stats"]["totals"]["average_hold_milliamps"] == 110
+        _feed(app, client, "watering/slot/1", "Empty", _T0)
+        assert client.get("/api/live").json()["reported"] == []
+    connection = connect(str(path))
+    repository = Repository(connection)
+    points = repository.samples_between(
+        "watering", 1, "solenoid", 1, _T0, _T0 + timedelta(hours=1)
+    )
+    assert [point.payload for point in points] == ["off", "fault"]
+    connection.close()
+
+
+def test_solenoid_fault_rejects_on_and_reset_publishes_only_reset() -> None:
+    """On during a fault leaves the wanted bit. Reset publishes one reset line."""
+    app = _client_app()
+    with TestClient(app) as client:
+        _setup(client)
+        _feed(app, client, "watering/slot/1", "Online Solenoid addr=0x10", _T0)
+        _feed(app, client, "watering/slot/1/solenoids", "2 1 2", _T0)
+        _feed(app, client, "watering/slot/1/solenoid/1", "off", _T0)
+        _feed(app, client, "watering/slot/1/solenoid/2", "off", _T0)
+        turned = client.post("/api/zones/watering:1:1/command", json={"state": "on"})
+        assert turned.status_code == 204
+        _feed(app, client, "watering/slot/1/solenoid/1", "fault", _T0)
+        _feed(app, client, "watering/slot/1/solenoids", "2 2", _T0)
+        before = len(app.state.publisher.outbounds)
+        rejected = client.post("/api/zones/watering:1:1/command", json={"state": "on"})
+        assert rejected.status_code == 409
+        assert rejected.json() == {"error": "solenoid_fault"}
+        assert _new_outbounds(app, before) == []
+        wanted = {
+            row["channel"]: row["on"]
+            for row in client.get("/api/live").json()["desired"]
+            if row["kind"] == "solenoid"
+        }
+        assert wanted[1] is True
+        sibling = client.post("/api/zones/watering:1:2/command", json={"state": "on"})
+        assert sibling.status_code == 204
+        assert _new_outbounds(app, before) == [("watering/solenoids", "1 off on")]
+        opened = client.post("/api/zones/watering:1:1/command", json={"state": "off"})
+        assert opened.status_code == 204
+        assert _new_outbounds(app, before)[-1] == ("watering/solenoids", "1 off on")
+        held = {
+            row["channel"]: row["on"]
+            for row in client.get("/api/live").json()["desired"]
+            if row["kind"] == "solenoid"
+        }
+        assert held == {1: False, 2: True}
+        before = len(app.state.publisher.outbounds)
+        reset = client.post("/api/zones/watering:1:1/command", json={"state": "reset"})
+        assert reset.status_code == 204
+        assert _new_outbounds(app, before) == [("watering/solenoids", "1 1 reset")]
+        after = {
+            row["channel"]: row["on"]
+            for row in client.get("/api/live").json()["desired"]
+            if row["kind"] == "solenoid"
+        }
+        assert after == held
+        _feed(app, client, "watering/slot/1/solenoid/1", "off", _T0 + timedelta(seconds=1))
+        idle = client.post("/api/zones/watering:1:1/command", json={"state": "reset"})
+        assert idle.status_code == 409
+        assert idle.json() == {"error": "not_fault"}
+
+
 def _new_outbounds(app: object, before: int) -> list[tuple[str, str]]:
     """Return publishes recorded after ``before``.
 

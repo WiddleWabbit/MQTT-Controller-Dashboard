@@ -18,6 +18,7 @@ from watering_dashboard.domain.repeater import (
     sensor_command,
     sensor_read,
     solenoid_masks_due,
+    solenoid_reset,
 )
 
 
@@ -56,17 +57,28 @@ def command_zone(
         prefix: Controller topic prefix.
         slot: Motherboard slot.
         channel: Solenoid index.
-        state: ``on`` or ``off``. ``schedule`` is rejected in this slice.
+        state: ``on``, ``off``, or ``reset``. ``schedule`` is handled
+            by the route before this function.
         now: Command time.
         kind_conflicts: Channels forced off inside the mask.
 
     Returns:
-        204 and the one solenoid publish, 202 when nothing can be
-        published, or 400 for a state this slice does not accept.
-        No pump topic is included.
+        204 and the one solenoid publish, 202 when an on or off was
+        stored but the mask is not legal, 409 ``solenoid_fault`` for On
+        while faulted, 409 ``not_fault`` for Reset otherwise, or 400 for
+        a state this function does not accept. Reset publishes
+        ``N M reset`` and does not change the wanted bit. No pump topic
+        is included.
     """
-    if state not in ("on", "off"):
+    if state not in ("on", "off", "reset"):
         return CommandOutcome(400, {"error": "bad_state"}, ())
+    reported = discovery.solenoid_payload(prefix, slot, channel)
+    if state == "on" and reported == "fault":
+        return CommandOutcome(409, {"error": "solenoid_fault"}, ())
+    if state == "reset":
+        if reported != "fault":
+            return CommandOutcome(409, {"error": "not_fault"}, ())
+        return CommandOutcome(204, None, (solenoid_reset(prefix, slot, channel),))
     desired.set_solenoid_hold(prefix, slot, channel, state == "on", now)
     conflicts = set() if kind_conflicts is None else kind_conflicts
     masks = solenoid_masks_due(discovery, desired.solenoid_bits(), conflicts, now)

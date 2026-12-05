@@ -16,7 +16,13 @@ import {
 import { DirectionMarks, SlotStrip } from "../live/LogMarks";
 import { controllerLogPath, logPlaceholder, objectLogPath, useMqttLog, type LogDirection } from "../live/mqttLog";
 import { faultSentence, phaseLabel, pumpStatGroups } from "../live/pumpStats";
-import type { DesiredBit, MqttLogLine, PumpStats, ReportedChannel, SlotView } from "../live/types";
+import {
+  isSolenoidStats,
+  solenoidFaultSentence,
+  solenoidLiveLabel,
+  solenoidStatGroups,
+} from "../live/solenoidStats";
+import type { DesiredBit, MqttLogLine, ReportedChannel, SlotView } from "../live/types";
 import { controllerBoard } from "./controllerBoard";
 import type { BindingItem, SceneObject } from "./types";
 import { HistoryChart } from "../reports/HistoryChart";
@@ -338,6 +344,7 @@ function ObjectBody(props: {
             </div>
           </dl>
           {object.type === "pump" ? <PumpReadout stats={channel?.stats} /> : null}
+          {object.type === "zone" ? <SolenoidReadout stats={channel?.stats} /> : null}
         </>
       )}
       {props.pane === "history" && object.type === "controller" ? (
@@ -653,11 +660,12 @@ function TankFacts(props: {
  * @param props - The pump sample from the live channel.
  * @returns The groups, or null when no sample is stored.
  */
-function PumpReadout(props: { stats: PumpStats | undefined }) {
-  if (props.stats === undefined) {
+function PumpReadout(props: { stats: ReportedChannel["stats"] }) {
+  if (props.stats === undefined || isSolenoidStats(props.stats)) {
     return null;
   }
-  const groups = pumpStatGroups(props.stats);
+  const stats = props.stats;
+  const groups = pumpStatGroups(stats);
   if (groups.length === 0) {
     return null;
   }
@@ -667,7 +675,47 @@ function PumpReadout(props: { stats: PumpStats | undefined }) {
         <div key={group.title}>
           <p className="stats-label">
             {group.title}
-            {index === 0 && props.stats?.stale === true ? <span className="stale">Stale</span> : null}
+            {index === 0 && stats.stale ? <span className="stale">Stale</span> : null}
+          </p>
+          <dl className="facts stats">
+            {group.rows.map((row) => (
+              <div key={row.label}>
+                <dt>{row.label}</dt>
+                <dd>{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      ))}
+    </>
+  );
+}
+
+/**
+ * This hold and the lifetime totals for one zone.
+ *
+ * A group appears once that topic has been seen. The stale chip sits on
+ * the first group. Renaming the zone leaves these readings in place.
+ *
+ * @param props - The solenoid sample from the live channel.
+ * @returns The groups, or null when no sample is stored.
+ */
+function SolenoidReadout(props: { stats: ReportedChannel["stats"] }) {
+  if (props.stats === undefined || !isSolenoidStats(props.stats)) {
+    return null;
+  }
+  const stats = props.stats;
+  const groups = solenoidStatGroups(stats);
+  if (groups.length === 0) {
+    return null;
+  }
+  return (
+    <>
+      {groups.map((group, index) => (
+        <div key={group.title}>
+          <p className="stats-label">
+            {group.title}
+            {index === 0 && stats.stale ? <span className="stale">Stale</span> : null}
           </p>
           <dl className="facts stats">
             {group.rows.map((row) => (
@@ -704,11 +752,21 @@ function StatusHero(props: {
   const on = props.channel?.payload === "on";
   const word = !linked ? "Unlinked" : fault ? "Fault" : on ? "On" : "Off";
   const wordClass = `status-word${fault ? " is-fault" : on ? " is-on" : ""}`;
-  const phase = props.object.type === "pump" ? phaseLabel(props.channel?.payload, props.channel?.stats) : null;
+  const stats = props.channel?.stats;
+  const pumpStats = stats !== undefined && !isSolenoidStats(stats) ? stats : undefined;
+  const zoneStats = stats !== undefined && isSolenoidStats(stats) ? stats : undefined;
+  const phase =
+    props.object.type === "pump"
+      ? phaseLabel(props.channel?.payload, pumpStats)
+      : props.object.type === "zone"
+        ? solenoidLiveLabel(props.channel?.payload, zoneStats)
+        : null;
   const sentence =
     props.object.type === "pump"
-      ? faultSentence(props.channel?.payload, props.channel?.fault_reason, props.channel?.stats)
-      : null;
+      ? faultSentence(props.channel?.payload, props.channel?.fault_reason, pumpStats)
+      : props.object.type === "zone"
+        ? solenoidFaultSentence(props.channel?.payload, props.channel?.fault_reason, zoneStats)
+        : null;
   const holdChip = props.held ? (
     props.authenticated && props.onReturn !== undefined ? (
       <button type="button" className="overridden" title="Return to schedule" onClick={props.onReturn}>
@@ -1009,6 +1067,21 @@ function Commands(props: {
         >
           <HaltIcon />
         </CmdButton>
+        {fault ? (
+          <CmdButton
+            label="Reset"
+            kind="reset"
+            live
+            pressed
+            onClick={() => {
+              if (window.confirm("Reset this zone? It keeps its on or off choice.")) {
+                onCommand(`/api/zones/${id}/command`, zoneCommandBody("reset"));
+              }
+            }}
+          >
+            <ResetIcon />
+          </CmdButton>
+        ) : null}
         {props.manualHold ? (
           <CmdButton
             label="Return to schedule"

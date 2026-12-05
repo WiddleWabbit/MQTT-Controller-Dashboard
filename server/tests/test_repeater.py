@@ -127,6 +127,21 @@ def test_single_output_confirms_on_second_walk() -> None:
     assert discovery.solenoid_count("watering", 1) == 1
 
 
+def test_solenoid_fault_confirms_and_reports_do_not() -> None:
+    """A fault word is present in the walk. Cycle, totals, and the list are not."""
+    discovery = _discovery()
+    _online(discovery, 1)
+    _solenoid(discovery, 1, 1, "fault", _at(1))
+    _solenoid(discovery, 1, 1, "fault", _at(70))
+    _solenoid(discovery, 1, 1, "fault", _at(130))
+    assert discovery.solenoid_count("watering", 1) == 1
+    discovery.observe("watering/slot/1/solenoid/1/cycle", "live 1 1 1 1 1 1 1", _at(140))
+    discovery.observe("watering/slot/1/solenoids/fault", "1 dropout", _at(141))
+    discovery.observe("watering/slot/1/solenoid/1/totals", "1 1 1 1 1", _at(142))
+    assert discovery.solenoid_count("watering", 1) == 1
+    assert discovery.solenoid_payload("watering", 1, 1) == "fault"
+
+
 def test_wall_clock_gap_without_new_publishes_does_not_confirm() -> None:
     """Silence does not end a walk, and a gap confirms nothing."""
     discovery = _discovery()

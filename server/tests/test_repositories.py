@@ -239,7 +239,7 @@ def test_version_12_log_gains_a_null_slot_for_the_controller(tmp_path) -> None:
     repository.migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 17
+    assert int(version["version"]) == 18
     columns = connection.execute("PRAGMA table_info(mqtt_message)").fetchall()
     nullable = next(row for row in columns if row["name"] == "slot")
     assert nullable["notnull"] == 0
@@ -276,7 +276,7 @@ def test_version_5_controller_gains_a_name(tmp_path) -> None:
     repository.migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 17
+    assert int(version["version"]) == 18
     assert repository.controller_records() == [("watering", "watering")]
     connection.close()
 
@@ -285,7 +285,7 @@ def test_pump_sample_round_trips_and_an_empty_slot_clears_it(tmp_path) -> None:
     """The latest now, cycle, and totals survive a reload until the slot is empty."""
     connection = connect(str(tmp_path / "sample.sqlite"))
     repository = Repository(connection)
-    assert repository.migrate() == 17
+    assert repository.migrate() == 18
     assert repository.add_controller("watering", _T0)
     repository.save_pump_sample("watering", 1, "now", "held 0 1 0 12000 4000 0", _T0)
     repository.save_pump_sample("watering", 1, "totals", "1 2 3 4 5 6", _T0)
@@ -300,6 +300,76 @@ def test_pump_sample_round_trips_and_an_empty_slot_clears_it(tmp_path) -> None:
     assert replaced.totals_payload == "1 2 3 4 5 6"
     repository.forget_slot("watering", 1)
     assert repository.load_pump_samples() == []
+    connection.close()
+
+
+def test_solenoid_sample_round_trips_and_leaves_with_the_slot(tmp_path) -> None:
+    """The latest cycle and totals survive a reload until the module changes."""
+    connection = connect(str(tmp_path / "solenoid-sample.sqlite"))
+    repository = Repository(connection)
+    assert repository.migrate() == 18
+    assert repository.add_controller("watering", _T0)
+    repository.save_solenoid_sample("watering", 1, 2, "cycle", "live 120 4 1 80 160 40 12", _T0)
+    repository.save_solenoid_sample("watering", 1, 2, "totals", "3 120 2 40 110", _T0)
+    stored = repository.load_solenoid_samples()
+    assert len(stored) == 1
+    assert stored[0].channel == 2
+    assert stored[0].cycle_payload == "live 120 4 1 80 160 40 12"
+    assert stored[0].totals_payload == "3 120 2 40 110"
+    repository.save_solenoid_sample("watering", 1, 2, "cycle", "closed 1 1 1 1 1 1 1", _T0)
+    replaced = repository.load_solenoid_samples()[0]
+    assert replaced.cycle_payload == "closed 1 1 1 1 1 1 1"
+    assert replaced.totals_payload == "3 120 2 40 110"
+    repository.forget_other_module("watering", 1, "pump")
+    assert repository.load_solenoid_samples() == []
+    repository.save_solenoid_sample("watering", 1, 2, "totals", "1 2 3 4 5", _T0)
+    repository.forget_slot("watering", 1)
+    assert repository.load_solenoid_samples() == []
+    connection.close()
+
+
+def test_version_17_gains_solenoid_samples_and_the_fault_word(tmp_path) -> None:
+    """A version 17 file gains the sample table and solenoid state id 5."""
+    connection = connect(str(tmp_path / "v17.sqlite"))
+    connection.execute("CREATE TABLE schema_version (version INTEGER NOT NULL)")
+    connection.execute("INSERT INTO schema_version (version) VALUES (17)")
+    connection.execute(
+        """
+        CREATE TABLE controller (
+            prefix TEXT PRIMARY KEY,
+            created_at INTEGER NOT NULL,
+            name TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        "INSERT INTO controller (prefix, created_at, name) VALUES ('watering', 1, 'watering')"
+    )
+    connection.execute(
+        """
+        CREATE TABLE solenoid_state (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL
+        )
+        """
+    )
+    connection.executemany(
+        "INSERT INTO solenoid_state (id, name) VALUES (?, ?)",
+        ((1, "on"), (2, "off"), (3, "disconnected"), (4, "unavailable")),
+    )
+    connection.commit()
+    assert Repository(connection).migrate() == 18
+    names = {
+        int(row["id"]): str(row["name"])
+        for row in connection.execute("SELECT id, name FROM solenoid_state")
+    }
+    assert names[1] == "on"
+    assert names[5] == "fault"
+    tables = {
+        str(row[0])
+        for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
+    assert "solenoid_sample" in tables
     connection.close()
 
 
@@ -346,7 +416,7 @@ def test_version_7_channel_gains_a_null_fault_reason(tmp_path) -> None:
     Repository(connection).migrate()
     version = connection.execute("SELECT version FROM schema_version").fetchone()
     assert version is not None
-    assert int(version["version"]) == 17
+    assert int(version["version"]) == 18
     row = connection.execute("SELECT fault_reason FROM channel_cache").fetchone()
     assert row is not None
     assert row["fault_reason"] is None

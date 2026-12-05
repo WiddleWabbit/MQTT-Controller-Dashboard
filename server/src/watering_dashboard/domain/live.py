@@ -17,6 +17,8 @@ from watering_dashboard.domain.codec import (
     PumpNow,
     PumpTotals,
     SlotSnapshot,
+    SolenoidCycle,
+    SolenoidTotals,
     parse_controller_identity,
     parse_device_topic,
     parse_pump_cycle,
@@ -28,8 +30,11 @@ from watering_dashboard.domain.codec import (
     parse_sensor_inventory,
     parse_sensor_payload,
     parse_slot_line,
+    parse_solenoid_cycle,
+    parse_solenoid_fault_list,
     parse_solenoid_inventory,
     parse_solenoid_payload,
+    parse_solenoid_totals,
 )
 from watering_dashboard.domain.subscriptions import matching_prefix
 
@@ -80,6 +85,24 @@ class _PumpSample:
             True when now, cycle, or totals is present.
         """
         return self.now is not None or self.cycle is not None or self.totals is not None
+
+
+@dataclass
+class _SolenoidSample:
+    """Latest cycle and totals for one solenoid output."""
+
+    cycle: SolenoidCycle | None = None
+    cycle_at: datetime | None = None
+    totals: SolenoidTotals | None = None
+    totals_at: datetime | None = None
+
+    def present(self) -> bool:
+        """Report whether any part has been stored.
+
+        Returns:
+            True when cycle or totals is present.
+        """
+        return self.cycle is not None or self.totals is not None
 
 
 def is_stale(received_at: datetime | None, now: datetime) -> bool:
@@ -150,6 +173,7 @@ class LiveState:
         self._channels: dict[tuple[str, int, str, int | None], _ChannelRecord] = {}
         self._reasons: dict[tuple[str, int, str, int | None], str] = {}
         self._samples: dict[tuple[str, int], _PumpSample] = {}
+        self._solenoid_samples: dict[tuple[str, int, int], _SolenoidSample] = {}
         self._revisions: dict[str, tuple[int, int]] = {}
         self._view_refresh = False
         self._lock = threading.Lock()
@@ -175,8 +199,9 @@ class LiveState:
             True when reported status changed. Malformed channel or fault
             text, a topic outside the registered prefixes, and a
             non-status topic return False and leave the cache as it was.
-            Pump ``now``, ``cycle``, and ``totals`` return False even
-            when the sample is stored, so the caller does not publish.
+            Pump ``now``, ``cycle``, and ``totals``, and solenoid
+            ``cycle`` and ``totals``, return False even when the sample
+            is stored, so the caller does not publish.
         """
         prefix = matching_prefix(self._prefixes, topic)
         if prefix is None:
@@ -203,8 +228,14 @@ class LiveState:
                 return self._apply_pump_fault(prefix, device, payload)
             if device.kind == "sensor_fault":
                 return self._apply_sensor_fault(prefix, device, payload)
+            if device.kind == "solenoid_fault":
+                return self._apply_solenoid_fault(prefix, device, payload)
             if device.kind in ("pump_now", "pump_cycle", "pump_totals"):
                 if self._apply_pump_info(prefix, device, payload, received_at):
+                    self._view_refresh = True
+                return False
+            if device.kind in ("solenoid_cycle", "solenoid_totals"):
+                if self._apply_solenoid_info(prefix, device, payload, received_at):
                     self._view_refresh = True
                 return False
             return self._apply_channel(prefix, device, payload, received_at)
@@ -252,8 +283,8 @@ class LiveState:
         pages and does not publish a command.
 
         Returns:
-            True when a now, cycle, or totals record was stored or
-            cleared since the previous take.
+            True when a pump or solenoid sample was stored or cleared
+            since the previous take.
         """
         with self._lock:
             ready = self._view_refresh
@@ -473,6 +504,45 @@ class LiveState:
                 return
             self._samples[(prefix, slot)] = record
 
+    def restore_solenoid_sample(
+        self,
+        prefix: str,
+        slot: int,
+        channel: int,
+        cycle_payload: str | None,
+        cycle_at: datetime | None,
+        totals_payload: str | None,
+        totals_at: datetime | None,
+    ) -> None:
+        """Load the latest cycle and totals for one solenoid output.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            channel: Solenoid index.
+            cycle_payload: Stored cycle text. None when that part is absent.
+            cycle_at: When the cycle text was handled.
+            totals_payload: Stored totals text. None when that part is absent.
+            totals_at: When the totals text was handled.
+        """
+        record = _SolenoidSample()
+        if cycle_payload is not None and cycle_at is not None:
+            parsed = parse_solenoid_cycle(cycle_payload)
+            if parsed is not None:
+                record.cycle = parsed
+                record.cycle_at = cycle_at
+        if totals_payload is not None and totals_at is not None:
+            parsed_totals = parse_solenoid_totals(totals_payload)
+            if parsed_totals is not None:
+                record.totals = parsed_totals
+                record.totals_at = totals_at
+        if not record.present():
+            return
+        with self._lock:
+            if (prefix, slot) not in self._slots:
+                return
+            self._solenoid_samples[(prefix, slot, channel)] = record
+
     def fault_reason(
         self,
         prefix: str,
@@ -485,7 +555,7 @@ class LiveState:
         Args:
             prefix: Controller topic prefix.
             slot: Motherboard slot.
-            kind: ``sensor`` or ``pump``.
+            kind: ``sensor``, ``solenoid``, or ``pump``.
             channel: Channel index. None for a pump.
 
         Returns:
@@ -582,6 +652,8 @@ class LiveState:
         ):
             if device.kind == "pump":
                 self._drop_sample_unlocked(prefix, device.slot)
+            if device.kind == "solenoid":
+                self._drop_solenoid_samples_unlocked(prefix, device.slot, None)
             return self._forget_channel(key)
         self._channels[key] = _ChannelRecord(
             kind=device.kind,
@@ -644,6 +716,34 @@ class LiveState:
             changed = self._set_reason(key, stored) or changed
         return self._clear_reasons_above(
             prefix, device.slot, "sensor", len(report.reasons)
+        ) or changed
+
+    def _apply_solenoid_fault(self, prefix: str, device: DeviceTopic, payload: str) -> bool:
+        """Store or clear the fault reason of each output on one slot.
+
+        Args:
+            prefix: Matched controller prefix.
+            device: Parsed solenoid-fault topic.
+            payload: Raw fault-list text.
+
+        Returns:
+            True when any stored reason changed. Malformed text returns
+            False and leaves the previous list. A count of 0, and a list
+            for a slot that is not a solenoid, clear the stored solenoid
+            reasons.
+        """
+        report = parse_solenoid_fault_list(payload)
+        if report is None:
+            return False
+        if not report.reasons or not self._accepts(prefix, device.slot, "solenoid"):
+            return self._clear_reasons(prefix, device.slot, "solenoid")
+        changed = False
+        for offset, word in enumerate(report.reasons):
+            stored = None if word == "none" else word
+            key = (prefix, device.slot, "solenoid", offset + 1)
+            changed = self._set_reason(key, stored) or changed
+        return self._clear_reasons_above(
+            prefix, device.slot, "solenoid", len(report.reasons)
         ) or changed
 
     def online_modules(self) -> list[tuple[str, int, str]]:
@@ -741,6 +841,7 @@ class LiveState:
             if key[0] != prefix or key[1] != slot
         }
         self._drop_sample_unlocked(prefix, slot)
+        self._drop_solenoid_samples_unlocked(prefix, slot, None)
         self._clear_reasons(prefix, slot, None)
 
     def _keep_kind(self, prefix: str, slot: int) -> str | None:
@@ -778,6 +879,8 @@ class LiveState:
         }
         if keep != "pump":
             self._drop_sample_unlocked(prefix, slot)
+        if keep != "solenoid":
+            self._drop_solenoid_samples_unlocked(prefix, slot, None)
 
     def _accepts(self, prefix: str, slot: int, kind: str) -> bool:
         """Report whether this slot can keep a reason for that kind.
@@ -785,7 +888,7 @@ class LiveState:
         Args:
             prefix: Controller topic prefix.
             slot: Motherboard slot.
-            kind: ``sensor`` or ``pump``.
+            kind: ``sensor``, ``solenoid``, or ``pump``.
 
         Returns:
             False when the slot is empty, or online as a different
@@ -934,6 +1037,10 @@ class LiveState:
             stats = self._stats_view(prefix, slot, now)
             if stats is not None:
                 view["stats"] = stats
+        elif kind == "solenoid" and channel is not None:
+            stats = self._solenoid_stats_view(prefix, slot, channel, now)
+            if stats is not None:
+                view["stats"] = stats
         return view
 
     def _apply_pump_info(
@@ -988,6 +1095,125 @@ class LiveState:
             True when a sample was stored. The caller holds the lock.
         """
         return self._samples.pop((prefix, slot), None) is not None
+
+    def _apply_solenoid_info(
+        self,
+        prefix: str,
+        device: DeviceTopic,
+        payload: str,
+        received_at: datetime,
+    ) -> bool:
+        """Store one solenoid cycle or totals record.
+
+        Args:
+            prefix: Matched controller prefix.
+            device: Parsed solenoid-sample topic.
+            payload: Raw sample text.
+            received_at: When this process handled the message.
+
+        Returns:
+            True when the sample was stored or an old sample was dropped.
+            Malformed text returns False. A sample for an empty slot, or
+            for a slot online as another module, is dropped. The caller
+            holds the lock. This is not a status change.
+        """
+        if device.channel is None:
+            return False
+        parsed = _solenoid_info(device.kind, payload)
+        if parsed is None:
+            return False
+        if not self._accepts(prefix, device.slot, "solenoid"):
+            return self._drop_solenoid_samples_unlocked(prefix, device.slot, None)
+        key = (prefix, device.slot, device.channel)
+        record = self._solenoid_samples.get(key)
+        if record is None:
+            record = _SolenoidSample()
+            self._solenoid_samples[key] = record
+        if isinstance(parsed, SolenoidCycle):
+            record.cycle = parsed
+            record.cycle_at = received_at
+        else:
+            record.totals = parsed
+            record.totals_at = received_at
+        return True
+
+    def _drop_solenoid_samples_unlocked(
+        self,
+        prefix: str,
+        slot: int,
+        channel: int | None,
+    ) -> bool:
+        """Drop solenoid samples on one slot.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            channel: One output, or None for every output on the slot.
+
+        Returns:
+            True when a sample was stored. The caller holds the lock.
+        """
+        if channel is not None:
+            return self._solenoid_samples.pop((prefix, slot, channel), None) is not None
+        keys = [
+            key
+            for key in self._solenoid_samples
+            if key[0] == prefix and key[1] == slot
+        ]
+        for key in keys:
+            del self._solenoid_samples[key]
+        return bool(keys)
+
+    def _solenoid_stats_view(
+        self,
+        prefix: str,
+        slot: int,
+        channel: int,
+        now: datetime,
+    ) -> dict | None:
+        """Shape one solenoid sample for the JSON snapshot.
+
+        Args:
+            prefix: Controller topic prefix.
+            slot: Motherboard slot.
+            channel: Solenoid index.
+            now: Instant used for the stale predicate.
+
+        Returns:
+            The sample, or None when this output has none. A missing part
+            is omitted. ``stale`` follows the newest part and the same
+            180 second window as a channel. The caller holds the lock.
+        """
+        record = self._solenoid_samples.get((prefix, slot, channel))
+        if record is None or not record.present():
+            return None
+        body: dict[str, object] = {}
+        times: list[datetime] = []
+        if record.cycle is not None and record.cycle_at is not None:
+            body["cycle"] = {
+                "phase": record.cycle.phase,
+                "average_hold_milliamps": record.cycle.average_hold_milliamps,
+                "average_ripple_milliamps": record.cycle.average_ripple_milliamps,
+                "falls": record.cycle.falls,
+                "minimum_milliamps": record.cycle.minimum_milliamps,
+                "maximum_milliamps": record.cycle.maximum_milliamps,
+                "average_drop_milliamps": record.cycle.average_drop_milliamps,
+                "seconds": record.cycle.seconds,
+                "received_at": _millis(record.cycle_at),
+            }
+            times.append(record.cycle_at)
+        if record.totals is not None and record.totals_at is not None:
+            body["totals"] = {
+                "holds": record.totals.holds,
+                "seconds": record.totals.seconds,
+                "falls": record.totals.falls,
+                "average_drop_milliamps": record.totals.average_drop_milliamps,
+                "average_hold_milliamps": record.totals.average_hold_milliamps,
+                "received_at": _millis(record.totals_at),
+            }
+            times.append(record.totals_at)
+        body["stale"] = is_stale(max(times), now) if times else False
+        return body
 
     def _stats_view(self, prefix: str, slot: int, now: datetime) -> dict | None:
         """Shape one pump sample for the JSON snapshot.
@@ -1067,6 +1293,23 @@ def _channel_key_matches(
     if key[0] != prefix or key[1] != slot:
         return False
     return kind is None or key[2] == kind
+
+
+def _solenoid_info(kind: str, payload: str) -> SolenoidCycle | SolenoidTotals | None:
+    """Parse one solenoid sample payload.
+
+    Args:
+        kind: ``solenoid_cycle`` or ``solenoid_totals``.
+        payload: Raw MQTT text.
+
+    Returns:
+        The sample, or None when the text is not that record.
+    """
+    if kind == "solenoid_cycle":
+        return parse_solenoid_cycle(payload)
+    if kind == "solenoid_totals":
+        return parse_solenoid_totals(payload)
+    return None
 
 
 def _pump_info(kind: str, payload: str) -> PumpNow | PumpCycle | PumpTotals | None:

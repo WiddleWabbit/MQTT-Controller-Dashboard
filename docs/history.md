@@ -16,7 +16,7 @@ Keep the reports and the schedule runs for the number of years chosen on Setting
 
 `on_seconds` counts whole seconds a zone or pump payload was `on`. It uses the raw samples inside the window plus the last sample before `from`, not the shortened chart points. The state at the start of the window is that earlier payload when one exists. Time is added while the state is `on`, up to the next point or `to`. The result is `int(total)`. Tanks return null from the route.
 
-`domain/device_state.py` maps a payload to a stable state id. Sensor ids are 1 connected, 2 disconnected, 3 unavailable, 4 off, and 5 fault. Solenoid ids are 1 on, 2 off, 3 disconnected, and 4 unavailable. Pump ids are 1 on, 2 off, 3 fault, and 4 unavailable. A connected reading stores the raw count. Any other sensor state stores a null value. The words live once in `sensor_state`, `solenoid_state`, and `pump_state`. Ids are not reused.
+`domain/device_state.py` maps a payload to a stable state id. Sensor ids are 1 connected, 2 disconnected, 3 unavailable, 4 off, and 5 fault. Solenoid ids are 1 on, 2 off, 3 disconnected, 4 unavailable, and 5 fault. Pump ids are 1 on, 2 off, 3 fault, and 4 unavailable. A connected reading stores the raw count. Any other sensor state stores a null value. The words live once in `sensor_state`, `solenoid_state`, and `pump_state`. Ids are not reused.
 
 `domain/retention.py` turns the site settings into cutoffs. `history_cutoff` steps back a number of calendar years and lands 29 February on 28 February. `mqtt_cutoff` steps back a number of weeks. Years are 1 through 20. Weeks are 1 through 52.
 
@@ -24,13 +24,13 @@ Keep the reports and the schedule runs for the number of years chosen on Setting
 
 ## States
 
-A minute with no message has no row. The chart holds the last value across that hole. A point with no litres (disconnected, unavailable, off, fault, or not a reading) still gaps. Slot lines are not history. They stay in the MQTT message table. A fault reason stays in that message, not on the reading.
+A minute with no message has no row. The chart holds the last value across that hole. A point with no litres (disconnected, unavailable, off, fault, or not a reading) still gaps. Slot lines are not history. They stay in the MQTT message table. A fault-reason list stays in that message, not on the reading. The solenoid status word `fault` is a history row. It is not counted as on, so a zone chart steps off.
 
 A schedule run is written when a tick sees `starting`, `running`, or `stopping` return to `idle`. `started_at` is the instant the phase became `running`. Water, cycles, and pump-on seconds are measured then and kept, so a later calibration or duration edit does not remeasure them. A new occurrence that stays idle, because no zone is bound or the advisor skips it, stores one skipped run with no start time and zeros for water, cycles, and pump-on seconds. A second insert of the same schedule and occurrence start returns the existing row.
 
 ## Sequences
 
-An accepted MQTT report updates the in-memory cache, then `remember_sample` in the same persist step as the hardware cache write. Sensor, solenoid, and pump reports are inserted even when the text is unchanged. The row stores the yard object linked at that moment, or null when nothing is linked. A pump uses a null channel even though the binding stores channel 1. Inventory replies, slot lines, and malformed channel text are not stored. Two messages in the same millisecond are both kept.
+An accepted MQTT report updates the in-memory cache, then `remember_sample` in the same persist step as the hardware cache write. Sensor, solenoid, and pump reports are inserted even when the text is unchanged. The row stores the yard object linked at that moment, or null when nothing is linked. A pump uses a null channel even though the binding stores channel 1. Inventory replies, slot lines, malformed channel text, the fault-reason lists, and pump and solenoid cycle and totals samples are not stored. The solenoid status word `fault` is stored. Two messages in the same millisecond are both kept.
 
 `GET /api/history` is unauthenticated and `async`, so SQLite stays on the event-loop thread. Query names are `object_id`, `from`, and `to`. Both instants must be timezone-aware ISO; a trailing `Z` is UTC. `to` must be after `from`.
 
@@ -77,7 +77,7 @@ Schema version 12 copies `sample` and `series` into the new tables, skips slot l
 - `test_history_cutoff_steps_back_a_calendar_year` lands 29 February on 28 February and steps MQTT retention back two weeks.
 - `test_bucket_samples_keeps_edges_until_cap_then_bucket_ends_only` keeps a change while it fits, returns bucket ends once it does not, returns a 24-hour read unchanged, and buckets a range one second longer.
 - `test_on_seconds_counts_time_the_channel_reported_on` counts an in-window `on` and an earlier `on` with no in-window points.
-- `test_retention_deletes_rows_older_than_the_chosen_year` checks schema version 17, one old row removed, and a batch of two then one.
+- `test_retention_deletes_rows_older_than_the_chosen_year` checks schema version 18, one old row removed, and a batch of two then one.
 - `test_history_read_returns_tank_litres_and_zone_on_time` ingests a zone, the starter tank (`connected 12000` is 500 L and fill 0.5), and a pump, and reads them back.
 
 `server/tests/test_schedule.py` `test_forks_when_water_per_run_changes` forks on duration, zones, and pump, and keeps the id for name, colour, weekdays, start time, the anchor, the sun offset, enabled, and the rain window. `server/tests/test_api.py` `test_schedule_edit_forks_water_changes_and_delete_keeps_the_row` does that through the routes and leaves both rows after delete. `test_fork_inside_the_window_does_not_start_the_new_schedule` keeps the old id in `starting` and the new id idle.

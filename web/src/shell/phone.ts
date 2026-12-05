@@ -1,5 +1,6 @@
 import { phonePumpEnd, phonePumpLine } from "../live/pumpStats";
-import type { ReportedChannel } from "../live/types";
+import { isSolenoidStats, phoneZoneEnd } from "../live/solenoidStats";
+import type { PumpStats, ReportedChannel } from "../live/types";
 import { nextRun, onNowRuns, type LaterRun, type OnNowRun } from "../schedules/agenda";
 import { minuteInTimeZone, weekdayInTimeZone } from "../schedules/board";
 import { WEEKDAY_LABELS, clockFromMinute, type ScheduleRow } from "../schedules/form";
@@ -31,8 +32,8 @@ export interface PhoneZone {
   id: string;
   name: string;
   on: boolean;
-  /** Reported payload, or an em dash when the zone has no channel. */
-  label: string;
+  /** Fault, Live with the hold current, On, Off, Disconnected, Unavailable, or an em dash. */
+  end: string;
 }
 
 /** The Rows home. */
@@ -106,6 +107,19 @@ function reportedChannel(
 }
 
 /**
+ * Pump sample on a channel, when the row is a pump.
+ *
+ * @param row - Live channel, or undefined.
+ * @returns The pump sample, or undefined for a solenoid sample or a missing row.
+ */
+function pumpSample(row: ReportedChannel | undefined): PumpStats | undefined {
+  if (row?.stats === undefined || isSolenoidStats(row.stats)) {
+    return undefined;
+  }
+  return row.stats;
+}
+
+/**
  * Build the Rows home from the yard and the schedules.
  *
  * Tanks, pumps, and zones stay in name order. A tank percent uses the
@@ -132,8 +146,8 @@ export function phoneHome(input: PhoneHomeInput): PhoneHomeModel {
       name: object.name,
       on: payload === "on",
       sources: names.join(", "),
-      end: phonePumpEnd(payload, row?.stats),
-      line: phonePumpLine(object.name, payload, row?.stats),
+      end: phonePumpEnd(payload, pumpSample(row)),
+      line: phonePumpLine(object.name, payload, pumpSample(row)),
     };
   });
   return {
@@ -155,8 +169,10 @@ export function phoneHome(input: PhoneHomeInput): PhoneHomeModel {
       end: pump.end,
     })),
     zones: zones.map((object) => {
-      const payload = reportedChannel(object, bindingFor(object.id), input.reported)?.payload ?? null;
-      return { id: object.id, name: object.name, on: payload === "on", label: payload ?? "—" };
+      const row = reportedChannel(object, bindingFor(object.id), input.reported);
+      const payload = row?.payload ?? null;
+      const stats = row?.stats !== undefined && isSolenoidStats(row.stats) ? row.stats : undefined;
+      return { id: object.id, name: object.name, on: payload === "on", end: phoneZoneEnd(payload, stats) };
     }),
   };
 }

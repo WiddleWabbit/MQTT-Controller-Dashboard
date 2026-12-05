@@ -60,13 +60,18 @@ DeviceKind = Literal[
     "pump_cycle",
     "pump_totals",
     "sensor_fault",
+    "solenoid_fault",
+    "solenoid_cycle",
+    "solenoid_totals",
     "controller",
 ]
 PumpPhase = Literal["off", "held", "running", "fault"]
+SolenoidPhase = Literal["none", "live", "closed"]
 _U16 = 65535
 _U32 = 4294967295
 _PUMP_FAULT_WORDS = frozenset({"none", "slow-start", "overcurrent", "undercurrent", "stuck-on"})
 _SENSOR_FAULT_WORDS = frozenset({"none", "overcurrent"})
+_SOLENOID_FAULT_WORDS = frozenset({"none", "dropout", "short", "undercurrent"})
 
 
 @dataclass(frozen=True)
@@ -113,10 +118,12 @@ class DeviceTopic:
     Args:
         kind: ``slot``, ``sensor``, ``solenoid``, ``pump``, ``inventory``,
             ``sensor_inventory``, ``pump_fault``, ``pump_now``,
-            ``pump_cycle``, ``pump_totals``, or ``sensor_fault``.
+            ``pump_cycle``, ``pump_totals``, ``sensor_fault``,
+            ``solenoid_fault``, ``solenoid_cycle``, or ``solenoid_totals``.
         slot: Motherboard slot, 1..4.
         channel: Sensor or solenoid index, 1..16. None for a slot, pump,
-            either inventory topic, a fault topic, or a pump sample.
+            either inventory topic, a fault-list topic, or a pump sample.
+            A solenoid cycle or totals topic carries the output index.
     """
 
     kind: DeviceKind
@@ -242,7 +249,7 @@ def parse_sensor_payload(payload: str) -> SensorSample | None:
 
 
 def parse_solenoid_payload(payload: str) -> str | None:
-    """Parse ``on``, ``off``, ``disconnected``, or ``unavailable``.
+    """Parse ``on``, ``off``, ``disconnected``, ``fault``, or ``unavailable``.
 
     Args:
         payload: Raw MQTT text.
@@ -250,7 +257,7 @@ def parse_solenoid_payload(payload: str) -> str | None:
     Returns:
         The matched word, or None.
     """
-    return _exact_word(payload, ("on", "off", "disconnected", "unavailable"))
+    return _exact_word(payload, ("on", "off", "disconnected", "fault", "unavailable"))
 
 
 def parse_pump_payload(payload: str) -> str | None:
@@ -485,6 +492,140 @@ def parse_pump_totals(payload: str) -> PumpTotals | None:
     )
 
 
+@dataclass(frozen=True)
+class SolenoidCycle:
+    """One parsed ``P/slot/N/solenoid/M/cycle`` payload.
+
+    Args:
+        phase: ``none``, ``live``, or ``closed``.
+        average_hold_milliamps: Average hold current, 0..65535.
+        average_ripple_milliamps: Average ripple, 0..65535.
+        falls: Times the current fell, 0..65535.
+        minimum_milliamps: Minimum quiet current, 0..65535.
+        maximum_milliamps: Maximum quiet current, 0..65535.
+        average_drop_milliamps: Average drop peak, 0..65535.
+        seconds: Seconds in this hold, 0..65535.
+    """
+
+    phase: SolenoidPhase
+    average_hold_milliamps: int
+    average_ripple_milliamps: int
+    falls: int
+    minimum_milliamps: int
+    maximum_milliamps: int
+    average_drop_milliamps: int
+    seconds: int
+
+
+@dataclass(frozen=True)
+class SolenoidTotals:
+    """One parsed ``P/slot/N/solenoid/M/totals`` payload.
+
+    Args:
+        holds: Completed holds, 0..4294967295.
+        seconds: Seconds held, 0..4294967295.
+        falls: Lifetime falls, 0..65535.
+        average_drop_milliamps: Average drop peak, 0..65535.
+        average_hold_milliamps: Average hold current, 0..65535.
+    """
+
+    holds: int
+    seconds: int
+    falls: int
+    average_drop_milliamps: int
+    average_hold_milliamps: int
+
+
+def parse_solenoid_fault_list(payload: str) -> SensorFaultReport | None:
+    """Parse ``P/slot/N/solenoids/fault``.
+
+    Args:
+        payload: Raw MQTT text. The count, then one reason per output,
+            for example ``4 none dropout none short``. A count of 0 is
+            ``0``.
+
+    Returns:
+        The report, or None when the count is above 16, the number of
+        words does not match, or a word is not ``none``, ``dropout``,
+        ``short``, ``undercurrent``, or a byte. ``unavailable`` is None.
+        ``clear`` stays false. An empty reason tuple is a count of 0.
+    """
+    text = _strip_ends(payload)
+    parts = text.split()
+    if not parts or not parts[0].isdigit():
+        return None
+    count = int(parts[0])
+    if count > 16 or len(parts) != count + 1:
+        return None
+    reasons: list[str] = []
+    for token in parts[1:]:
+        word = _fault_token(token, _SOLENOID_FAULT_WORDS)
+        if word is None:
+            return None
+        reasons.append(word)
+    return SensorFaultReport(clear=False, reasons=tuple(reasons))
+
+
+def parse_solenoid_cycle(payload: str) -> SolenoidCycle | None:
+    """Parse ``P/slot/N/solenoid/M/cycle``.
+
+    Args:
+        payload: Raw MQTT text. Phase, then seven unsigned 16-bit
+            numbers: average hold mA, average ripple mA, falls, minimum
+            quiet mA, maximum quiet mA, average drop peak mA, and seconds.
+            ``live 120 4 1 80 160 40 12`` is one example.
+
+    Returns:
+        The cycle, or None when the phase is not ``none``, ``live``, or
+        ``closed``, or a number is missing, extra, or above 65535.
+    """
+    parts = _strip_ends(payload).split()
+    if len(parts) != 8 or parts[0] not in ("none", "live", "closed"):
+        return None
+    numbers = [_unsigned(part, _U16) for part in parts[1:]]
+    if any(number is None for number in numbers):
+        return None
+    values = [int(number or 0) for number in numbers]
+    return SolenoidCycle(
+        phase=parts[0],  # type: ignore[arg-type]
+        average_hold_milliamps=values[0],
+        average_ripple_milliamps=values[1],
+        falls=values[2],
+        minimum_milliamps=values[3],
+        maximum_milliamps=values[4],
+        average_drop_milliamps=values[5],
+        seconds=values[6],
+    )
+
+
+def parse_solenoid_totals(payload: str) -> SolenoidTotals | None:
+    """Parse ``P/slot/N/solenoid/M/totals``.
+
+    Args:
+        payload: Raw MQTT text. Holds and seconds held are 32-bit. Falls,
+            average drop peak mA, and average hold mA are 16-bit.
+            ``3 120 2 40 110`` is one example.
+
+    Returns:
+        The totals, or None when the text is not those five numbers.
+    """
+    parts = _strip_ends(payload).split()
+    if len(parts) != 5:
+        return None
+    widths = (_U32, _U32, _U16, _U16, _U16)
+    numbers = [_unsigned(part, limit) for part, limit in zip(parts, widths)]
+    if any(number is None for number in numbers):
+        return None
+    values = [int(number or 0) for number in numbers]
+    return SolenoidTotals(
+        holds=values[0],
+        seconds=values[1],
+        falls=values[2],
+        average_drop_milliamps=values[3],
+        average_hold_milliamps=values[4],
+    )
+
+
 def parse_sensor_fault_list(payload: str) -> SensorFaultReport | None:
     """Parse ``P/slot/N/sensors/fault``.
 
@@ -541,10 +682,10 @@ def parse_device_topic(prefix: str, topic: str) -> DeviceTopic | None:
 
     Returns:
         A slot, sensor, solenoid, pump, inventory, fault, pump-sample,
-        or controller reference. Slot indexes are 1-based. A controller
-        topic uses slot 0 because it is not a bay. None if the topic is
-        outside the contract or the prefix. ``P/sensor/read`` is a
-        command and returns None.
+        solenoid-sample, or controller reference. Slot indexes are
+        1-based. A controller topic uses slot 0 because it is not a bay.
+        None if the topic is outside the contract or the prefix.
+        ``P/sensor/read`` is a command and returns None.
     """
     if prefix == "" or any(mark in topic for mark in ("+", "#")):
         return None
@@ -575,6 +716,29 @@ def parse_device_topic(prefix: str, topic: str) -> DeviceTopic | None:
     sensor_fault = re.fullmatch(rf"slot/({_SLOT_NUMBER})/sensors/fault", rest)
     if sensor_fault is not None:
         return DeviceTopic(kind="sensor_fault", slot=int(sensor_fault.group(1)))
+    solenoid_fault = re.fullmatch(rf"slot/({_SLOT_NUMBER})/solenoids/fault", rest)
+    if solenoid_fault is not None:
+        return DeviceTopic(kind="solenoid_fault", slot=int(solenoid_fault.group(1)))
+    solenoid_cycle = re.fullmatch(
+        rf"slot/({_SLOT_NUMBER})/solenoid/({_SENSOR_CHANNEL})/cycle",
+        rest,
+    )
+    if solenoid_cycle is not None:
+        return DeviceTopic(
+            kind="solenoid_cycle",
+            slot=int(solenoid_cycle.group(1)),
+            channel=int(solenoid_cycle.group(2)),
+        )
+    solenoid_totals = re.fullmatch(
+        rf"slot/({_SLOT_NUMBER})/solenoid/({_SENSOR_CHANNEL})/totals",
+        rest,
+    )
+    if solenoid_totals is not None:
+        return DeviceTopic(
+            kind="solenoid_totals",
+            slot=int(solenoid_totals.group(1)),
+            channel=int(solenoid_totals.group(2)),
+        )
     match = _DEVICE.fullmatch(rest)
     if match is None:
         return None
@@ -614,6 +778,26 @@ def format_solenoid_mask(slot: int, on_flags: list[bool] | tuple[bool, ...]) -> 
         raise ValueError("solenoid mask length must be 1..16")
     words = " ".join("on" if flag else "off" for flag in on_flags)
     return f"{slot} {words}"
+
+
+def format_solenoid_reset(slot: int, channel: int) -> str:
+    """Format one ``P/solenoids`` reset.
+
+    Args:
+        slot: Motherboard slot, 1..4.
+        channel: Solenoid index, 1..16.
+
+    Returns:
+        ``"<slot> <channel> reset"``. This publish does not name the
+        other outputs.
+
+    Raises:
+        ValueError: Either index is outside the firmware range.
+    """
+    _require_slot(slot)
+    if channel < 1 or channel > 16:
+        raise ValueError("solenoid must be 1..16")
+    return f"{slot} {channel} reset"
 
 
 def format_pump_command(slot: int, verb: str) -> str:

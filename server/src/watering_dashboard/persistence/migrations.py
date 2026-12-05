@@ -682,6 +682,45 @@ def migrate_to_17(connection: sqlite3.Connection) -> None:
     connection.commit()
 
 
+def migrate_to_18(connection: sqlite3.Connection) -> None:
+    """Store the latest solenoid cycle and totals, and the fault word.
+
+    Args:
+        connection: Open dashboard database on version 17. A file with
+            no ``controller`` table still advances. Deleting a controller
+            deletes its sample rows. ``solenoid_state`` id 5 is ``fault``.
+    """
+    from watering_dashboard.domain.device_state import SOLENOID_STATE_NAMES
+
+    tables = {
+        str(row[0])
+        for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
+    if "solenoid_state" in tables:
+        for state_id, name in SOLENOID_STATE_NAMES:
+            connection.execute(
+                "INSERT OR IGNORE INTO solenoid_state (id, name) VALUES (?, ?)",
+                (state_id, name),
+            )
+    if "controller" in tables and "solenoid_sample" not in tables:
+        connection.executescript(
+            """
+            CREATE TABLE solenoid_sample (
+                prefix TEXT NOT NULL REFERENCES controller(prefix) ON DELETE CASCADE,
+                slot INTEGER NOT NULL,
+                channel INTEGER NOT NULL,
+                cycle_payload TEXT,
+                cycle_at INTEGER,
+                totals_payload TEXT,
+                totals_at INTEGER,
+                PRIMARY KEY (prefix, slot, channel)
+            );
+            """
+        )
+    connection.execute("UPDATE schema_version SET version = 18")
+    connection.commit()
+
+
 def _copy_weather_row(connection: sqlite3.Connection, row: sqlite3.Row, read_document: object) -> None:
     """Insert one legacy weather document as a forecast.
 

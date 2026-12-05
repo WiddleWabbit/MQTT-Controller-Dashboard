@@ -48,6 +48,42 @@ export interface PumpStats {
   totals?: PumpTotalsSample;
 }
 
+/** Phase word from `P/slot/N/solenoid/M/cycle`. */
+export type SolenoidPhase = "none" | "live" | "closed";
+
+/** One `solenoid/M/cycle` sample. Quiet current and the drop peak stay off the everyday card. */
+export interface SolenoidCycleSample {
+  phase: SolenoidPhase;
+  average_hold_milliamps: number;
+  average_ripple_milliamps: number;
+  falls: number;
+  minimum_milliamps: number;
+  maximum_milliamps: number;
+  average_drop_milliamps: number;
+  seconds: number;
+  received_at: number;
+}
+
+/** One `solenoid/M/totals` sample. Seconds are lifetime time held. */
+export interface SolenoidTotalsSample {
+  holds: number;
+  seconds: number;
+  falls: number;
+  average_drop_milliamps: number;
+  average_hold_milliamps: number;
+  received_at: number;
+}
+
+/**
+ * Latest solenoid sample on one output.
+ * A missing part has not been seen. `stale` follows the newest present part.
+ */
+export interface SolenoidStats {
+  stale: boolean;
+  cycle?: SolenoidCycleSample;
+  totals?: SolenoidTotalsSample;
+}
+
 /** One reported sensor, solenoid, or pump channel. */
 export interface ReportedChannel {
   prefix: string;
@@ -59,8 +95,12 @@ export interface ReportedChannel {
   stale: boolean;
   /** Firmware fault word, such as `slow-start`. Null when none is known. Absent on an older snapshot. */
   fault_reason?: string | null;
-  /** Latest now, cycle, and totals. Absent when this pump has no sample, and on an older snapshot. */
-  stats?: PumpStats;
+  /**
+   * Latest pump or solenoid sample.
+   * Absent when none has been seen, and on an older snapshot.
+   * A pump sample has `now`. A solenoid sample has `phase` on its cycle or `holds` on its totals.
+   */
+  stats?: PumpStats | SolenoidStats;
 }
 
 /** One motherboard slot. Slot lines are not stale-badged. */

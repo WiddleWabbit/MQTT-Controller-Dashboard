@@ -253,6 +253,70 @@ def test_empty_slot_and_a_different_module_drop_fault_reasons() -> None:
     assert slot2[0]["fault_reason"] is None
 
 
+def test_solenoid_fault_reason_and_samples_stay_on_that_output() -> None:
+    """A reason sits beside fault. Cycle and totals do not change the word."""
+    live = LiveState(("watering",))
+    live.apply("watering/slot/1/solenoid/1", "on", _T0)
+    live.apply("watering/slot/1/solenoid/2", "fault", _T0)
+    assert live.apply("watering/slot/1/solenoids/fault", "2 none dropout", _T0) is True
+    reasons = {
+        row["channel"]: row["fault_reason"]
+        for row in live.snapshot(_T0, mqtt_connected=True)["reported"]
+    }
+    assert reasons == {1: None, 2: "dropout"}
+    assert live.apply("watering/slot/1/solenoids/fault", "2 none", _T0) is False
+    assert live.apply("watering/slot/1/solenoids/fault", "unavailable", _T0) is False
+    assert live.apply("watering/slot/1/solenoids/fault", "0", _T0) is True
+    cleared = live.snapshot(_T0, mqtt_connected=True)["reported"]
+    assert all(row["fault_reason"] is None for row in cleared)
+    live.apply("watering/slot/1/solenoids/fault", "2 none short", _T0)
+    assert live.apply("watering/slot/1/solenoid/2", "off", _T0) is True
+    after = {row["channel"]: row["fault_reason"] for row in live.snapshot(_T0, mqtt_connected=True)["reported"]}
+    assert after[2] is None
+
+    assert live.apply(
+        "watering/slot/1/solenoid/1/cycle", "live 120 4 1 80 160 40 12", _T0
+    ) is False
+    assert live.take_view_refresh() is True
+    assert live.apply("watering/slot/1/solenoid/1/totals", "3 120 2 40 110", _T0) is False
+    row = next(
+        item
+        for item in live.snapshot(_T0, mqtt_connected=True)["reported"]
+        if item["channel"] == 1
+    )
+    assert row["payload"] == "on"
+    assert row["stats"]["cycle"]["phase"] == "live"
+    assert row["stats"]["cycle"]["average_hold_milliamps"] == 120
+    assert row["stats"]["cycle"]["average_drop_milliamps"] == 40
+    assert row["stats"]["totals"]["holds"] == 3
+    assert row["stats"]["totals"]["seconds"] == 120
+    assert row["stats"]["stale"] is False
+    assert "now" not in row["stats"]
+    assert live.take_view_refresh() is True
+    sibling = next(
+        item
+        for item in live.snapshot(_T0, mqtt_connected=True)["reported"]
+        if item["channel"] == 2
+    )
+    assert "stats" not in sibling
+    assert live.apply("watering/slot/1/solenoid/1/cycle", "nope", _T0) is False
+    assert live.take_view_refresh() is False
+    kept = next(
+        item
+        for item in live.snapshot(_T0, mqtt_connected=True)["reported"]
+        if item["channel"] == 1
+    )
+    assert kept["stats"]["cycle"]["phase"] == "live"
+    later = _T0 + timedelta(seconds=180)
+    assert live.snapshot(later, mqtt_connected=True)["reported"][0]["stats"]["stale"] is True
+    live.apply("watering/slot/1", "Empty", _T0)
+    assert live.snapshot(_T0, mqtt_connected=True)["reported"] == []
+    assert live.apply(
+        "watering/slot/1/solenoid/1/cycle", "live 1 1 1 1 1 1 1", later
+    ) is False
+    assert live.take_view_refresh() is False
+
+
 def test_subscription_topics_are_per_prefix_and_never_hash() -> None:
     """The watcher listens on P/slot/# and P/controller."""
     topics = subscription_topics(["watering", "shed"])

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ComponentProps } from "react";
-import type { PumpStats, ReportedChannel, SlotView } from "../live/types";
+import type { PumpStats, ReportedChannel, SlotView, SolenoidStats } from "../live/types";
 import { ObjectPage } from "./ObjectPage";
 import type { BindingItem, SceneObject } from "./types";
 
@@ -791,7 +791,98 @@ describe("ObjectPage", () => {
     expect(editing).not.toContain("12.0 V");
     expect(editing).not.toContain("Last cycle");
   });
+
+  it("shows a zone hold, a lifetime, Live, and Reset only while faulted", () => {
+    const live = markup({
+      reported: [{ ...reported, payload: "on", stats: zoneSample(false) }],
+    });
+    expect(live).toContain("Live");
+    expect(live).toContain("Hold current");
+    expect(live).toContain("120 mA");
+    expect(live).toContain("Ripple");
+    expect(live).toContain("This hold");
+    expect(live).toContain("Lifetime");
+    expect(live).toContain("1,200 mA");
+    expect(live).not.toContain("80 mA");
+    expect(live).not.toContain('aria-label="Reset"');
+
+    const stale = markup({
+      reported: [{ ...reported, payload: "on", stats: zoneSample(true) }],
+    });
+    expect(stale).toContain("120 mA");
+    expect(stale).toContain("Stale");
+    expect(stale).not.toContain('class="status-word is-on">Live');
+
+    const dropout = markup({
+      reported: [{ ...reported, payload: "fault", fault_reason: "dropout", stats: zoneSample(false) }],
+      authenticated: true,
+      onCommand: () => undefined,
+      onSave: () => undefined,
+    });
+    expect(dropout).toContain("Dropout");
+    expect(dropout).toContain("The plunger fell.");
+    expect(dropout).toContain('aria-label="Reset"');
+    expect(dropout).toContain("cmd reset is-live");
+    expect(dropout.indexOf("Dropout")).toBeLessThan(dropout.indexOf("The plunger fell."));
+
+    const shorted = markup({
+      reported: [{ ...reported, payload: "fault", fault_reason: "short", stats: zoneSample(false) }],
+    });
+    expect(shorted).toContain("Drop peak 40 mA.");
+
+    const low = markup({
+      reported: [{ ...reported, payload: "fault", fault_reason: "undercurrent", stats: zoneSample(false) }],
+    });
+    expect(low).toContain("Average hold 120 mA.");
+
+    const decimal = markup({
+      reported: [{ ...reported, payload: "fault", fault_reason: "9", stats: zoneSample(false) }],
+    });
+    expect(decimal).toContain(">9<");
+    expect(decimal).not.toContain("The plunger fell.");
+    expect(decimal).not.toContain("Drop peak");
+
+    const renaming = markup({
+      reported: [{ ...reported, payload: "on", stats: zoneSample(false) }],
+      authenticated: true,
+      startEditing: true,
+      onSave: () => undefined,
+    });
+    expect(renaming).toContain("Hold current");
+    expect(renaming).toContain("120 mA");
+  });
 });
+
+/**
+ * A solenoid sample whose quiet current must not appear as 80 mA.
+ *
+ * @param stale - Whether the newest part is stale.
+ * @returns Cycle and totals.
+ */
+function zoneSample(stale: boolean): SolenoidStats {
+  return {
+    stale,
+    cycle: {
+      phase: "live",
+      average_hold_milliamps: 120,
+      average_ripple_milliamps: 4,
+      falls: 1,
+      minimum_milliamps: 80,
+      maximum_milliamps: 160,
+      average_drop_milliamps: 40,
+      seconds: 12,
+      received_at: 1,
+    },
+    totals: {
+      holds: 3,
+      seconds: 7200,
+      falls: 2,
+      average_drop_milliamps: 40,
+      average_hold_milliamps: 1200,
+      received_at: 1,
+    },
+  };
+}
 
 /**
  * A pump sample whose minimum voltage must not appear as 11.0 V.

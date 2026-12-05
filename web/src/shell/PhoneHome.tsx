@@ -121,7 +121,7 @@ export function PhoneHome(props: {
           <button key={zone.id} type="button" className="phone-row" onClick={() => props.onOpen({ kind: "zone", id: zone.id })}>
             {zone.on ? <i className="phone-pip" /> : null}
             <strong>{zone.name}</strong>
-            <span className="phone-end">{zone.label}</span>
+            <span className="phone-end">{zone.end}</span>
           </button>
         ))}
       </section>

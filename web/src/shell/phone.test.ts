@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ScheduleRow } from "../schedules/form";
-import type { PumpStats, ReportedChannel } from "../live/types";
+import type { PumpStats, ReportedChannel, SolenoidStats } from "../live/types";
 import type { BindingItem, SceneObject } from "../yard/types";
 import { phoneHome } from "./phone";
 
@@ -107,8 +107,57 @@ describe("phoneHome", () => {
     expect(home.pumps).toEqual([{ id: "pump-bore", name: "Bore pump", on: true, sources: "Rain tank", end: "On" }]);
     expect(home.pumpsOn[0]).toMatchObject({ line: "Bore pump is on" });
     expect(home.zones.map((item) => item.name)).toEqual(["Front lawn", "Veg beds"]);
-    expect(home.zones[0]).toMatchObject({ on: true, label: "on" });
-    expect(home.zones[1]).toMatchObject({ on: false, label: "—" });
+    expect(home.zones[0]).toMatchObject({ on: true, end: "On" });
+    expect(home.zones[1]).toMatchObject({ on: false, end: "—" });
+  });
+
+  it("ends a zone with Fault, Live, or the reported word", () => {
+    const stats: SolenoidStats = {
+      stale: false,
+      cycle: {
+        phase: "live",
+        average_hold_milliamps: 120,
+        average_ripple_milliamps: 4,
+        falls: 1,
+        minimum_milliamps: 80,
+        maximum_milliamps: 160,
+        average_drop_milliamps: 40,
+        seconds: 12,
+        received_at: 1,
+      },
+    };
+    const live = phoneHome({
+      objects: [zoneA],
+      bindings,
+      reported: [{ ...reported("solenoid", "on", 1), slot: 3, stats }],
+      levels: [],
+      schedules: [],
+      now: sundayEarly,
+      timeZone: perth,
+    });
+    expect(live.zones[0]).toMatchObject({ on: true, end: "Live · 120 mA" });
+
+    const faulted = phoneHome({
+      objects: [zoneA],
+      bindings,
+      reported: [{ ...reported("solenoid", "fault", 1), slot: 3 }],
+      levels: [],
+      schedules: [],
+      now: sundayEarly,
+      timeZone: perth,
+    });
+    expect(faulted.zones[0]).toMatchObject({ on: false, end: "Fault" });
+
+    const open = phoneHome({
+      objects: [zoneA],
+      bindings,
+      reported: [{ ...reported("solenoid", "disconnected", 1), slot: 3 }],
+      levels: [],
+      schedules: [],
+      now: sundayEarly,
+      timeZone: perth,
+    });
+    expect(open.zones[0]).toMatchObject({ end: "Disconnected" });
   });
 
   it("leaves percent unset when the tank has no reading", () => {

@@ -18,6 +18,7 @@ from watering_dashboard.domain.codec import (
     format_sensor_command,
     format_sensor_read,
     format_solenoid_mask,
+    format_solenoid_reset,
     parse_device_topic,
     parse_pump_payload,
     parse_sensor_inventory,
@@ -28,7 +29,7 @@ from watering_dashboard.domain.codec import (
 )
 from watering_dashboard.domain.subscriptions import matching_prefix
 
-_PRESENT = frozenset({"on", "off", "disconnected"})
+_PRESENT = frozenset({"on", "off", "disconnected", "fault"})
 _HEARTBEAT = timedelta(seconds=60)
 _INVENTORY_INTERVAL = timedelta(seconds=180)
 
@@ -166,6 +167,25 @@ def solenoid_command(
         raise ValueError("refusing a mask that is not the confirmed count")
     payload = format_solenoid_mask(slot, tuple(on_flags))
     return Outbound(topic=f"{prefix}/solenoids", payload=payload)
+
+
+def solenoid_reset(prefix: str, slot: int, channel: int) -> Outbound:
+    """Build the one publish that clears one solenoid fault.
+
+    Args:
+        prefix: Controller topic prefix.
+        slot: Motherboard slot, 1..4.
+        channel: Solenoid index, 1..16.
+
+    Returns:
+        ``N M reset`` on ``prefix/solenoids``. The caller does not change
+        the wanted bit and does not publish a mask. The firmware does not
+        restart the absence window for this payload.
+    """
+    return Outbound(
+        topic=f"{prefix}/solenoids",
+        payload=format_solenoid_reset(slot, channel),
+    )
 
 
 def reset_sequence(prefix: str, slot: int) -> list[Outbound]:
@@ -344,8 +364,9 @@ class Discovery:
             received_at: When this process handled the message.
             retained: True when the broker marked this delivery retained.
                 The first retained delivery of a channel does not count as
-                a live confirmation. Pump now, cycle, and totals do not
-                change this memory and do not restart the absence window.
+                a live confirmation. Pump now, cycle, and totals, and
+                solenoid cycle, totals, and the fault list, do not change
+                this memory and do not restart the absence window.
         """
         prefix = matching_prefix(self._prefixes, topic)
         if prefix is None:
@@ -353,7 +374,14 @@ class Discovery:
         device = parse_device_topic(prefix, topic)
         if device is None or device.kind == "controller":
             return
-        if device.kind in ("pump_now", "pump_cycle", "pump_totals"):
+        if device.kind in (
+            "pump_now",
+            "pump_cycle",
+            "pump_totals",
+            "solenoid_cycle",
+            "solenoid_totals",
+            "solenoid_fault",
+        ):
             return
         slot = self._slot(prefix, device.slot)
         if device.kind == "slot":
@@ -573,6 +601,24 @@ class Discovery:
             return None
         return poll.pump_payload
 
+    def solenoid_payload(self, prefix: str, slot: int, channel: int) -> str | None:
+        """Return the latest payload for one solenoid output.
+
+        Args:
+            prefix: Controller prefix.
+            slot: Motherboard slot.
+            channel: Solenoid index.
+
+        Returns:
+            ``on``, ``off``, ``disconnected``, ``fault``, ``unavailable``,
+            or None when that output has not been seen. A missing payload
+            is not a fault.
+        """
+        poll = self._slots.get((prefix, slot))
+        if poll is None:
+            return None
+        return poll.payloads.get(channel)
+
     def _slot(self, prefix: str, slot: int) -> _SlotPoll:
         """Return the poll memory for a slot, creating it if needed.
 
@@ -705,8 +751,8 @@ class Discovery:
             poll: Poll memory for the slot.
 
         Returns:
-            Channel indexes whose latest word is ``on``, ``off``, or
-            ``disconnected``. ``unavailable`` is absent.
+            Channel indexes whose latest word is ``on``, ``off``,
+            ``disconnected``, or ``fault``. ``unavailable`` is absent.
         """
         return {
             channel

@@ -8,6 +8,7 @@ from watering_dashboard.domain.codec import (
     format_sensor_command,
     format_sensor_read,
     format_solenoid_mask,
+    format_solenoid_reset,
     parse_device_topic,
     parse_pump_cycle,
     parse_pump_fault,
@@ -18,8 +19,11 @@ from watering_dashboard.domain.codec import (
     parse_sensor_inventory,
     parse_sensor_payload,
     parse_slot_line,
+    parse_solenoid_cycle,
+    parse_solenoid_fault_list,
     parse_solenoid_inventory,
     parse_solenoid_payload,
+    parse_solenoid_totals,
 )
 
 
@@ -125,11 +129,10 @@ def test_parse_sensor_negative_and_bounds() -> None:
 
 
 def test_parse_solenoid_and_pump_payloads() -> None:
-    """Channel words are lowercase. A pump fault is not a solenoid state."""
-    for word in ("on", "off", "disconnected", "unavailable"):
+    """Channel words are lowercase. Fault is a solenoid state."""
+    for word in ("on", "off", "disconnected", "fault", "unavailable"):
         assert parse_solenoid_payload(word) == word
     assert parse_solenoid_payload("ON") is None
-    assert parse_solenoid_payload("fault") is None
     for word in ("on", "off", "fault", "unavailable"):
         assert parse_pump_payload(word) == word
     assert parse_pump_payload("ON") is None
@@ -139,6 +142,9 @@ def test_parse_solenoid_and_pump_payloads() -> None:
 def test_format_solenoid_mask() -> None:
     """The mask is the slot plus one on/off word per output."""
     assert format_solenoid_mask(1, [True, True, False, False]) == "1 on on off off"
+    assert format_solenoid_reset(1, 2) == "1 2 reset"
+    with pytest.raises(ValueError):
+        format_solenoid_reset(1, 17)
     with pytest.raises(ValueError):
         format_solenoid_mask(0, [True])
     with pytest.raises(ValueError):
@@ -196,6 +202,14 @@ def test_parse_device_topic_ignores_other_prefix_and_wildcards() -> None:
     assert pump_now is not None and pump_now.kind == "pump_now" and pump_now.channel is None
     assert pump_cycle is not None and pump_cycle.kind == "pump_cycle"
     assert pump_totals is not None and pump_totals.kind == "pump_totals" and pump_totals.slot == 1
+    solenoid_fault = parse_device_topic("watering", "watering/slot/1/solenoids/fault")
+    solenoid_cycle = parse_device_topic("watering", "watering/slot/1/solenoid/2/cycle")
+    solenoid_totals = parse_device_topic("watering", "watering/slot/4/solenoid/16/totals")
+    assert solenoid_fault is not None and solenoid_fault.kind == "solenoid_fault"
+    assert solenoid_fault.channel is None and solenoid_fault.slot == 1
+    assert solenoid_cycle is not None and (solenoid_cycle.kind, solenoid_cycle.channel) == ("solenoid_cycle", 2)
+    assert solenoid_totals is not None and (solenoid_totals.kind, solenoid_totals.slot) == ("solenoid_totals", 4)
+    assert parse_device_topic("watering", "watering/slot/1/solenoid/0/cycle") is None
     assert parse_device_topic("watering", "watering/slot/1/sensors/fault/1") is None
     controller = parse_device_topic("watering", "watering/controller")
     assert controller is not None and controller.kind == "controller" and controller.slot == 0
@@ -261,6 +275,40 @@ def test_parse_sensor_fault_list() -> None:
     assert parse_sensor_fault_list("3 NONE none none") is None
     assert parse_sensor_fault_list("2 slow-start none") is None
     assert parse_sensor_fault_list("") is None
+
+
+def test_parse_solenoid_fault_cycle_and_totals() -> None:
+    """A fault list, a cycle, and totals keep their fields and reject a bad token."""
+    listed = parse_solenoid_fault_list("4 none dropout none short")
+    assert listed is not None and listed.clear is False
+    assert listed.reasons == ("none", "dropout", "none", "short")
+    decimal = parse_solenoid_fault_list("1 09")
+    assert decimal is not None and decimal.reasons == ("9",)
+    empty = parse_solenoid_fault_list("0")
+    assert empty is not None and empty.clear is False and empty.reasons == ()
+    assert parse_solenoid_fault_list("1 undercurrent") is not None
+    assert parse_solenoid_fault_list("1 none extra") is None
+    assert parse_solenoid_fault_list("17 " + " ".join(["none"] * 17)) is None
+    assert parse_solenoid_fault_list("unavailable") is None
+    assert parse_solenoid_fault_list("1 slow-start") is None
+    cycle = parse_solenoid_cycle("live 120 4 1 80 160 40 12")
+    assert cycle is not None
+    assert cycle.phase == "live"
+    assert (cycle.average_hold_milliamps, cycle.average_ripple_milliamps, cycle.falls) == (120, 4, 1)
+    assert (cycle.minimum_milliamps, cycle.maximum_milliamps) == (80, 160)
+    assert (cycle.average_drop_milliamps, cycle.seconds) == (40, 12)
+    assert parse_solenoid_cycle("closed 1 1 1 1 1 1 1") is not None
+    assert parse_solenoid_cycle("none 1 1 1 1 1 1 1") is not None
+    assert parse_solenoid_cycle("held 1 1 1 1 1 1 1") is None
+    assert parse_solenoid_cycle("live 1 1 1 1 1 1") is None
+    assert parse_solenoid_cycle("live 1 1 1 1 1 1 65536") is None
+    totals = parse_solenoid_totals("3 120 2 40 110")
+    assert totals is not None
+    assert (totals.holds, totals.seconds, totals.falls) == (3, 120, 2)
+    assert (totals.average_drop_milliamps, totals.average_hold_milliamps) == (40, 110)
+    assert parse_solenoid_totals("4294967295 1 1 1 1") is not None
+    assert parse_solenoid_totals("4294967296 0 0 0 0") is None
+    assert parse_solenoid_totals("1 2 3 4") is None
 
 
 def test_parse_solenoid_inventory() -> None:

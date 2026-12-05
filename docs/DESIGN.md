@@ -173,19 +173,22 @@ Inbound topics the adapter accepts for prefix `P`:
 | --- | --- |
 | `P/slot/N` | Slot line. Retained. Only when the text changes. |
 | `P/slot/N/sensor/M` | `connected <int32>`, `disconnected`, or `unavailable`. |
-| `P/slot/N/solenoid/M` | `on`, `off`, `disconnected`, or `unavailable`. |
+| `P/slot/N/solenoid/M` | `on`, `off`, `disconnected`, `fault`, or `unavailable`. |
 | `P/slot/N/pump` | `on`, `off`, `fault`, or `unavailable`. |
+| `P/slot/N/solenoids/fault` | A count, then one reason per output: `none`, `dropout`, `short`, `undercurrent`, or a byte. |
+| `P/slot/N/solenoid/M/cycle` | Phase `none`, `live`, or `closed`, then seven cycle numbers. Not retained. |
+| `P/slot/N/solenoid/M/totals` | Five lifetime numbers. Not retained. |
 | `P/slot/N/pump/now` | Phase, three flags, millivolts, milliamps, and open-cycle seconds. Not retained. |
 | `P/slot/N/pump/cycle` | Eight cycle numbers. Not retained. |
 | `P/slot/N/pump/totals` | Six lifetime numbers. Not retained. |
 
-`N` is 1..4. Sensor and solenoid `M` are 1..16. `P/slot/N/pump/now`, `P/slot/N/pump/cycle`, and `P/slot/N/pump/totals` update the latest pump sample and are written to the MQTT log, including repeats and rejected text. They do not publish a command, do not change desired state, and are not history samples. Any other topic under the filter is ignored. QoS on the subscribe is 0, matching the firmware publish path (the slot publisher's contract has no QoS argument; PubSubClient's default is 0). Retained delivery does not depend on subscribe QoS. Command publishes are QoS 1, retain false.
+`N` is 1..4. Sensor and solenoid `M` are 1..16. `P/slot/N/pump/now`, `P/slot/N/pump/cycle`, and `P/slot/N/pump/totals` update the latest pump sample and are written to the MQTT log, including repeats and rejected text. They do not publish a command, do not change desired state, and are not history samples. `P/slot/N/solenoid/M/cycle` and `P/slot/N/solenoid/M/totals` do the same for one output. `P/slot/N/solenoids/fault` stores a reason beside a faulted output and is not a history row. The status word `fault` is a history row. Any other topic under the filter is ignored. QoS on the subscribe is 0, matching the firmware publish path (the slot publisher's contract has no QoS argument; PubSubClient's default is 0). Retained delivery does not depend on subscribe QoS. Command publishes are QoS 1, retain false.
 
 Outbound, only for a registered prefix:
 
 | Topic | Payload |
 | --- | --- |
-| `P/solenoids` | `N` plus one lowercase `on` or `off` per output. |
+| `P/solenoids` | `N` plus one lowercase `on` or `off` per output, or `N M reset` for one faulted output. |
 | `P/pump` | `N on`, `N off`, or `N reset`. |
 | `P/sensor/read` | `N M`. |
 
@@ -1335,7 +1338,7 @@ Codec and MQTT fixtures, taken from the firmware docs and `main.cpp`:
 - `test_parse_slot_unsupported_and_fault` for `Unsupported type=0x02AA addr=0x12` and `Fault Nack`.
 - `test_parse_slot_malformed` for `Online`, `ON`, empty string, and `Sometimes`. State is unknown or the function returns a non-online snapshot, and nothing raises.
 - `test_parse_sensor_negative_and_bounds` for `connected 2500`, `connected -4`, `disconnected`, `unavailable`, and rejection of `connected 2147483648` and `connected 1.5`.
-- `test_parse_solenoid_and_pump_payloads` including rejection of `ON` and `fault` on a solenoid topic.
+- `test_parse_solenoid_and_pump_payloads` including rejection of `ON`, and acceptance of `fault` on a solenoid topic.
 - `test_format_solenoid_mask` for `1 on on off off` and `ValueError` on slot 0, slot 5, and length 17.
 - `test_format_pump_and_sensor_read` for `2 on`, `2 reset`, `1 2`, and rejected sensor 17.
 - `test_parse_device_topic_ignores_other_prefix_and_wildcards`.
