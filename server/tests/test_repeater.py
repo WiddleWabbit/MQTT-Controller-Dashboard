@@ -198,7 +198,7 @@ def test_higher_channel_omits_slot_until_new_set_confirmed() -> None:
     _solenoid(discovery, 1, 4, "on", _at(40))
     assert discovery.solenoid_count("watering", 1) is None
     masks = solenoid_masks_due(discovery, {}, set(), _at(41))
-    assert [item.topic for item in masks] == ["watering/solenoids"]
+    assert [item.topic for item in masks] == ["watering/solenoid"]
     assert masks[0].payload.startswith("2 ")
     assert len(masks[0].payload.split()) == 2
     unprotected = cutoff_unprotected(discovery, masks)
@@ -311,8 +311,8 @@ def test_keeping_repeated_off_drops_only_quiet_periodic_commands() -> None:
     """Send once skips an off pump and an all-off mask. A change is not this list."""
     pump_off = Outbound(topic="watering/pump", payload="2 off")
     pump_on = Outbound(topic="watering/pump", payload="2 on")
-    mask_off = Outbound(topic="watering/solenoids", payload="1 off off")
-    mask_mixed = Outbound(topic="watering/solenoids", payload="1 on off")
+    mask_off = Outbound(topic="watering/solenoid", payload="1 off off")
+    mask_mixed = Outbound(topic="watering/solenoid", payload="1 on off")
     reset = Outbound(topic="watering/pump", payload="2 reset")
     items = [pump_off, pump_on, mask_off, mask_mixed, reset]
     assert keeping_repeated_off(items, True) == items
@@ -384,7 +384,7 @@ def test_manual_zone_on_does_not_publish_pump() -> None:
     desired = DesiredState()
     desired.set_solenoid_hold("watering", 1, 1, True, _at(10))
     masks = solenoid_masks_due(discovery, desired.solenoid_bits(), set(), _at(10))
-    assert [item.topic for item in masks] == ["watering/solenoids"]
+    assert [item.topic for item in masks] == ["watering/solenoid"]
     assert masks[0].payload == "1 on"
     assert all(not item.topic.endswith("/pump") for item in masks)
 
@@ -474,7 +474,7 @@ def test_inventory_query_repeats_until_a_reply() -> None:
     asked: dict[tuple[str, int], datetime] = {}
     first = inventory_queries_due(discovery, asked, _at(0))
     assert [(item.topic, item.payload, item.retain) for item in first] == [
-        ("watering/solenoids/connected", "2", False)
+        ("watering/solenoid/connected", "2", False)
     ]
     assert inventory_queries_due(discovery, asked, _at(179)) == []
     again = inventory_queries_due(discovery, asked, _at(180))

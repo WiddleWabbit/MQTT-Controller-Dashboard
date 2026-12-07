@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
+from watering_dashboard.domain.codec import solenoid_command_topic
 from watering_dashboard.domain.desired import DesiredState
 from watering_dashboard.domain.repeater import (
     Discovery,
@@ -85,7 +86,7 @@ def command_zone(
     mine = tuple(
         item
         for item in masks
-        if item.topic == f"{prefix}/solenoids" and item.payload.startswith(f"{slot} ")
+        if item.topic == solenoid_command_topic(prefix) and item.payload.startswith(f"{slot} ")
     )
     if not mine:
         return CommandOutcome(202, {"pending_hardware": True}, ())

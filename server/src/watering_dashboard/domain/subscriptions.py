@@ -2,7 +2,7 @@
 
 Command topics are not included. The broker filters are ``P/slot/#`` and
 ``P/controller`` for each registered prefix. The slot filter covers slot
-lines and channel topics. Neither filter covers ``P/pump``, ``P/solenoids``,
+lines and channel topics. Neither filter covers ``P/pump``, ``P/solenoid``,
 or ``P/sensor/read``.
 """
 

@@ -30,11 +30,11 @@ Each controller is an ESP32-S3 with four hot-plug slots. `ModuleHost` identifies
 | `kPumpPollIntervalMs` | 60 s | same file |
 | `kPumpCommandTimeoutMs` | 3 min | same file |
 | `kSlotStatusTopicPrefix` | `"watering/slot"` | same file, used as the stem `watering/slot/N/...` |
-| `kSolenoidCommandTopic` | `"watering/solenoids"` | `lib/Logic/SolenoidMqttBridge.h` |
+| `kSolenoidCommandTopic` | `"watering/solenoid"` | `lib/Logic/SolenoidMqttBridge.h` |
 | `kPumpCommandTopic` | `"watering/pump"` | `lib/Logic/PumpMqttBridge.h` |
 | `kSensorReadTopic` | `"watering/sensor/read"` | `lib/Logic/SensorMqttBridge.h` |
 
-`src/main.cpp` lines 30–31 are `// TODO/NOTES` / `// ID for multiple board/s`. The topic prefix is four compiled-in strings that must share one first path segment: `kSlotStatusTopicPrefix` (`"watering/slot"`) and the three command topics bound by `mqttSubscriptions` (`"watering/solenoids"`, `"watering/pump"`, `"watering/sensor/read"`) at QoS 1. The MQTT client id is a different string. The default passed to `MqttService` and `NetworkRuntime::begin` is `"watering-controller"`, and `set mqtt.client` in `docs/CONFIGURATION.md` changes only that client id. It is not in the topic path. A unique client id stops two boards kicking each other off the broker. It does not isolate them: both stay online, both subscribe to the same three command topics, and both apply every payload published there. Two boards left on `watering` will both actuate. A second controller is a firmware build whose four constants share a new first segment (`shed/slot`, `shed/solenoids`, `shed/pump`, `shed/sensor/read`). Registering `shed` in the UI does nothing to a stock image, which never sees `shed/pump`. Making the prefix a runtime setting is out of scope for this dashboard. The registry records the prefix the image was built with. It cannot partition two stock images.
+`src/main.cpp` lines 30–31 are `// TODO/NOTES` / `// ID for multiple board/s`. The topic prefix is four compiled-in strings that must share one first path segment: `kSlotStatusTopicPrefix` (`"watering/slot"`) and the three command topics bound by `mqttSubscriptions` (`"watering/solenoid"`, `"watering/pump"`, `"watering/sensor/read"`) at QoS 1. The MQTT client id is a different string. The default passed to `MqttService` and `NetworkRuntime::begin` is `"watering-controller"`, and `set mqtt.client` in `docs/CONFIGURATION.md` changes only that client id. It is not in the topic path. A unique client id stops two boards kicking each other off the broker. It does not isolate them: both stay online, both subscribe to the same three command topics, and both apply every payload published there. Two boards left on `watering` will both actuate. A second controller is a firmware build whose four constants share a new first segment (`shed/slot`, `shed/solenoid`, `shed/pump`, `shed/sensor/read`). Registering `shed` in the UI does nothing to a stock image, which never sees `shed/pump`. Making the prefix a runtime setting is out of scope for this dashboard. The registry records the prefix the image was built with. It cannot partition two stock images.
 
 Slot, sensor, solenoid, and pump behaviour is specified in:
 
@@ -172,9 +172,10 @@ Inbound topics the adapter accepts for prefix `P`:
 | Topic | Payload |
 | --- | --- |
 | `P/slot/N` | Slot line. Retained. Only when the text changes. |
-| `P/slot/N/sensor/M` | `connected <int32>`, `disconnected`, or `unavailable`. |
+| `P/slot/N/sensor/M` | `on <int32>` or a stored `connected <int32>`, `off`, `fault`, `disconnected`, or `unavailable`. `on` is stored as `connected`. |
 | `P/slot/N/solenoid/M` | `on`, `off`, `disconnected`, `fault`, or `unavailable`. |
 | `P/slot/N/pump` | `on`, `off`, `fault`, or `unavailable`. |
+| `P/slot/N/pump/fault` | `1` then one reason: `none`, `slow-start`, `overcurrent`, `undercurrent`, `stuck-on`, or a byte. A stored line is the reason then `0`. A second token of `0` still parses that way, so `1 0` is reason `1`. |
 | `P/slot/N/solenoids/fault` | A count, then one reason per output: `none`, `dropout`, `short`, `undercurrent`, `no-power`, `power-lost`, or a byte. |
 | `P/slot/N/solenoid/M/cycle` | Phase `none`, `live`, or `closed`, then seven cycle numbers. Not retained. |
 | `P/slot/N/solenoid/M/totals` | Five lifetime numbers. Not retained. |
@@ -188,11 +189,12 @@ Outbound, only for a registered prefix:
 
 | Topic | Payload |
 | --- | --- |
-| `P/solenoids` | `N` plus one lowercase `on` or `off` per output, or `N M reset` for one faulted output. |
+| `P/solenoid` | `N` plus one lowercase `on` or `off` per output, or `N M reset` for one faulted output. |
+| `P/solenoid/connected` | `N`. A list request, not a desired-state mask. |
 | `P/pump` | `N on`, `N off`, or `N reset`. |
 | `P/sensor/read` | `N M`. |
 
-The firmware subscribes to those three at QoS 1 (`mqttSubscriptions` in `main.cpp`).
+The firmware subscribes to these command topics at QoS 1 (`mqttSubscriptions` in `main.cpp`). The list request is not a desired-state mask.
 
 ### Codec
 
@@ -208,7 +210,7 @@ Slot lines, from `NETWORKING.md` and `MODULES.md`:
 
 `HH` is 1–2 hex digits. `TTTT` is 1–4 hex digits. Address `0x10 + (slot - 1)` is what `MODULES.md` assigns. A mismatch is a warning on the controller page, not a dropped message.
 
-Sensor payloads: `connected` plus an int32 in `-2147483648..2147483647` (a leading minus is legal; `SENSORMODULE.md` shows `connected -4`), or exactly `disconnected`, or exactly `unavailable`. `connected 1.5`, `connected`, and an integer outside int32 are malformed and ignored.
+Sensor payloads: `on` or `connected` plus an int32 in `-2147483648..2147483647` (a leading minus is legal; a stored line may still be `connected -4`). Both are status `connected`. Or exactly `off`, `fault`, `disconnected`, or `unavailable`. `on` alone, `on 1.5`, `connected 1.5`, `connected`, and an integer outside int32 are malformed and ignored.
 
 Solenoid channel payloads: `on`, `off`, `disconnected`, `unavailable`. Pump payloads: `on`, `off`, `fault`, `unavailable`.
 
@@ -234,7 +236,7 @@ A poll cycle is that upward walk. It stays open across a quiet gap. It ends in e
 
 `N = 0` is not a confirmed count and not a publishable mask.
 
-An inventory reply confirms sooner than a second walk. The dashboard publishes `{prefix}/solenoids/connected` with payload `N`, QoS 1 and retain false, as soon as a slot is `Online Solenoid` and again every 180 seconds until a reply. That publish is not a desired-state command. The firmware must not restart the 15-minute cutoff for it. The retained reply is `{prefix}/slot/N/solenoids`. The first number is the module output count. Each later number is a 1-based output whose state is `on` or `off`. `4 1 2 4` means four outputs, with output 3 unwired. The mask length is 4, and output 3 is the word `off`. A reply of `0` stops the query and is not a mask. `unavailable` clears the reply. A reply that arrives before the slot is `Online Solenoid` is ignored. The walk rule still confirms a board that does not answer.
+An inventory reply confirms sooner than a second walk. The dashboard publishes `{prefix}/solenoid/connected` with payload `N`, QoS 1 and retain false, as soon as a slot is `Online Solenoid` and again every 180 seconds until a reply. That publish is not a desired-state command. The firmware must not restart the 15-minute cutoff for it. The retained reply is `{prefix}/slot/N/solenoids`. The first number is the module output count. Each later number is a 1-based output whose state is `on` or `off`. `4 1 2 4` means four outputs, with output 3 unwired. The mask length is 4, and output 3 is the word `off`. A reply of `0` stops the query and is not a mask. `unavailable` clears the reply. A reply that arrives before the slot is `Online Solenoid` is ignored. The walk rule still confirms a board that does not answer.
 
 From the moment any channel above a confirmed `N` is `on`, `off`, or `disconnected`, that confirmed length is illegal. Do not publish a mask of length `N`. Omit the slot and set `cutoff_unprotected` until a set `{1..N'}` that includes the higher channel is itself confirmed by the same end-of-cycle rule. A sibling slot on the same controller is still published.
 
@@ -274,7 +276,7 @@ The hold branch is not a boolean OR with the schedule. A manual off must beat a 
 Repeater rules:
 
 - Every 60 seconds, and immediately when a desired bit changes, build one immutable snapshot and publish from it. Do not await between computing a mask length and publishing that mask.
-- For every online solenoid slot with a still-legal confirmed count `N`, publish one `P/solenoids` payload whose word count after the slot is exactly `N`, never shorter. A count is not legal while any higher channel is present. Missing desired bits are `off`. Disconnected outputs still occupy a word. The word is `on` or `off`, never `disconnected`. The firmware leaves a disconnected output alone but ignores the whole command if the length differs (`SOLENOIDMODULE.md`), and `commandStates` has already restarted the window by then.
+- For every online solenoid slot with a still-legal confirmed count `N`, publish one `P/solenoid` payload whose word count after the slot is exactly `N`, never shorter. A count is not legal while any higher channel is present. Missing desired bits are `off`. Disconnected outputs still occupy a word. The word is `on` or `off`, never `disconnected`. The firmware leaves a disconnected output alone but ignores the whole command if the length differs (`SOLENOIDMODULE.md`), and `commandStates` has already restarted the window by then.
 - Never publish a mask shorter than a still-legal confirmed count. A higher channel makes that count illegal: from the moment any channel above `N` is `on`, `off`, or `disconnected`, publish nothing for that slot. Do not keep publishing length `N` while waiting for `{1..N'}` to be confirmed. Set `cutoff_unprotected`. Sibling slots still publish.
 - If a still-legal confirmed length cannot be formed (a channel in `1..N` is missing, gapped, or `unavailable`), publish nothing for that slot and mark it `pending_hardware`. Do not shorten the mask to the channels that remain. A user command is still stored. The API returns 202 with `pending_hardware: true`. When a full-length mask of a legal confirmed count can be formed again, the next publish uses the stored bits.
 - A kind conflict on one channel inside `1..N` forces that word to `off`. The word stays. The mask length stays `N`. `kind_conflicts` is an input of `solenoid_masks_due`. Do not omit the slot and do not drop the word.
@@ -633,7 +635,7 @@ def parse_device_topic(prefix: str, topic: str) -> DeviceTopic | None:
 
 
 def format_solenoid_mask(slot: int, on_flags: Sequence[bool]) -> str:
-    """Format a ``P/solenoids`` payload.
+    """Format a ``P/solenoid`` payload.
 
     Args:
         slot: Motherboard slot, 1..4.
@@ -1253,24 +1255,24 @@ Example ACL, also checked in as `deploy/mosquitto.acl.example`. Two boards, pref
 ```text
 user dashboard
 topic read +/slot/#
-topic write +/solenoids
+topic write +/solenoid
 topic write +/pump
 topic write +/sensor/read
 
 user controller-watering
 topic write watering/slot/#
-topic read watering/solenoids
+topic read watering/solenoid
 topic read watering/pump
 topic read watering/sensor/read
 
 user controller-shed
 topic write shed/slot/#
-topic read shed/solenoids
+topic read shed/solenoid
 topic read shed/pump
 topic read shed/sensor/read
 ```
 
-The dashboard user cannot write slot status, so it cannot spoof readings into its own subscription with the same credentials it uses to command. A controller user cannot write `P/solenoids`, `P/pump`, or `P/sensor/read`. Registering a prefix in the UI does not edit this file, and it does not change the firmware's compiled topics. The `shed` lines work only after that board is built with first segment `shed`. Two boards flashed from the stock tree both still speak `watering`, and this ACL cannot stop both of them applying `watering/pump`. The operator adds the user and the four lines when they flash that build, and sets `mqtt.username` / `mqtt.password` over serial to that user. `set mqtt.client` is still required so the sessions do not collide, and it is not a substitute for the build. The deployment doc says this in one place so it is not folklore.
+The dashboard user cannot write slot status, so it cannot spoof readings into its own subscription with the same credentials it uses to command. A controller user cannot write `P/solenoid`, `P/pump`, or `P/sensor/read`. Registering a prefix in the UI does not edit this file, and it does not change the firmware's compiled topics. The `shed` lines work only after that board is built with first segment `shed`. Two boards flashed from the stock tree both still speak `watering`, and this ACL cannot stop both of them applying `watering/pump`. The operator adds the user and the four lines when they flash that build, and sets `mqtt.username` / `mqtt.password` over serial to that user. `set mqtt.client` is still required so the sessions do not collide, and it is not a substitute for the build. The deployment doc says this in one place so it is not folklore.
 
 Lat/lon are the house location. They are readable by anyone on the LAN, same as the yard. They are not sent anywhere in v1.
 
@@ -1337,7 +1339,7 @@ Codec and MQTT fixtures, taken from the firmware docs and `main.cpp`:
 - `test_parse_slot_online_unknown_kind` for `Online FutureWidget addr=0x11` returning online plus that word, no exception.
 - `test_parse_slot_unsupported_and_fault` for `Unsupported type=0x02AA addr=0x12` and `Fault Nack`.
 - `test_parse_slot_malformed` for `Online`, `ON`, empty string, and `Sometimes`. State is unknown or the function returns a non-online snapshot, and nothing raises.
-- `test_parse_sensor_negative_and_bounds` for `connected 2500`, `connected -4`, `disconnected`, `unavailable`, and rejection of `connected 2147483648` and `connected 1.5`.
+- `test_parse_sensor_negative_and_bounds` for `connected 2500`, `connected -4`, `disconnected`, `unavailable`, and rejection of `connected 2147483648` and `connected 1.5`. `test_parse_sensor_on_is_the_same_sample_as_connected` accepts `on 2500` as the same sample.
 - `test_parse_solenoid_and_pump_payloads` including rejection of `ON`, and acceptance of `fault` on a solenoid topic.
 - `test_format_solenoid_mask` for `1 on on off off` and `ValueError` on slot 0, slot 5, and length 17.
 - `test_format_pump_and_sensor_read` for `2 on`, `2 reset`, `1 2`, and rejected sensor 17.
@@ -1441,7 +1443,7 @@ None. Chart library, LAN HTTP cookies, end-of-cycle solenoid confirmation, the m
 
 Locked by the product owner. Implementations follow these; they are not reopenable without a new decision.
 
-1. **Many controllers, one prefix each.** The firmware hardcodes the first path segment in four constants that must agree: `kSlotStatusTopicPrefix` (`"watering/slot"`), `kSolenoidCommandTopic` (`"watering/solenoids"`), `kPumpCommandTopic` (`"watering/pump"`), and `kSensorReadTopic` (`"watering/sensor/read"`). The dashboard stores a prefix per controller and subscribes only to `P/slot/#` for prefixes the operator registered. It does not subscribe to `#`, and it does not auto-register `watering` on first boot. The placeholder text in the registration form is `watering`. `set mqtt.client` (default `watering-controller`) is only the MQTT client id. A distinct client id keeps two sessions from kicking each other. It does not put those boards on different topics. Two stock images both subscribe to `watering/solenoids` and `watering/pump` and both actuate. A second controller is a firmware build whose four constants share one new first segment (`shed/slot`, `shed/solenoids`, `shed/pump`, `shed/sensor/read`). The registry records that prefix. It cannot partition a stock image. A runtime-configurable prefix remains out of scope for this repo. Rationale: the TODO in `main.cpp` is real, and pretending the dashboard can address a second stock board would publish into a topic the board does not read, or worse, command every board that still listens on `watering`.
+1. **Many controllers, one prefix each.** The firmware hardcodes the first path segment in four constants that must agree: `kSlotStatusTopicPrefix` (`"watering/slot"`), `kSolenoidCommandTopic` (`"watering/solenoid"`), `kPumpCommandTopic` (`"watering/pump"`), and `kSensorReadTopic` (`"watering/sensor/read"`). The dashboard stores a prefix per controller and subscribes only to `P/slot/#` for prefixes the operator registered. It does not subscribe to `#`, and it does not auto-register `watering` on first boot. The placeholder text in the registration form is `watering`. `set mqtt.client` (default `watering-controller`) is only the MQTT client id. A distinct client id keeps two sessions from kicking each other. It does not put those boards on different topics. Two stock images both subscribe to `watering/solenoid` and `watering/pump` and both actuate. A second controller is a firmware build whose four constants share one new first segment (`shed/slot`, `shed/solenoid`, `shed/pump`, `shed/sensor/read`). The registry records that prefix. It cannot partition a stock image. A runtime-configurable prefix remains out of scope for this repo. Rationale: the TODO in `main.cpp` is real, and pretending the dashboard can address a second stock board would publish into a topic the board does not read, or worse, command every board that still listens on `watering`.
 
 2. **Manual hold versus schedule.** A manual on or off for a channel sticks until the next start or stop edge of a schedule that includes that channel, or until Return to schedule. The held desired state is what the heartbeat keeps publishing. A reported pump fault rejects On until Reset. Rationale: an override the schedule can never reclaim becomes a stuck valve; an override the next edge ignores makes a manual off useless for the rest of the run. The edge is the reclaim point. Fault is separate because the firmware will not `SET_PUMP` through a fault (`PUMPMODULE.md`).
 
