@@ -68,7 +68,7 @@ def test_disconnected_session_does_not_log_or_forward_outbound() -> None:
     gate.submit(
         [
             Outbound("watering/pump", "2 on"),
-            Outbound("watering/solenoids/connected", "1"),
+            Outbound("watering/solenoid/connected", "1"),
         ]
     )
     assert inner.outbounds == []
