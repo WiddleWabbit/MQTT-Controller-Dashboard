@@ -5,8 +5,8 @@
 user dashboard
 topic read +/slot/#
 topic read +/controller
-topic write +/solenoids
-topic write +/solenoids/connected
+topic write +/solenoid
+topic write +/solenoid/connected
 topic write +/pump
 topic write +/sensor
 topic write +/sensor/connected
@@ -15,8 +15,8 @@ topic write +/sensor/read
 user controller-watering
 topic write watering/slot/#
 topic write watering/controller
-topic read watering/solenoids
-topic read watering/solenoids/connected
+topic read watering/solenoid
+topic read watering/solenoid/connected
 topic read watering/pump
 topic read watering/sensor
 topic read watering/sensor/connected

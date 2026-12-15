@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from watering_dashboard.domain.codec import (
+    SOLENOID_COMMAND_SUFFIX,
     format_pump_command,
     format_sensor_command,
     format_sensor_read,
@@ -26,6 +27,8 @@ from watering_dashboard.domain.codec import (
     parse_slot_line,
     parse_solenoid_inventory,
     parse_solenoid_payload,
+    solenoid_command_topic,
+    solenoid_query_topic,
 )
 from watering_dashboard.domain.subscriptions import matching_prefix
 
@@ -134,7 +137,7 @@ def keeping_repeated_off(outbounds: Sequence[Outbound], repeat_off: bool) -> lis
     for item in outbounds:
         if item.topic.endswith("/pump") and item.payload.endswith(" off"):
             continue
-        if item.topic.endswith("/solenoids"):
+        if item.topic.endswith(SOLENOID_COMMAND_SUFFIX):
             words = item.payload.split()
             if len(words) > 1 and all(word == "off" for word in words[1:]):
                 continue
@@ -157,7 +160,7 @@ def solenoid_command(
         confirmed: The only legal word count.
 
     Returns:
-        A QoS-1 retain-false publish on ``prefix/solenoids``.
+        A QoS-1 retain-false publish on ``prefix/solenoid``.
 
     Raises:
         ValueError: The flag list is not exactly ``confirmed`` long.
@@ -166,7 +169,7 @@ def solenoid_command(
     if confirmed < 1 or len(on_flags) != confirmed:
         raise ValueError("refusing a mask that is not the confirmed count")
     payload = format_solenoid_mask(slot, tuple(on_flags))
-    return Outbound(topic=f"{prefix}/solenoids", payload=payload)
+    return Outbound(topic=solenoid_command_topic(prefix), payload=payload)
 
 
 def solenoid_reset(prefix: str, slot: int, channel: int) -> Outbound:
@@ -178,12 +181,12 @@ def solenoid_reset(prefix: str, slot: int, channel: int) -> Outbound:
         channel: Solenoid index, 1..16.
 
     Returns:
-        ``N M reset`` on ``prefix/solenoids``. The caller does not change
+        ``N M reset`` on ``prefix/solenoid``. The caller does not change
         the wanted bit and does not publish a mask. The firmware does not
         restart the absence window for this payload.
     """
     return Outbound(
-        topic=f"{prefix}/solenoids",
+        topic=solenoid_command_topic(prefix),
         payload=format_solenoid_reset(slot, channel),
     )
 
@@ -1000,7 +1003,7 @@ def inventory_queries_due(
         now: Comparison instant.
 
     Returns:
-        One QoS-1 retain-false publish on ``prefix/solenoids/connected``
+        One QoS-1 retain-false publish on ``prefix/solenoid/connected``
         per slot that is Online Solenoid, has no inventory reply, and was
         last asked at least 180 seconds ago or never. The payload is the
         slot number. This is not a desired-state mask.
@@ -1017,7 +1020,7 @@ def inventory_queries_due(
         if last is not None and now - last < _INVENTORY_INTERVAL:
             continue
         asked[(prefix, slot)] = now
-        outbounds.append(Outbound(topic=f"{prefix}/solenoids/connected", payload=str(slot)))
+        outbounds.append(Outbound(topic=solenoid_query_topic(prefix), payload=str(slot)))
     return outbounds
 
 
@@ -1039,9 +1042,9 @@ def cutoff_unprotected(
     """
     sent: set[tuple[str, int]] = set()
     for item in published:
-        if not item.topic.endswith("/solenoids"):
+        if not item.topic.endswith(SOLENOID_COMMAND_SUFFIX):
             continue
-        prefix = item.topic[: -len("/solenoids")]
+        prefix = item.topic[: -len(SOLENOID_COMMAND_SUFFIX)]
         slot_text = item.payload.split(" ", 1)[0]
         sent.add((prefix, int(slot_text)))
     return [

@@ -795,7 +795,7 @@ def test_authenticated_command_persisted_and_handed_to_publisher() -> None:
         response = client.post("/api/zones/watering:1:1/command", json={"state": "on"})
         assert response.status_code == 204
         assert [(item.topic, item.payload) for item in app.state.publisher.outbounds] == [
-            ("watering/solenoids", "1 on")
+            ("watering/solenoid", "1 on")
         ]
         desired = client.get("/api/live").json()["desired"]
         assert desired[0]["on"] is True
@@ -933,10 +933,10 @@ def test_solenoid_fault_rejects_on_and_reset_publishes_only_reset() -> None:
         assert wanted[1] is True
         sibling = client.post("/api/zones/watering:1:2/command", json={"state": "on"})
         assert sibling.status_code == 204
-        assert _new_outbounds(app, before) == [("watering/solenoids", "1 off on")]
+        assert _new_outbounds(app, before) == [("watering/solenoid", "1 off on")]
         opened = client.post("/api/zones/watering:1:1/command", json={"state": "off"})
         assert opened.status_code == 204
-        assert _new_outbounds(app, before)[-1] == ("watering/solenoids", "1 off on")
+        assert _new_outbounds(app, before)[-1] == ("watering/solenoid", "1 off on")
         held = {
             row["channel"]: row["on"]
             for row in client.get("/api/live").json()["desired"]
@@ -946,7 +946,7 @@ def test_solenoid_fault_rejects_on_and_reset_publishes_only_reset() -> None:
         before = len(app.state.publisher.outbounds)
         reset = client.post("/api/zones/watering:1:1/command", json={"state": "reset"})
         assert reset.status_code == 204
-        assert _new_outbounds(app, before) == [("watering/solenoids", "1 1 reset")]
+        assert _new_outbounds(app, before) == [("watering/solenoid", "1 1 reset")]
         after = {
             row["channel"]: row["on"]
             for row in client.get("/api/live").json()["desired"]
@@ -1019,9 +1019,12 @@ def test_sensor_default_on_override_read_reset_and_zero() -> None:
         assert "1 3 on" not in turned
         assert "1 2 on" not in turned
 
-        _feed(app, client, "watering/slot/1/sensor/1", "connected 12000", _T0)
-        level = next(item for item in client.get("/api/live").json()["levels"] if item["object_id"] == "tank-main")
+        _feed(app, client, "watering/slot/1/sensor/1", "on 12000", _T0)
+        live = client.get("/api/live").json()
+        level = next(item for item in live["levels"] if item["object_id"] == "tank-main")
         assert level["litres"] == 500
+        reported = next(row for row in live["reported"] if row["kind"] == "sensor" and row["channel"] == 1)
+        assert reported["payload"] == "connected 12000"
         assert client.post("/api/sensors/watering:1:4/command", json={"state": "on"}).status_code == 400
 
         zeroed = client.post("/api/tanks/tank-main/zero")
@@ -1447,7 +1450,7 @@ def test_rebind_turns_the_abandoned_solenoid_off() -> None:
             json={"revision": 2, "items": [moved]},
         ).status_code == 204
         assert [(item.topic, item.payload) for item in app.state.publisher.outbounds] == [
-            ("watering/solenoids", "1 off off")
+            ("watering/solenoid", "1 off off")
         ]
         desired = {
             row["channel"]: row
@@ -1548,7 +1551,7 @@ def test_deleting_a_zone_turns_the_abandoned_solenoid_off() -> None:
         layout["objects"] = [item for item in layout["objects"] if item["id"] != "zone-garden"]
         assert client.put("/api/layout", json=layout).status_code == 204
         assert [(item.topic, item.payload) for item in app.state.publisher.outbounds] == [
-            ("watering/solenoids", "1 off off")
+            ("watering/solenoid", "1 off off")
         ]
         desired = {
             row["channel"]: row
@@ -1668,7 +1671,7 @@ def test_retyping_a_bound_zone_drops_the_solenoid() -> None:
                 item["type"] = "tank"
         assert client.put("/api/layout", json=layout).status_code == 204
         assert [(item.topic, item.payload) for item in app.state.publisher.outbounds] == [
-            ("watering/solenoids", "1 off off")
+            ("watering/solenoid", "1 off off")
         ]
         desired = {
             row["channel"]: row
@@ -1755,7 +1758,7 @@ def test_return_to_schedule_clears_the_zone_hold_and_skips_the_pump() -> None:
         released = client.post("/api/zones/watering:1:1/command", json={"state": "schedule"})
         assert released.status_code == 204
         assert [(item.topic, item.payload) for item in app.state.publisher.outbounds] == [
-            ("watering/solenoids", "1 off")
+            ("watering/solenoid", "1 off")
         ]
         desired = client.get("/api/live").json()["desired"]
         assert desired[0]["on"] is False

@@ -41,7 +41,7 @@ journalctl -u watering-dashboard -n 40
 
 Create the account from the page. The password is at least 10 characters. A setup request from the Pi itself may omit the token. Any other address must send it.
 
-The install does not change Mosquitto. This process subscribes to `<prefix>/slot/#` and `<prefix>/controller`, and it publishes `<prefix>/solenoids`, `<prefix>/solenoids/connected`, `<prefix>/pump`, `<prefix>/sensor`, `<prefix>/sensor/connected`, and `<prefix>/sensor/read`. `deploy/mosquitto.acl.example` lists those topics for a later tightening of the broker. Applying it is a separate edit of the broker that is already serving the controllers.
+The install does not change Mosquitto. This process subscribes to `<prefix>/slot/#` and `<prefix>/controller`, and it publishes `<prefix>/solenoid`, `<prefix>/solenoid/connected`, `<prefix>/pump`, `<prefix>/sensor`, `<prefix>/sensor/connected`, and `<prefix>/sensor/read`. `deploy/mosquitto.acl.example` lists those topics for a later tightening of the broker. Applying it is a separate edit of the broker that is already serving the controllers.
 
 Do not forward port 8080 or 1883 from the router. On this LAN the session cookie travels in clear text. Do not reuse the dashboard password anywhere else.
 

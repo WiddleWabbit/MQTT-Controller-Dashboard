@@ -11,12 +11,13 @@ from collections.abc import Sequence
 from datetime import timedelta
 
 from watering_dashboard.domain.bindings import Binding
+from watering_dashboard.domain.codec import SOLENOID_COMMAND_SUFFIX, SOLENOID_QUERY_SUFFIX
 
 LOG_RETENTION = timedelta(days=14)
 
 _COMMANDS = (
-    ("/solenoids/connected", None),
-    ("/solenoids", None),
+    (SOLENOID_QUERY_SUFFIX, None),
+    (SOLENOID_COMMAND_SUFFIX, None),
     ("/sensor/read", "sensor"),
     ("/sensor/connected", None),
     ("/sensor", "sensor"),
@@ -32,7 +33,8 @@ def outbound_command(
     """Return the prefix, slot, kind, and channel of one outbound command.
 
     Args:
-        topic: Full command topic. Longer sensor suffixes are matched
+        topic: Full command topic. The solenoid list request is matched
+            before the mask topic. Longer sensor suffixes are matched
             before ``/sensor``, so a read is not stored as an on/off.
         payload: Firmware text. The first word is the slot, 1..4.
             A sensor command's second word is the input, 1..16.

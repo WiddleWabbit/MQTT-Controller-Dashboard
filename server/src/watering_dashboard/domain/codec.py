@@ -230,9 +230,10 @@ def parse_sensor_payload(payload: str) -> SensorSample | None:
     """Parse a sensor channel payload.
 
     Args:
-        payload: Raw MQTT text. ``connected`` carries an int32.
-            ``off``, ``fault``, ``disconnected``, and ``unavailable``
-            carry no value. ``ON`` is rejected.
+        payload: Raw MQTT text. ``on`` or ``connected`` carries an int32.
+            Both are status ``connected``. ``off``, ``fault``,
+            ``disconnected``, and ``unavailable`` carry no value.
+            ``ON`` is rejected.
 
     Returns:
         The sample, or None when the text is malformed or the integer
@@ -247,9 +248,7 @@ def parse_sensor_payload(payload: str) -> SensorSample | None:
         return SensorSample(status="off")
     if text == "fault":
         return SensorSample(status="fault")
-    if not text.startswith("connected "):
-        return None
-    value = _parse_int32(text[len("connected "):])
+    value = _sensor_count(text)
     if value is None:
         return None
     return SensorSample(status="connected", value=value)
@@ -328,16 +327,25 @@ def parse_pump_fault(payload: str) -> str | None:
     """Parse ``P/slot/N/pump/fault``.
 
     Args:
-        payload: Raw MQTT text. One reason word, then the pump index,
-            for example ``slow-start 0`` or ``9 0``.
+        payload: Raw MQTT text. The current line is ``1`` then one
+            reason, for example ``1 slow-start`` or ``1 9``. A stored
+            line is the reason then the wire index, for example
+            ``slow-start 0`` or ``9 0``. A second token of ``0`` is
+            that old index, so ``1 0`` stays reason ``1``.
 
     Returns:
         The reason, including ``none``, or None when a token is missing,
-        extra, unknown, or the reason byte is above 255. The index is
-        checked and not returned.
+        extra, unknown, or the reason byte is above 255. The old index
+        is checked and not returned.
     """
     parts = _strip_ends(payload).split()
-    if len(parts) != 2 or not parts[1].isdigit():
+    if len(parts) != 2:
+        return None
+    if parts[0] == "1" and parts[1] != "0":
+        reason = _fault_token(parts[1], _PUMP_FAULT_WORDS)
+        if reason is not None:
+            return reason
+    if not parts[1].isdigit():
         return None
     return _fault_token(parts[0], _PUMP_FAULT_WORDS)
 
@@ -765,8 +773,38 @@ def parse_device_topic(prefix: str, topic: str) -> DeviceTopic | None:
     return DeviceTopic(kind=kind, slot=slot, channel=int(channel_text))
 
 
+SOLENOID_COMMAND_SUFFIX = "/solenoid"
+SOLENOID_QUERY_SUFFIX = "/solenoid/connected"
+
+
+def solenoid_command_topic(prefix: str) -> str:
+    """Return the solenoid mask and reset topic.
+
+    Args:
+        prefix: Controller topic prefix.
+
+    Returns:
+        ``<prefix>/solenoid``. One message is the full on/off map, or
+        one reset.
+    """
+    return f"{prefix}{SOLENOID_COMMAND_SUFFIX}"
+
+
+def solenoid_query_topic(prefix: str) -> str:
+    """Return the solenoid inventory request topic.
+
+    Args:
+        prefix: Controller topic prefix.
+
+    Returns:
+        ``<prefix>/solenoid/connected``. The payload is the slot number.
+        This is a list request, not a desired-state mask.
+    """
+    return f"{prefix}{SOLENOID_QUERY_SUFFIX}"
+
+
 def format_solenoid_mask(slot: int, on_flags: list[bool] | tuple[bool, ...]) -> str:
-    """Format a ``P/solenoids`` payload.
+    """Format a ``P/solenoid`` payload.
 
     Args:
         slot: Motherboard slot, 1..4.
@@ -789,7 +827,7 @@ def format_solenoid_mask(slot: int, on_flags: list[bool] | tuple[bool, ...]) -> 
 
 
 def format_solenoid_reset(slot: int, channel: int) -> str:
-    """Format one ``P/solenoids`` reset.
+    """Format one ``P/solenoid`` reset.
 
     Args:
         slot: Motherboard slot, 1..4.
@@ -985,11 +1023,27 @@ def _strip_ends(payload: str) -> str:
     return payload.strip(" \t\r\n")
 
 
+def _sensor_count(text: str) -> int | None:
+    """Return the int32 after ``on`` or ``connected``.
+
+    Args:
+        text: Payload with the ends already stripped.
+
+    Returns:
+        The count, or None when neither head matches or the rest is
+        not an int32.
+    """
+    for head in ("connected ", "on "):
+        if text.startswith(head):
+            return _parse_int32(text[len(head):])
+    return None
+
+
 def _parse_int32(text: str) -> int | None:
     """Parse a decimal int32 with an optional leading minus.
 
     Args:
-        text: The token after ``connected``.
+        text: The token after ``on`` or ``connected``.
 
     Returns:
         The integer, or None when the token is not a decimal int32.

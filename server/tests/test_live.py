@@ -137,6 +137,28 @@ def test_fault_still_keeps_the_last_channels() -> None:
     assert live.snapshot(_T0, mqtt_connected=True)["slots"][0]["state"] == "fault"
 
 
+def test_sensor_on_is_stored_as_connected() -> None:
+    """A live ``on`` count is the same stored reading as ``connected``."""
+    live = LiveState(("watering",))
+    assert live.apply("watering/slot/1/sensor/1", "on 2500", _T0) is True
+    reported = live.snapshot(_T0, mqtt_connected=True)["reported"][0]
+    assert reported["payload"] == "connected 2500"
+    assert live.apply("watering/slot/1/sensor/1", "on", _T0) is False
+    assert live.snapshot(_T0, mqtt_connected=True)["reported"][0]["payload"] == "connected 2500"
+
+
+def test_pump_fault_count_then_reason_attaches() -> None:
+    """``1 slow-start`` is the same reason as the old ``slow-start 0`` line."""
+    live = LiveState(("watering",))
+    live.apply("watering/slot/1/pump", "fault", _T0)
+    assert live.apply("watering/slot/1/pump/fault", "1 slow-start", _T0) is True
+    assert live.snapshot(_T0, mqtt_connected=True)["reported"][0]["fault_reason"] == "slow-start"
+    assert live.apply("watering/slot/1/pump/fault", "1 9", _T0) is True
+    assert live.snapshot(_T0, mqtt_connected=True)["reported"][0]["fault_reason"] == "9"
+    assert live.apply("watering/slot/1/pump/fault", "1 none", _T0) is True
+    assert live.snapshot(_T0, mqtt_connected=True)["reported"][0]["fault_reason"] is None
+
+
 def test_pump_fault_reason_attaches_and_clears() -> None:
     """The pump reason sits on the faulted channel and leaves with the fault."""
     live = LiveState(("watering",))

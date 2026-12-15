@@ -128,6 +128,25 @@ def test_parse_sensor_negative_and_bounds() -> None:
     assert ceiling is not None and ceiling.value == 2147483647
 
 
+def test_parse_sensor_on_is_the_same_sample_as_connected() -> None:
+    """The wire word ``on`` is a connected reading. The old word still parses."""
+    live = parse_sensor_payload("on 2500")
+    negative = parse_sensor_payload("on -4")
+    padded = parse_sensor_payload(" on 2500\n")
+    assert live is not None and (live.status, live.value) == ("connected", 2500)
+    assert negative is not None and negative.value == -4
+    assert padded is not None and padded.value == 2500
+    floor = parse_sensor_payload("on -2147483648")
+    ceiling = parse_sensor_payload("on 2147483647")
+    assert floor is not None and floor.value == -2147483648
+    assert ceiling is not None and ceiling.value == 2147483647
+    assert parse_sensor_payload("on") is None
+    assert parse_sensor_payload("on 1.5") is None
+    assert parse_sensor_payload("ON 2500") is None
+    assert parse_sensor_payload("on 2147483648") is None
+    assert parse_sensor_payload("on -2147483649") is None
+
+
 def test_parse_solenoid_and_pump_payloads() -> None:
     """Channel words are lowercase. Fault is a solenoid state."""
     for word in ("on", "off", "disconnected", "fault", "unavailable"):
@@ -171,6 +190,8 @@ def test_parse_device_topic_ignores_other_prefix_and_wildcards() -> None:
     assert parse_device_topic("watering", "watering/#") is None
     assert parse_device_topic("watering", "#") is None
     assert parse_device_topic("watering", "watering/solenoids") is None
+    assert parse_device_topic("watering", "watering/solenoid") is None
+    assert parse_device_topic("watering", "watering/solenoid/connected") is None
     assert parse_device_topic("watering", "watering/pump") is None
     assert parse_device_topic("watering", "watering/sensor/read") is None
     slot = parse_device_topic("watering", "watering/slot/1")
@@ -216,17 +237,31 @@ def test_parse_device_topic_ignores_other_prefix_and_wildcards() -> None:
 
 
 def test_parse_pump_fault_reason_and_index() -> None:
-    """A pump fault is one reason word and an index. The index is not kept."""
+    """A pump fault is one reason. A trailing 0 is the old index."""
+    assert parse_pump_fault("1 slow-start") == "slow-start"
+    assert parse_pump_fault("1 overcurrent") == "overcurrent"
+    assert parse_pump_fault("1 undercurrent") == "undercurrent"
+    assert parse_pump_fault("1 stuck-on") == "stuck-on"
+    assert parse_pump_fault("1 none") == "none"
+    assert parse_pump_fault("1 9") == "9"
+    assert parse_pump_fault("1 09") == "9"
+    assert parse_pump_fault("  1   slow-start\n") == "slow-start"
     assert parse_pump_fault("slow-start 0") == "slow-start"
     assert parse_pump_fault("overcurrent 0") == "overcurrent"
     assert parse_pump_fault("undercurrent 0") == "undercurrent"
     assert parse_pump_fault("stuck-on 0") == "stuck-on"
     assert parse_pump_fault("none 0") == "none"
     assert parse_pump_fault("9 0") == "9"
+    assert parse_pump_fault("1 0") == "1"
+    assert parse_pump_fault("slow-start 5") == "slow-start"
     assert parse_pump_fault("  slow-start   0\n") == "slow-start"
     assert parse_pump_fault("09 0") == "9"
+    assert parse_pump_fault("1 256") == "1"
     assert parse_pump_fault("slow-start") is None
     assert parse_pump_fault("slow-start 0 extra") is None
+    assert parse_pump_fault("1 slow-start extra") is None
+    assert parse_pump_fault("2 slow-start") is None
+    assert parse_pump_fault("0 none") is None
     assert parse_pump_fault("ON 0") is None
     assert parse_pump_fault("-1 0") is None
     assert parse_pump_fault("256 0") is None

@@ -29,6 +29,7 @@ from watering_dashboard.domain.codec import (
     parse_solenoid_cycle,
     parse_solenoid_payload,
     parse_solenoid_totals,
+    solenoid_command_topic,
 )
 from watering_dashboard.domain.bindings import Binding, pump_kind_conflicts, solenoid_kind_conflicts
 from watering_dashboard.domain.calibration import tank_level
@@ -758,7 +759,7 @@ def create_app(
             masks = [
                 item
                 for item in due_outbounds(discovery, desired, items, now())
-                if item.topic == f"{channel.prefix}/solenoids"
+                if item.topic == solenoid_command_topic(channel.prefix)
                 and item.payload.startswith(f"{channel.slot} ")
             ]
             if not masks:

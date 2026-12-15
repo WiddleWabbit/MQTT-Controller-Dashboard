@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse, Response
 
 from watering_dashboard.auth import Accounts
 from watering_dashboard.domain.calibration import zero_offset
-from watering_dashboard.domain.codec import parse_sensor_payload
+from watering_dashboard.domain.codec import SOLENOID_COMMAND_SUFFIX, parse_sensor_payload
 from watering_dashboard.domain.bindings import (
     BindingError,
     binding_document,
@@ -323,7 +323,7 @@ def install_yard_routes(
                 solenoid_kind_conflicts(proposed, discovery),
                 clock_now(),
             ):
-                prefix = item.topic[: -len("/solenoids")]
+                prefix = item.topic[: -len(SOLENOID_COMMAND_SUFFIX)]
                 slot = int(item.payload.split(" ", 1)[0])
                 if (prefix, slot) in changed_solenoid_slots:
                     outbounds.append(item)
