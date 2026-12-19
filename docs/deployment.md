@@ -22,7 +22,7 @@ Edit `config.toml`. Set the MQTT password. Leave the host at `127.0.0.1` and lea
 sudo ./deploy/install
 ```
 
-The script needs Python 3.12 or newer and Node.js 22 or newer. Raspberry Pi OS Trixie has Python 3.13. If it asks for Node:
+The script needs Python 3.12 or newer and Node.js 22.12 or newer. Raspberry Pi OS Trixie has Python 3.13. If it asks for Node:
 
 ```text
 sudo apt update
